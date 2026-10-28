@@ -9,14 +9,15 @@ import androidx.compose.ui.text.TextStyle
 
 @Composable
 fun ArchTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    // 다크 모드는 첫 출시 뒤에 켠다(명세 결정). 그때 isSystemInDarkTheme()로 바꾼다.
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) PowderDark else PowderLight,
         typography = PowderTypography,
     ) {
-        CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = Manrope)) {
+        CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = SansFamily)) {
             content()
         }
     }

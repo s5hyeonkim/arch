@@ -43,7 +43,7 @@ import com.arch.sns.core.designsystem.EditorialPaper
 import com.arch.sns.core.designsystem.EditorialTerracotta
 import com.arch.sns.core.designsystem.Powder
 import com.arch.sns.core.designsystem.FramedImage
-import com.arch.sns.core.designsystem.Newsreader
+import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.PhotoFrame
 
 private val CardShape = RoundedCornerShape(2.dp)
@@ -89,7 +89,7 @@ fun AuthorHeader(
                     Text(
                         text = author.handle,
                         color = EditorialInk,
-                        fontFamily = Newsreader,
+                        fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
@@ -300,7 +300,7 @@ private fun proofText(proof: ProofLine): androidx.compose.ui.text.AnnotatedStrin
             pushStyle(
                 androidx.compose.ui.text.SpanStyle(
                     color = EditorialInk,
-                    fontFamily = Newsreader,
+                    fontFamily = SerifFamily,
                     fontWeight = FontWeight.Medium,
                     fontStyle = FontStyle.Italic,
                 ),
@@ -325,7 +325,7 @@ private fun commentText(comment: CommentSnippet): androidx.compose.ui.text.Annot
         pushStyle(
             androidx.compose.ui.text.SpanStyle(
                 color = EditorialInk,
-                fontFamily = Newsreader,
+                fontFamily = SerifFamily,
                 fontWeight = FontWeight.Medium,
                 fontStyle = FontStyle.Italic,
             ),
@@ -355,7 +355,7 @@ fun WineArticle(copy: WineCopy) {
             Text(
                 text = copy.palette,
                 color = EditorialInkSoft,
-                fontFamily = Newsreader,
+                fontFamily = SerifFamily,
                 fontStyle = FontStyle.Italic,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
@@ -401,7 +401,7 @@ fun WineArticle(copy: WineCopy) {
                     Text(
                         text = copy.score,
                         color = EditorialInk,
-                        fontFamily = Newsreader,
+                        fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
                         fontSize = 18.sp,
@@ -448,7 +448,7 @@ fun WineArticle(copy: WineCopy) {
                     Text(
                         text = copy.recipeScore,
                         color = EditorialInk,
-                        fontFamily = Newsreader,
+                        fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
                         fontSize = 18.sp,
@@ -505,7 +505,7 @@ fun ObjectArticle(copy: ObjectCopy) {
                     Text(
                         text = copy.captionTitle,
                         color = EditorialInk,
-                        fontFamily = Newsreader,
+                        fontFamily = SerifFamily,
                         fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
@@ -605,7 +605,7 @@ fun RitualArticle(copy: RitualCopy) {
                     Text(
                         text = copy.track,
                         color = EditorialInk,
-                        fontFamily = Newsreader,
+                        fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
                         fontSize = 13.sp,
@@ -818,7 +818,7 @@ private fun SpecCard(
             text = value,
             color = EditorialInk,
             fontWeight = if (valueSerif) FontWeight.Normal else FontWeight.Medium,
-            fontFamily = if (valueSerif) Newsreader else null,
+            fontFamily = if (valueSerif) SerifFamily else null,
             fontStyle = if (valueSerif) FontStyle.Italic else FontStyle.Normal,
             fontSize = 13.sp,
             lineHeight = 19.5.sp,
