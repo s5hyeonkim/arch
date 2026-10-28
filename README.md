@@ -26,7 +26,7 @@
    firebase deploy --only firestore:rules,firestore:indexes --project prod
    ```
 
-5. 앱을 `-Parch.backend=firebase`로 실행하면 실제 프로젝트에 붙는다. 지금 규칙은 모든 접근을 막으므로, 데이터 계층(5단계)이 들어오기 전까지는 연결 확인용이다.
+5. 앱을 `-Parch.backend=firebase`로 실행하면 실제 프로젝트에 붙는다. 데이터 계층(5단계)이 들어오기 전까지는 연결 확인용이다.
 
 Cloud Functions와 Cloud Storage(사진)는 Blaze 요금제가 필요하다. Firestore만 쓰는 지금은 무료 요금제로 충분하다.
 
@@ -38,3 +38,16 @@ firebase emulators:start --project demo-arch
 ```
 
 앱은 `-Parch.backend=emulator`로 실행한다. 안드로이드 에뮬레이터에서 호스트 컴퓨터는 `10.0.2.2`다.
+
+## 보안 규칙 테스트
+
+`firestore.rules`를 바꾸면 배포 전에 테스트를 돌린다. 에뮬레이터는 Java가 필요하다(버전 오류가 나면 Android Studio에 들어 있는 JDK를 쓴다).
+
+```sh
+cd rules-test
+npm install
+# Java 버전 오류가 날 때만: export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+npm run emulate
+cd ..
+firebase deploy --only firestore:rules --project prod   # 테스트가 모두 통과한 뒤
+```
