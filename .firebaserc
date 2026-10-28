@@ -1,6 +1,7 @@
 {
   "projects": {
     "default": "demo-arch",
-    "emulator": "demo-arch"
+    "emulator": "demo-arch",
+    "prod": "arch-d5077"
   }
 }

@@ -16,7 +16,7 @@
 
 1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만든다.
 2. **Firestore Database → 데이터베이스 만들기**: Standard 버전, 위치 `asia-northeast3 (Seoul)`, **프로덕션 모드**로 시작한다. 위치는 나중에 바꿀 수 없다.
-3. **프로젝트 설정 → 앱 추가 → Android**: 패키지 이름 `com.arch.sns`. 받은 `google-services.json`을 `app/`에 둔다.
+3. **프로젝트 설정 → 앱 추가 → Android**: 패키지 이름 `com.arch.sns`. 받은 `google-services.json`을 `app/`에 둔다. 이 파일은 `.gitignore`에 들어 있어 커밋되지 않는다. 다른 컴퓨터에서는 콘솔에서 다시 받는다.
 4. 규칙과 인덱스를 배포한다 (Firebase CLI, 이 폴더에서):
 
    ```sh
