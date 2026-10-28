@@ -15,3 +15,7 @@ local.properties
 # module build outputs
 build/
 .kotlin/
+
+# firebase
+.firebase/
+*-debug.log

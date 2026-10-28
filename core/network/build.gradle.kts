@@ -8,6 +8,13 @@ android {
 
     defaultConfig {
         minSdk = 26
+        // ./gradlew installDebug -Parch.useEmulator=true 로 켠다. 기본은 꺼짐(메모리 저장소).
+        val useEmulator = providers.gradleProperty("arch.useEmulator").orNull ?: "false"
+        buildConfigField("boolean", "USE_EMULATOR", useEmulator)
+        buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
+    }
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

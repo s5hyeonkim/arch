@@ -26,6 +26,8 @@ rootProject.name = "arch"
 include(
     ":app",
     ":core:model",
+    ":core:domain",
+    ":core:testing",
     ":core:data",
     ":core:database",
     ":core:network",
