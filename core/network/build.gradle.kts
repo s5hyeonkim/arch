@@ -8,9 +8,11 @@ android {
 
     defaultConfig {
         minSdk = 26
-        // ./gradlew installDebug -Parch.useEmulator=true 로 켠다. 기본은 꺼짐(메모리 저장소).
-        val useEmulator = providers.gradleProperty("arch.useEmulator").orNull ?: "false"
-        buildConfigField("boolean", "USE_EMULATOR", useEmulator)
+        // 저장소 선택: memory(기본, 예시 데이터) | firebase(실제 프로젝트) | emulator(로컬 에뮬레이터)
+        // 예) gradle.properties 또는 ~/.gradle/gradle.properties 에 arch.backend=firebase
+        val backend = providers.gradleProperty("arch.backend").orNull ?: "memory"
+        require(backend in setOf("memory", "firebase", "emulator")) { "arch.backend=$backend 는 지원하지 않습니다" }
+        buildConfigField("String", "BACKEND", "\"$backend\"")
         buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
     }
     buildFeatures {

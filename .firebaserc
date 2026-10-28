@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "demo-arch"
+    "default": "demo-arch",
+    "emulator": "demo-arch"
   }
 }

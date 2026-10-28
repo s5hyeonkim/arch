@@ -1,0 +1,40 @@
+# arch
+
+매거진처럼 보이는 글을 발행하는 큐레이터 SNS. 기능은 `feature-spec.md`를 따른다.
+
+## 저장소 선택
+
+`arch.backend` Gradle 속성으로 앱이 쓰는 저장소를 고른다. `~/.gradle/gradle.properties`(내 컴퓨터에만)나 실행할 때 `-Parch.backend=...`로 넣는다.
+
+| 값 | 쓰는 곳 | 필요한 것 |
+| --- | --- | --- |
+| `memory` (기본) | 앱 안의 예시 데이터 | 없음 |
+| `firebase` | 실제 Firebase 프로젝트 | `app/google-services.json` |
+| `emulator` | 로컬 Firebase 에뮬레이터 (`demo-arch`) | `firebase emulators:start` 실행 중 |
+
+## Firebase 프로젝트 연결
+
+1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만든다.
+2. **Firestore Database → 데이터베이스 만들기**: Standard 버전, 위치 `asia-northeast3 (Seoul)`, **프로덕션 모드**로 시작한다. 위치는 나중에 바꿀 수 없다.
+3. **프로젝트 설정 → 앱 추가 → Android**: 패키지 이름 `com.arch.sns`. 받은 `google-services.json`을 `app/`에 둔다.
+4. 규칙과 인덱스를 배포한다 (Firebase CLI, 이 폴더에서):
+
+   ```sh
+   npm install -g firebase-tools
+   firebase login
+   firebase use --add          # 만든 프로젝트를 고르고 별칭은 prod
+   firebase deploy --only firestore:rules,firestore:indexes --project prod
+   ```
+
+5. 앱을 `-Parch.backend=firebase`로 실행하면 실제 프로젝트에 붙는다. 지금 규칙은 모든 접근을 막으므로, 데이터 계층(5단계)이 들어오기 전까지는 연결 확인용이다.
+
+Cloud Functions와 Cloud Storage(사진)는 Blaze 요금제가 필요하다. Firestore만 쓰는 지금은 무료 요금제로 충분하다.
+
+## 로컬 에뮬레이터
+
+```sh
+cd functions && npm install && npm run build && cd ..
+firebase emulators:start --project demo-arch
+```
+
+앱은 `-Parch.backend=emulator`로 실행한다. 안드로이드 에뮬레이터에서 호스트 컴퓨터는 `10.0.2.2`다.

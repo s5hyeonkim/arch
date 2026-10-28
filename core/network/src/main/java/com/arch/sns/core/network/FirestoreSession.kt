@@ -13,12 +13,13 @@ class FirestoreSession(context: Context) {
     val uid: String?
 
     init {
-        if (BuildConfig.USE_EMULATOR && FirebaseApp.getApps(context).isEmpty()) {
+        if (BuildConfig.BACKEND == "emulator" && FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context, DEMO_OPTIONS)
             FirebaseFirestore.getInstance().useEmulator(BuildConfig.EMULATOR_HOST, 8080)
             FirebaseAuth.getInstance().useEmulator(BuildConfig.EMULATOR_HOST, 9099)
         }
-        if (FirebaseApp.getApps(context).isEmpty()) {
+        // memory 이면 google-services.json이 있어도 Firebase를 쓰지 않는다.
+        if (BuildConfig.BACKEND == "memory" || FirebaseApp.getApps(context).isEmpty()) {
             firestore = null
             uid = null
         } else {

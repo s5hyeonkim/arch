@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// google-services.json이 있을 때만 적용한다. 없으면 이 플러그인이 빌드를 막기 때문.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.arch.sns"
     compileSdk = 36
