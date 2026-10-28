@@ -1,0 +1,123 @@
+{
+  "title": "내추럴 오렌지 와인과 여름 오후의 기록",
+  "body": "주말 낮의 온기를 머금은 내추럴 와인 한 잔. 살구빛 아로마와 은은한 미네랄리티가 혀끝을 부드럽게 감싸 안는다. 햇살 조각들 사이로 떠오르는 감각의 조각들을 하나씩 차분하게 정리해둔다. 피니시가 길게 이어져 책을 읽으며 천천히 비워내기 좋았다. 함께 곁들일 저녁 메뉴를 아래와 같이 구상해 본다.",
+  "block": {
+    "keyword": "시음",
+    "name": "구트 오가우 테오도라 2022",
+    "draftLabel": "페어링",
+    "draftValue": "은은한복숭아잔향",
+    "fields": [
+      {
+        "kind": "text",
+        "label": "와인 / 제품명",
+        "type": "텍스트",
+        "value": "구트 오가우 테오도라 2022 (Gut Oggau Theodora)",
+        "large": true
+      },
+      {
+        "kind": "text",
+        "label": "생산지",
+        "type": "텍스트",
+        "value": "Burgenland, Austria · Grüner Veltliner & Welschriesling"
+      },
+      {
+        "kind": "affix",
+        "label": "도수",
+        "type": "백분율",
+        "value": "11.5",
+        "suffix": "%"
+      },
+      {
+        "kind": "affix",
+        "label": "구매가",
+        "type": "화폐",
+        "value": "85,000",
+        "prefix": "₩"
+      },
+      {
+        "kind": "text",
+        "label": "평점",
+        "type": "숫자",
+        "value": "94",
+        "emphasized": true
+      },
+      {
+        "kind": "tags",
+        "label": "노즈",
+        "type": "리스트",
+        "tags": [
+          { "label": "#살구", "strong": false },
+          { "label": "#야생플로럴", "strong": true },
+          { "label": "#복숭아꽃", "strong": false }
+        ]
+      },
+      {
+        "kind": "tags",
+        "label": "팔레트",
+        "type": "리스트",
+        "tags": [
+          { "label": "#살구", "strong": false },
+          { "label": "#야생플로럴", "strong": true },
+          { "label": "#복숭아꽃", "strong": false }
+        ]
+      },
+      {
+        "kind": "table",
+        "label": "정보",
+        "type": "테이블",
+        "cells": [
+          { "label": "드리퍼", "value": "하리오 V60" },
+          { "label": "온도", "value": "92°C" },
+          { "label": "추출 시간", "value": "2m 30s" },
+          { "label": "점수", "value": "5.0/5.0" }
+        ]
+      }
+    ]
+  },
+  "inline": {
+    "keyword": "요리",
+    "title": "구운 단호박과 리코타 샐러드",
+    "rows": [
+      { "key": "#재료", "kind": ":리스트", "value": "미니단호박, 수제 리코타, 피칸" },
+      { "key": "#예산", "kind": ":화폐", "value": "₩ 14,000" },
+      { "key": "#드레싱", "kind": ":리스트", "value": "화이트 발사믹, 엑스트라 버진 올리브유" },
+      { "key": "@시음", "kind": ":블록", "value": "구트 오가우 테오도라" }
+    ],
+    "searchKeyword": "시음",
+    "searchQuery": "구트 오가우"
+  },
+  "archive": [
+    {
+      "mark": "🍷",
+      "tag": "@시음",
+      "title": "구트 오가우 테오도라 2022",
+      "caption": "2022 빈티지 · 내추럴 오렌지 와인 ·85,000원",
+      "when": "1달 전",
+      "selected": true
+    },
+    {
+      "mark": "🍷",
+      "tag": "@시음",
+      "title": "쥐라 도멘 가느바 사바냥 2018",
+      "caption": "2018 빈티지 · 쥐라 화이트 · 135,000원",
+      "when": "어제",
+      "selected": false
+    },
+    {
+      "mark": "🍽️",
+      "tag": "@요리",
+      "title": "당근 라페와 사워도우 토스트",
+      "caption": "간단 다이닝 · 브런치",
+      "when": "3일 전",
+      "selected": false
+    },
+    {
+      "mark": "🏺",
+      "tag": "@오브제",
+      "title": "아스티에 드 빌라트 머그",
+      "caption": "세라믹 소장품",
+      "when": "1주일 전",
+      "selected": false
+    }
+  ]
+}

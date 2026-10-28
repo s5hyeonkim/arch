@@ -1,0 +1,170 @@
+{
+  "storyLabel": "STORY ARCHIVES",
+  "stories": [
+    { "id": "mine", "label": "내 기록 추가", "image": "julie", "mine": true, "serif": false },
+    { "id": "julie", "label": "@julie.terroir", "image": "wine", "mine": false, "serif": true },
+    { "id": "atelier", "label": "@atelier.noe", "image": "atelier", "mine": false, "serif": true },
+    { "id": "yujin", "label": "@yujin.ritu..", "image": "ritual", "mine": false, "serif": true }
+  ],
+  "authors": [
+    {
+      "id": "julie",
+      "handle": "@julie.terroir",
+      "role": "내추럴 와인 소믈리에 · 한남동",
+      "time": "· 2시간 전",
+      "avatar": "julie",
+      "following": false
+    },
+    {
+      "id": "atelier",
+      "handle": "@atelier.noe",
+      "role": "공예 큐레이터 · 성수동 아틀리에",
+      "time": "· 5시간 전",
+      "avatar": "atelier-profile",
+      "following": true
+    },
+    {
+      "id": "yujin",
+      "handle": "@yujin.ritual",
+      "role": "티 & 서재 에디터 · 성북동 하우스",
+      "time": "· 오전 8:20",
+      "avatar": "yujin",
+      "following": false
+    }
+  ],
+  "articles": [
+    {
+      "id": "wine",
+      "authorId": "julie",
+      "likes": 184,
+      "comments": 24,
+      "shares": 9,
+      "showDivider": false,
+      "proof": {
+        "handles": ["@atelier.noe"],
+        "middle": "님 외 ",
+        "count": "183명",
+        "ending": "이 취향을 공감했습니다"
+      },
+      "comment": {
+        "handle": "@minwoo.craft",
+        "body": "이 빈티지 오렌지 와인 특유의 살구 향이 정말 매력적이네요. 글라스 선택도 멋집니다.",
+        "more": "댓글 24개 모두 보기 · 의견 남기기"
+      },
+      "layout": "wine",
+      "body": {
+        "title": "내추럴 오렌지 와인과 여름 오후",
+        "deck": "살구빛 아로마와 부싯돌 미네랄리티, 그리고 온기 있는 식탁의 대화",
+        "image": "wine",
+        "imageDescription": "크리스탈 글라스에 담긴 내추럴 오렌지 와인",
+        "palette": "Palette: Peach Dust · Lemon · Ice Melt",
+        "text": "주말 낮의 온기를 머금은 내추럴 와인 한 잔. 살구빛 아로마와 은은한 미네랄리티가 혀끝을 부드럽게 감싸 안는다. 햇살 조각들 사이로 떠오르는 감각의 조각들을 하나씩 차분하게 정리해둔다.",
+        "keyword": "@시음",
+        "archive": "Archive No. 08",
+        "bottle": "구트 오가우 테오도라 2022",
+        "rows": [
+          { "label": "영문명", "value": "Gut Oggau Theodora", "emphasis": false },
+          { "label": "가격", "value": "₩ 85,000", "emphasis": true },
+          { "label": "지역", "value": "Burgenland, Austria", "emphasis": false },
+          { "label": "도수", "value": "11.5%", "emphasis": false }
+        ],
+        "score": "★ 4.7",
+        "scoreNote": "94점",
+        "senses": [
+          { "label": "노즈", "tags": ["#살구", "#야생플로럴", "#복숭아"] },
+          { "label": "팔레트", "tags": ["#살구", "#야생플로럴", "#자두"] },
+          { "label": "피니시", "tags": ["#살구", "#자스민", "#살구"] }
+        ],
+        "pairing": "단호박 리코타",
+        "recipeLabel": "Recipe ARchive",
+        "recipeArchive": "Archive No. 08",
+        "recipeTitle": "구운 단호박과 리코타샐러드",
+        "recipeMeta": ["25분 소요", "비건 옵션"],
+        "recipeScore": "★ 4.7",
+        "recipeScoreNote": "94점",
+        "recipeText": "홈메이드 딜 오일 드레싱과 제철 단호박을 가볍게 오븐에 구워 낸 뒤 생리코타를 얹은 한 접시.",
+        "ingredientsLabel": "재료 구성",
+        "ingredients": ["구운 호박씨", "단호박", "말돈 소금", "생리코타치즈", "딜오일"]
+      }
+    },
+    {
+      "id": "vase",
+      "authorId": "atelier",
+      "likes": 142,
+      "comments": 19,
+      "shares": 14,
+      "showDivider": true,
+      "proof": {
+        "handles": ["@julie.terroir"],
+        "middle": "님 외 ",
+        "count": "141명",
+        "ending": "이 공감했습니다"
+      },
+      "comment": {
+        "handle": "@space_curator",
+        "body": "빛이 들어올 때 생기는 선의 음영이 참 아름답습니다. 혹시 숍 위치 알 수 있을까요?",
+        "more": "댓글 19개 모두 보기 · 컬렉션 담기"
+      },
+      "layout": "object",
+      "body": {
+        "title": "손으로 빚은 비대칭의 온기 — 덴마크 빈티지 화병",
+        "deck": "백토의 질감과 불규칙한 선이 전하는 차분한 그림자",
+        "image": "atelier",
+        "imageDescription": "비대칭 세라믹 화병",
+        "captionTitle": "Studio Arhoj Sculptural Vessel",
+        "captionMeta": "1980s Vintage · Stoneware",
+        "price": "₩ 142,000",
+        "text": "수동 골목 숨은 빈티지 아카이브 숍에서 발견한 기물. 불규칙한 손자국과 백토의 건조하고 차분한 촉감이 책장 구석에 새로운 그림자를 만든다.",
+        "keyword": "@오브젝트",
+        "name": "덴마크러러빈티지",
+        "archive": "Archive No. 04",
+        "cards": [
+          { "label": "SPECIMEN & PERIOD", "value": "빈티지 세라믹 기물", "detail": "1980s 덴마크 공방" },
+          { "label": "ACQUISITION", "value": "₩ 142,000", "detail": "성수 아카이브 숍 구매" }
+        ],
+        "materialLabel": "MATERIAL:",
+        "tags": ["#거실", "#스톤웨어", "#백토", "#무유약"]
+      }
+    },
+    {
+      "id": "ritual",
+      "authorId": "yujin",
+      "likes": 210,
+      "comments": 31,
+      "shares": 27,
+      "showDivider": true,
+      "proof": {
+        "handles": ["@julie.terroir", "@atelier.noe"],
+        "middle": "님 외 ",
+        "count": "208명",
+        "ending": "이 공감했습니다"
+      },
+      "comment": {
+        "handle": "@morning.coffeeman",
+        "body": "바흐 첼로 선율과 하리오 추출이라니, 완벽한 아침 리추얼이네요. 플레이리스트 담아갑니다!",
+        "more": "댓글 31개 모두 보기 · 리추얼 저장"
+      },
+      "layout": "ritual",
+      "body": {
+        "title": "아침 8시의 고요 — 바흐 무반주 첼로와 에티오피아",
+        "deck": "차분한 추출 소리와 바이닐이 채우는 이른 아침의 서재",
+        "image": "ritual",
+        "imageDescription": "푸어오버 커피와 바이닐",
+        "track": "J.S. Bach: Cello Suite No. 1",
+        "trackMeta": "Jean-Guihen Queyras · 02:44",
+        "text": "하루를 시작하기 전 정적 속에서 물을 끓이고 원두를 갈아내는 일. 예가체프의 베르가못 꽃향과 묵직한 첼로의 소리",
+        "keyword": "@커피브루잉",
+        "name": "에티오피아 G1",
+        "archive": "Archive No. 04",
+        "sensesLabel": "SENSES:",
+        "tags": ["#베르가못", "#재스민", "#살구", "#바흐첼로"],
+        "metrics": [
+          { "label": "드리퍼", "value": "하리오 V60" },
+          { "label": "온도", "value": "92°C" },
+          { "label": "추출 시간", "value": "2m 30s" },
+          { "label": "점수", "value": "5.0/5.0" }
+        ]
+      }
+    }
+  ]
+}

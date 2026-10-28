@@ -1,0 +1,219 @@
+{
+  "curators": [
+    {"id": "user-julie", "handle": "julie.terroir", "name": "Julie", "bio": "내추럴 와인 소믈리에 · 한남동"},
+    {"id": "user-atelier", "handle": "atelier.noe", "name": "Atelier Noe", "bio": "공예 큐레이터 · 성수동 아틀리에"},
+    {"id": "user-yujin", "handle": "yujin.ritual", "name": "유진", "bio": "티 & 서재 에디터 · 성북동 하우스"}
+  ],
+  "forms": [
+    {
+      "keyword": "시음",
+      "fields": [
+        {"key": "바틀명", "kind": "Text"},
+        {"key": "노즈", "kind": "List"},
+        {"key": "도수", "kind": "Percent"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "테이스팅",
+      "fields": [
+        {"key": "바틀명", "kind": "Text"},
+        {"key": "노즈", "kind": "List"},
+        {"key": "도수", "kind": "Percent"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "오브젝트",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "재료", "kind": "Text"},
+        {"key": "정보", "kind": "Table", "rows": 2, "cols": 4}
+      ]
+    }
+  ],
+  "links": [
+    {"id": "link-majorbar", "keyword": "방문", "name": "메이저바"}
+  ],
+  "openingDraft": [
+    {"type": "photo", "id": "draft-photo-1", "photoKey": "composer_hero"},
+    {"type": "block", "id": "draft-block-1", "keyword": "시음"}
+  ],
+  "notes": [
+    {
+      "id": "post-julie-wine",
+      "authorId": "user-julie",
+      "title": "내추럴 오렌지 와인과 여름 오후",
+      "body": "주말 낮의 온기를 머금은 내추럴 와인 한 잔. 살구빛 아로마와 은은한 미네랄리티가 혀끝을 부드럽게 감싸 안는다.",
+      "visibility": "Public",
+      "rank": 30,
+      "ago": "2h",
+      "frames": [
+        {"id": "wine-photo", "photoKey": "story_wine"},
+        {"id": "wine-tasting", "blockId": "block-wine-tasting"}
+      ],
+      "blocks": [
+        {
+          "id": "block-wine-tasting",
+          "keyword": "시음",
+          "fields": [
+            {"key": "바틀명", "kind": "Text", "value": "구트 오가우 테오도라 2022"},
+            {"key": "노즈", "kind": "List", "value": "살구, 야생플로럴, 복숭아꽃"},
+            {"key": "도수", "kind": "Percent", "value": "11"},
+            {"key": "점수", "kind": "Score", "scoreMax": 5, "value": "4.5"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post-atelier-vase",
+      "authorId": "user-atelier",
+      "title": "손으로 빚은 비대칭의 온기 — 덴마크 빈티지 화병",
+      "body": "손끝의 압이 남은 도자. 대칭을 버린 자리가 오히려 테이블 위의 빛을 받는다.",
+      "visibility": "Public",
+      "rank": 20,
+      "ago": "5h",
+      "frames": [
+        {"id": "vase-photo", "photoKey": "story_atelier"},
+        {"id": "vase-block", "blockId": "block-vase"}
+      ],
+      "blocks": [
+        {
+          "id": "block-vase",
+          "keyword": "오브젝트",
+          "fields": [
+            {"key": "이름", "kind": "Text", "value": "덴마크러러빈티지"},
+            {"key": "재료", "kind": "Text", "value": "석기 점토"},
+            {"key": "정보", "kind": "Table", "rows": 2, "cols": 4, "value": "a=1, b=2, c=3, d=4"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post-yujin-ritual",
+      "authorId": "user-yujin",
+      "title": "아침 8시의 고요 — 바흐 무반주 첼로와 에티오피아",
+      "body": "첫 잔을 내리기 전에 레코드를 먼저 올린다. 물의 온도보다 방의 고요가 먼저 맞춰진다.",
+      "visibility": "Public",
+      "rank": 10,
+      "ago": "8h",
+      "frames": [
+        {"id": "ritual-photo", "photoKey": "story_ritual"},
+        {"id": "ritual-block", "blockId": "block-brew"}
+      ],
+      "blocks": [
+        {
+          "id": "block-brew",
+          "keyword": "커피브루잉",
+          "fields": [
+            {"key": "원두", "kind": "Text", "value": "에티오피아 G1"},
+            {"key": "센스", "kind": "List", "value": "자스민, 베르가못, 흑설탕"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "post-me-private",
+      "authorId": "user-sohyeon",
+      "title": "아직 공개하지 않은 시음",
+      "body": "글렌그란트 15년. 검색과 피드에는 올리지 않는다.",
+      "visibility": "Private",
+      "rank": 0,
+      "ago": "1d",
+      "frames": [
+        {"id": "private-block", "blockId": "block-private"}
+      ],
+      "blocks": [
+        {
+          "id": "block-private",
+          "keyword": "시음",
+          "visibility": "Private",
+          "fields": [
+            {"key": "바틀명", "kind": "Text", "value": "글렌그란트 15년"},
+            {"key": "노즈", "kind": "List", "value": "복숭아, 자두, 사과"},
+            {"key": "도수", "kind": "Percent", "value": "40"},
+            {"key": "점수", "kind": "Score", "scoreMax": 5, "value": "4.5"}
+          ]
+        }
+      ]
+    }
+  ],
+  "people": [
+    {"id": "user-sohyeon", "handle": "sohyeon", "name": "소현", "bio": "만들고 있는 것들을 적어요."},
+    {"id": "user-mina", "handle": "mina", "name": "미나", "bio": "주말엔 카페, 평일엔 코드."},
+    {"id": "user-jun", "handle": "jun", "name": "준", "bio": "사진보다 산책."},
+    {"id": "user-haeun", "handle": "haeun", "name": "하은", "bio": "오늘의 한 끼를 남깁니다."}
+  ],
+  "posts": [
+    {
+      "id": "post-mina-1",
+      "authorId": "user-mina",
+      "body": "출근 전에 마신 아이스 아메리카노가 오늘 일정에서 제일 나았다.",
+      "ago": "18m",
+      "tags": ["커피", "카페"]
+    },
+    {
+      "id": "post-jun-1",
+      "authorId": "user-jun",
+      "body": "한강은 사람이 많아도 이상하게 혼자인 느낌이 난다. 그게 좋아서 또 나왔다.",
+      "ago": "2h"
+    },
+    {
+      "id": "post-haeun-1",
+      "authorId": "user-haeun",
+      "body": "냉장고에 남은 계란이랑 파로 볶음밥을 만들었다. 간은 간장 한 스푼.",
+      "ago": "5h",
+      "tags": ["요리"]
+    },
+    {
+      "id": "post-me-1",
+      "authorId": "user-sohyeon",
+      "body": "SNS를 처음부터 짜 보려고 한다. 오늘은 피드가 화면에 나오는 것까지만.",
+      "ago": "1d"
+    },
+    {
+      "id": "post-mina-2",
+      "authorId": "user-mina",
+      "body": "리뷰 남기려고 열었다가 댓글만 읽고 닫은 적 있다. 그 댓글이 더 솔직했다.",
+      "ago": "2d"
+    }
+  ],
+  "comments": [
+    {
+      "id": "comment-1",
+      "postId": "post-mina-1",
+      "authorId": "user-jun",
+      "body": "카페 어디예요. 나도 그 잔이 필요함.",
+      "ago": "10m"
+    },
+    {
+      "id": "comment-2",
+      "postId": "post-mina-1",
+      "authorId": "user-sohyeon",
+      "body": "오전에 카페인이 이긴 하루.",
+      "ago": "4m"
+    },
+    {
+      "id": "comment-3",
+      "postId": "post-jun-1",
+      "authorId": "user-haeun",
+      "body": "바람 있으면 한강이 맞긴 하다.",
+      "ago": "40m"
+    }
+  ],
+  "likes": [
+    {"userId": "user-sohyeon", "postId": "post-mina-1"},
+    {"userId": "user-jun", "postId": "post-mina-1"},
+    {"userId": "user-haeun", "postId": "post-mina-1"},
+    {"userId": "user-sohyeon", "postId": "post-jun-1"},
+    {"userId": "user-mina", "postId": "post-haeun-1"}
+  ],
+  "follows": [
+    {"userId": "user-sohyeon", "targetId": "user-mina"},
+    {"userId": "user-sohyeon", "targetId": "user-jun"},
+    {"userId": "user-mina", "targetId": "user-sohyeon"},
+    {"userId": "user-jun", "targetId": "user-haeun"},
+    {"userId": "user-haeun", "targetId": "user-sohyeon"},
+    {"userId": "user-haeun", "targetId": "user-mina"}
+  ]
+}
