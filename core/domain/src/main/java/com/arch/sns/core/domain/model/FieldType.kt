@@ -1,0 +1,93 @@
+package com.arch.sns.core.domain.model
+
+/** 통화. minorDigits는 소수 자리 수(원·엔은 정수). */
+enum class CurrencyCode(val label: String, val minorDigits: Int) {
+    KRW("원", 0),
+    JPY("엔", 0),
+    USD("달러", 2),
+    EUR("유로", 2),
+    CNY("위안", 2);
+
+    companion object {
+        fun fromLabel(label: String): CurrencyCode? = entries.firstOrNull { it.label == label }
+    }
+}
+
+/** 칸의 자료형. 괄호 안의 크기까지 타입에 담는다. 명세의 "링크"는 자료형이 아니므로 없다. */
+sealed interface FieldType {
+    /** 화면과 문법에 쓰는 이름. 예: 점수(5), 통화(원), 테이블(2*4) */
+    val label: String
+
+    /** 검색 문서의 필드 꼬리표. 예: v.도수.pct, v.가격.money_KRW */
+    val indexTag: String
+
+    data object Text : FieldType {
+        override val label = "텍스트"
+        override val indexTag = "text"
+    }
+
+    data object Items : FieldType {
+        override val label = "리스트"
+        override val indexTag = "items"
+    }
+
+    data object Percent : FieldType {
+        override val label = "백분율"
+        override val indexTag = "pct"
+    }
+
+    data object Number : FieldType {
+        override val label = "숫자"
+        override val indexTag = "num"
+    }
+
+    data class Score(val max: Int) : FieldType {
+        init {
+            require(max > 0) { "만점은 1 이상이어야 합니다" }
+        }
+        override val label get() = "점수($max)"
+        override val indexTag get() = "score$max"
+    }
+
+    data class Currency(val code: CurrencyCode) : FieldType {
+        override val label get() = "통화(${code.label})"
+        override val indexTag get() = "money_${code.name}"
+    }
+
+    /** rows 또는 cols 중 하나는 2. 2×n은 가로(위 키, 아래 값), n×2는 세로(왼쪽 키, 오른쪽 값). */
+    data class Table(val rows: Int, val cols: Int) : FieldType {
+        init {
+            require(rows >= 2 && cols >= 2 && (rows == 2 || cols == 2)) { "테이블은 행이나 열 중 하나가 2여야 합니다" }
+        }
+        val pairCount: Int get() = rows * cols / 2
+        override val label get() = "테이블($rows*$cols)"
+        override val indexTag = "pairs"
+    }
+
+    companion object {
+        private val sized = Regex("""^(점수|통화|테이블)\((.+)\)$""")
+        private val grid = Regex("""^(\d+)\s*\*\s*(\d+)$""")
+
+        /** 문법의 자료형 이름을 읽는다. 모르는 이름이거나 크기가 틀리면 null. */
+        fun parse(label: String): FieldType? {
+            when (label.trim()) {
+                "텍스트" -> return Text
+                "리스트" -> return Items
+                "백분율" -> return Percent
+                "숫자" -> return Number
+            }
+            val match = sized.matchEntire(label.trim()) ?: return null
+            val (kind, size) = match.destructured
+            return when (kind) {
+                "점수" -> size.trim().toIntOrNull()?.takeIf { it > 0 }?.let { Score(it) }
+                "통화" -> CurrencyCode.fromLabel(size.trim())?.let { Currency(it) }
+                "테이블" -> grid.matchEntire(size.trim())?.let {
+                    val rows = it.groupValues[1].toInt()
+                    val cols = it.groupValues[2].toInt()
+                    if (rows >= 2 && cols >= 2 && (rows == 2 || cols == 2)) Table(rows, cols) else null
+                }
+                else -> null
+            }
+        }
+    }
+}

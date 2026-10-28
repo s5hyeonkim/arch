@@ -1,0 +1,18 @@
+{
+  "about": "문법의 자료형 이름. ok면 indexTag는 검색 문서 필드 꼬리표.",
+  "cases": [
+    { "label": "텍스트", "indexTag": "text" },
+    { "label": "리스트", "indexTag": "items" },
+    { "label": "백분율", "indexTag": "pct" },
+    { "label": "숫자", "indexTag": "num" },
+    { "label": "점수(5)", "indexTag": "score5" },
+    { "label": "통화(원)", "indexTag": "money_KRW" },
+    { "label": "통화(유로)", "indexTag": "money_EUR" },
+    { "label": "테이블(2*4)", "indexTag": "pairs" },
+    { "label": "테이블(4*2)", "indexTag": "pairs" },
+    { "label": "테이블(3*4)", "error": "unknown_type" },
+    { "label": "점수(0)", "error": "unknown_type" },
+    { "label": "통화(파운드)", "error": "unknown_type" },
+    { "label": "링크", "error": "unknown_type" }
+  ]
+}

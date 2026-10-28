@@ -15,3 +15,10 @@ local.properties
 # module build outputs
 build/
 .kotlin/
+
+# firebase
+.firebase/
+*-debug.log
+
+# Firebase 앱 설정 (각자 콘솔에서 받아 app/ 에 둔다)
+app/google-services.json

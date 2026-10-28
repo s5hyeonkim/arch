@@ -1,0 +1,39 @@
+{
+  "about": "자료형별 값 검증. input은 사람이 칸에 적은 그대로. ok면 value, 아니면 error 코드.",
+  "cases": [
+    { "type": "텍스트", "input": "글렌그란트 15년", "value": { "kind": "text", "value": "글렌그란트 15년" } },
+    { "type": "텍스트", "input": "  ", "value": { "kind": "empty" } },
+    { "type": "텍스트", "input": "두 줄\n입니다", "error": "multiline" },
+
+    { "type": "리스트", "input": "[복숭아], [자두], [사과]", "value": { "kind": "items", "value": ["복숭아", "자두", "사과"] } },
+    { "type": "리스트", "input": "[복숭아, 살구 잼], [자두]", "value": { "kind": "items", "value": ["복숭아, 살구 잼", "자두"] } },
+    { "type": "리스트", "input": "복숭아, 자두", "error": "bad_list" },
+    { "type": "리스트", "input": "[복숭아", "error": "unclosed" },
+    { "type": "리스트", "input": "[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11],[12],[13],[14],[15],[16],[17],[18],[19],[20],[21]", "error": "too_many" },
+
+    { "type": "백분율", "input": "40%", "value": { "kind": "percent", "value": 40 } },
+    { "type": "백분율", "input": "46.3", "value": { "kind": "percent", "value": 46.3 } },
+    { "type": "백분율", "input": "120%", "error": "out_of_range" },
+    { "type": "백분율", "input": "사십", "error": "not_a_number" },
+
+    { "type": "숫자", "input": "3", "value": { "kind": "number", "value": 3 } },
+    { "type": "숫자", "input": "3개", "error": "not_a_number" },
+
+    { "type": "점수(5)", "input": "4.5", "value": { "kind": "score", "value": 4.5 } },
+    { "type": "점수(5)", "input": "6", "error": "out_of_range" },
+    { "type": "점수(10)", "input": "6", "value": { "kind": "score", "value": 6 } },
+
+    { "type": "통화(원)", "input": "18000", "value": { "kind": "money", "minor": 18000 } },
+    { "type": "통화(원)", "input": "18,000", "value": { "kind": "money", "minor": 18000 } },
+    { "type": "통화(원)", "input": "18000.5", "error": "too_many_decimals" },
+    { "type": "통화(달러)", "input": "12.50", "value": { "kind": "money", "minor": 1250 } },
+    { "type": "통화(달러)", "input": "12.505", "error": "too_many_decimals" },
+    { "type": "통화(엔)", "input": "1200", "value": { "kind": "money", "minor": 1200 } },
+
+    { "type": "테이블(2*4)", "input": "a=(1), b=(2), c=(3), d=(4)", "value": { "kind": "pairs", "value": [["a", "1"], ["b", "2"], ["c", "3"], ["d", "4"]] } },
+    { "type": "테이블(2*2)", "input": "가격=(1,000), 산지=(스코틀랜드, 스페이사이드)", "value": { "kind": "pairs", "value": [["가격", "1,000"], ["산지", "스코틀랜드, 스페이사이드"]] } },
+    { "type": "테이블(4*2)", "input": "가격=(1,000), 산지=(스코틀랜드, 스페이사이드), 숙성=(15년), 캐스크=(버번)", "value": { "kind": "pairs", "value": [["가격", "1,000"], ["산지", "스코틀랜드, 스페이사이드"], ["숙성", "15년"], ["캐스크", "버번"]] } },
+    { "type": "테이블(2*4)", "input": "a=(1), b=(2), c=(3)", "error": "pair_count" },
+    { "type": "테이블(2*4)", "input": "a=1, b=2", "error": "bad_pair" }
+  ]
+}

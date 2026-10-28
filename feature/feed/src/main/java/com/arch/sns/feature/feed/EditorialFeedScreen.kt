@@ -54,7 +54,7 @@ import com.arch.sns.core.designsystem.EditorialMute
 import com.arch.sns.core.designsystem.EditorialPaper
 import com.arch.sns.core.designsystem.EditorialTerracotta
 import com.arch.sns.core.designsystem.FramedImage
-import com.arch.sns.core.designsystem.Newsreader
+import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.ProvideEditorialImages
 
 private enum class MagazineTab(val label: String) {
@@ -312,7 +312,7 @@ private fun StoryItem(story: StoryArchive, onClick: () -> Unit) {
             text = story.label,
             color = EditorialInk,
             fontWeight = if (story.serifLabel) FontWeight.Normal else FontWeight.Medium,
-            fontFamily = if (story.serifLabel) Newsreader else null,
+            fontFamily = if (story.serifLabel) SerifFamily else null,
             fontStyle = if (story.serifLabel) FontStyle.Italic else FontStyle.Normal,
             fontSize = 11.sp,
             lineHeight = 11.sp,
@@ -413,7 +413,7 @@ private fun CommentSheet(snippet: CommentSnippet, onDismiss: () -> Unit) {
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = snippet.handle, color = EditorialInk, fontFamily = Newsreader, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
+            Text(text = snippet.handle, color = EditorialInk, fontFamily = SerifFamily, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
             Text(text = snippet.body, color = EditorialInkSoft, fontSize = 14.sp, lineHeight = 22.sp)
             Text(text = "닫기", color = EditorialMute, modifier = Modifier.clickable(onClick = onDismiss))
         }

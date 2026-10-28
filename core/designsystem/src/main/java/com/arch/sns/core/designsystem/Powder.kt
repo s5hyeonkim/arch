@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-
 package com.arch.sns.core.designsystem
 
 import androidx.compose.material3.Typography
@@ -7,10 +5,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -82,86 +76,74 @@ object Powder {
     val space2xl = 64.dp
 }
 
-val Newsreader = FontFamily(
-    Font(R.font.newsreader, FontWeight.Normal, FontStyle.Normal, variationSettings = opsz(400, 48f)),
-    Font(R.font.newsreader, FontWeight.Medium, FontStyle.Normal, variationSettings = opsz(500, 32f)),
-    Font(R.font.newsreader_italic, FontWeight.Normal, FontStyle.Italic, variationSettings = opsz(400, 14f)),
-    Font(R.font.newsreader_italic, FontWeight.Medium, FontStyle.Italic, variationSettings = opsz(500, 18f)),
-)
-
-val Manrope = FontFamily(
-    Font(R.font.manrope, FontWeight.Normal, FontStyle.Normal, variationSettings = weightOnly(400)),
-    Font(R.font.manrope, FontWeight.SemiBold, FontStyle.Normal, variationSettings = weightOnly(600)),
-)
-
 val PowderTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = SerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 48.sp,
         lineHeight = 56.sp,
         letterSpacing = (-0.02).em,
     ),
     displayMedium = TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = SerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 34.sp,
         lineHeight = 42.sp,
         letterSpacing = (-0.015).em,
     ),
     headlineLarge = TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = SerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.01).em,
     ),
     headlineMedium = TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = SerifFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 24.sp,
         lineHeight = 32.sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = SerifFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
         lineHeight = 28.sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         letterSpacing = 0.01.em,
     ),
     bodyLarge = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 26.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 22.sp,
     ),
     bodySmall = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 18.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.05.em,
     ),
     labelSmall = TextStyle(
-        fontFamily = Manrope,
+        fontFamily = SansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
         lineHeight = 14.sp,
@@ -231,10 +213,3 @@ internal val PowderDark = darkColorScheme(
     outline = Powder.outline,
     outlineVariant = Powder.onSurfaceVariant,
 )
-
-private fun opsz(weight: Int, opticalSize: Float) = FontVariation.Settings(
-    FontVariation.weight(weight),
-    FontVariation.Setting("opsz", opticalSize),
-)
-
-private fun weightOnly(weight: Int) = FontVariation.Settings(FontVariation.weight(weight))

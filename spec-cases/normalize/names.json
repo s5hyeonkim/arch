@@ -1,0 +1,15 @@
+{
+  "about": "키워드와 키 이름. normalized는 저장되는 모양, error는 거부 코드.",
+  "cases": [
+    { "input": "시음", "normalized": "시음" },
+    { "input": "  시음 ", "normalized": "시음" },
+    { "input": "Tasting", "normalized": "tasting" },
+    { "input": "시음", "normalized": "시음" },
+    { "input": "바틀명2", "normalized": "바틀명2" },
+    { "input": "", "error": "empty" },
+    { "input": "1등", "error": "bad_start" },
+    { "input": "바틀 명", "error": "bad_char" },
+    { "input": "시음#노즈", "error": "bad_char" },
+    { "input": "가나다라마바사아자차카타파하가나다라마바사", "error": "too_long" }
+  ]
+}

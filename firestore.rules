@@ -1,0 +1,193 @@
+rules_version = '2';
+
+// 기준: arch 구조 설계 > DB 설계 탭.
+// 글·블록·링크·프로필·예약 문서는 서버 함수(Admin SDK)만 쓴다. Admin SDK는 이 규칙을 거치지 않는다.
+// 앱이 직접 쓰는 것은 좋아요·댓글·담기·팔로우·차단·신고·내 양식·내 설정뿐이다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- 공통 ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function onlyKeys(keys) {
+      return request.resource.data.keys().hasOnly(keys);
+    }
+    function exactKeys(keys) {
+      return request.resource.data.keys().hasAll(keys) && onlyKeys(keys);
+    }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function nowStamp(field) {
+      return request.resource.data[field] == request.time;
+    }
+    // 두 사람 중 누가 누구를 차단했든 true. exists()는 읽기 규칙과 무관하게 동작한다.
+    function blockedBetween(a, b) {
+      return exists(/databases/$(database)/documents/blockings/$(a + '_' + b))
+          || exists(/databases/$(database)/documents/blockings/$(b + '_' + a));
+    }
+    function post(postId) {
+      return get(/databases/$(database)/documents/posts/$(postId)).data;
+    }
+    // 남에게 보이는 글이거나 내 글이면 읽을 수 있다.
+    function canSeePost(postId) {
+      let p = post(postId);
+      return p.listable == true || isMe(p.authorId);
+    }
+
+    // ---------- 글 ----------
+    match /posts/{postId} {
+      allow read: if resource.data.listable == true || isMe(resource.data.authorId);
+      allow write: if false;
+
+      match /likes/{uid} {
+        allow read: if signedIn() && canSeePost(postId);
+        allow create: if isMe(uid)
+          && exactKeys(['uid', 'createdAt'])
+          && request.resource.data.uid == uid
+          && nowStamp('createdAt')
+          && canSeePost(postId)
+          && !blockedBetween(uid, post(postId).authorId);
+        allow delete: if isMe(uid);
+        allow update: if false;
+      }
+
+      match /comments/{commentId} {
+        allow read: if signedIn() && canSeePost(postId);
+        // author 복사본과 moderation은 함수가 채운다.
+        allow create: if signedIn()
+          && exactKeys(['authorId', 'body', 'createdAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 500
+          && nowStamp('createdAt')
+          && canSeePost(postId)
+          && !blockedBetween(request.auth.uid, post(postId).authorId);
+        allow update: if isMe(resource.data.authorId)
+          && changedOnly(['body', 'updatedAt'])
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 500
+          && nowStamp('updatedAt');
+        allow delete: if isMe(resource.data.authorId);
+      }
+    }
+
+    // ---------- 블록과 링크 ----------
+    match /blocks/{blockId} {
+      allow read: if resource.data.listable == true || isMe(resource.data.ownerId);
+      allow write: if false;
+
+      match /versions/{version} {
+        allow read: if isMe(get(/databases/$(database)/documents/blocks/$(blockId)).data.ownerId);
+        allow write: if false;
+      }
+    }
+
+    match /links/{linkId} {
+      allow read: if signedIn() && (
+        resource.data.postListable == true
+        || isMe(resource.data.postAuthorId)
+        || isMe(resource.data.blockOwnerId));
+      allow write: if false;
+    }
+
+    // 문서 id = {uid}_{keyword}_{titleKey}. 내 것만 읽는다.
+    match /blockNames/{nameId} {
+      allow read: if signedIn() && nameId.matches(request.auth.uid + '_.*');
+      allow write: if false;
+    }
+
+    // ---------- 사용자 ----------
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if false; // 프로필 수정은 updateProfile 함수
+
+      match /private/{docId} {
+        allow read: if isMe(uid);
+        allow update: if isMe(uid) && changedOnly(['recentSearches', 'notify']);
+        allow create, delete: if false;
+      }
+
+      match /templates/{keyword} {
+        allow read, delete: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['keyword', 'fields', 'updatedAt'])
+          && request.resource.data.keyword == keyword
+          && request.resource.data.keyword.size() <= 20
+          && request.resource.data.fields is list
+          && request.resource.data.fields.size() <= 30
+          && nowStamp('updatedAt');
+      }
+
+      match /bookmarks/{postId} {
+        allow read, delete: if isMe(uid);
+        allow create: if isMe(uid)
+          && exactKeys(['postId', 'postAuthorId', 'savedAt'])
+          && request.resource.data.postId == postId
+          && request.resource.data.postAuthorId == post(postId).authorId
+          && nowStamp('savedAt')
+          && canSeePost(postId)
+          && !blockedBetween(uid, post(postId).authorId);
+        allow update: if false;
+      }
+
+      match /notifications/{id} {
+        allow read, delete: if isMe(uid);
+        allow update: if isMe(uid) && changedOnly(['read']) && request.resource.data.read is bool;
+        allow create: if false;
+      }
+    }
+
+    // 아이디 예약. 쓸 수 있는지 미리 보려고 읽기만 연다.
+    match /handles/{handle} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ---------- 관계 ----------
+    match /follows/{followId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && exactKeys(['followerId', 'followeeId', 'createdAt'])
+        && request.resource.data.followerId == request.auth.uid
+        && request.resource.data.followeeId != request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.followeeId
+        && nowStamp('createdAt')
+        && !blockedBetween(request.auth.uid, request.resource.data.followeeId);
+      allow delete: if isMe(resource.data.followerId);
+      allow update: if false;
+    }
+
+    // 차단은 차단한 사람만 본다. 차단당한 사람에게는 알리지 않는다.
+    match /blockings/{blockingId} {
+      allow read, delete: if isMe(resource.data.blockerId);
+      allow create: if signedIn()
+        && exactKeys(['blockerId', 'blockedId', 'createdAt'])
+        && request.resource.data.blockerId == request.auth.uid
+        && request.resource.data.blockedId != request.auth.uid
+        && blockingId == request.auth.uid + '_' + request.resource.data.blockedId
+        && nowStamp('createdAt');
+      allow update: if false;
+    }
+
+    // ---------- 신고 ----------
+    // 신고자는 만들기만 한다. 결과는 알림으로 받고, 처리는 함수와 운영자 페이지(Admin SDK)가 한다.
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && onlyKeys(['reporterId', 'target', 'reason', 'note', 'createdAt'])
+        && request.resource.data.keys().hasAll(['reporterId', 'target', 'reason', 'createdAt'])
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.target.kind in ['post', 'block', 'comment', 'user']
+        && request.resource.data.reason in ['spam', 'hate', 'sexual', 'violence', 'impersonation', 'other']
+        && (!('note' in request.resource.data) || request.resource.data.note.size() <= 500)
+        && nowStamp('createdAt');
+      allow read, update, delete: if false;
+    }
+  }
+}

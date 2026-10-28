@@ -1,0 +1,57 @@
+package com.arch.sns.core.domain.model
+
+import java.time.Instant
+
+data class Block(
+    val id: BlockId,
+    val ownerId: UserId,
+    /** 정규화된 키워드 */
+    val keyword: String,
+    val title: String,
+    val fields: List<Field>,
+    val visibility: Visibility,
+    val moderation: Moderation,
+    /** 처음 발행한 글. 그 글이 지워지면 null */
+    val originPostId: PostId?,
+    /** 다시 발행할 때마다 1씩 오른다 */
+    val version: Int,
+    val updatedAt: Instant,
+)
+
+sealed interface Frame {
+    data class Photo(val storagePath: String) : Frame
+    data class BlockRef(val blockId: BlockId) : Frame
+}
+
+data class Post(
+    val id: PostId,
+    val authorId: UserId,
+    val title: String,
+    val body: String,
+    /** 장 줄의 순서는 여기에만 있다 */
+    val frames: List<Frame>,
+    val visibility: Visibility,
+    val moderation: Moderation,
+    val publishedAt: Instant,
+    val updatedAt: Instant,
+)
+
+/** "이 블록을 링크한 글"을 찾기 위한 역방향 기록. 순서는 갖지 않는다. */
+data class Link(
+    val postId: PostId,
+    val blockId: BlockId,
+    /** 이 글에서 발행한 블록인가 */
+    val publishedHere: Boolean,
+)
+
+/** 내 양식. 다음에 그 키워드를 부를 때 채워지는 키와 자료형. */
+data class Template(
+    val ownerId: UserId,
+    val keyword: String,
+    val fields: List<TemplateField>,
+)
+
+data class TemplateField(
+    val key: String,
+    val type: FieldType,
+)

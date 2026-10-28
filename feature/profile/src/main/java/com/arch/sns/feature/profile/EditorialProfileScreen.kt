@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import com.arch.sns.core.designsystem.AssetIcon
-import com.arch.sns.core.designsystem.Newsreader
+import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.Powder
 import com.arch.sns.core.designsystem.ProvideEditorialImages
 
@@ -228,7 +228,7 @@ private fun ProfileHeading(page: ProfilePage) {
                             Text(
                                 text = stat.value,
                                 color = Ink,
-                                fontFamily = Newsreader,
+                                fontFamily = SerifFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 20.sp,
                                 lineHeight = 28.sp,

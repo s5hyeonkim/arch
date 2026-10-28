@@ -1,0 +1,10 @@
+rules_version = '2';
+
+// 5단계에서 users/{uid}/posts/{postId}/{file} 규칙으로 채운다.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
