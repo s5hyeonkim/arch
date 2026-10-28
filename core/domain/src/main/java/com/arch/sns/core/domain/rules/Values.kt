@@ -25,6 +25,23 @@ object Values {
         }
     }
 
+    /** parse의 반대. 값을 사람이 칸에 적는 글자로 되돌린다. parse(format(v)) == v */
+    fun format(type: FieldType, value: FieldValue): String = when (value) {
+        FieldValue.Empty -> ""
+        is FieldValue.Text -> value.value
+        is FieldValue.Items -> value.items.joinToString(", ") { "[$it]" }
+        is FieldValue.Percent -> plain(value.value) + "%"
+        is FieldValue.Number -> plain(value.value)
+        is FieldValue.Score -> plain(value.value)
+        is FieldValue.Money -> {
+            val digits = (type as? FieldType.Currency)?.code?.minorDigits ?: 0
+            BigDecimal.valueOf(value.minor, digits).toPlainString()
+        }
+        is FieldValue.Pairs -> value.pairs.joinToString(", ") { (k, v) -> "$k=($v)" }
+    }
+
+    private fun plain(number: Double): String = BigDecimal.valueOf(number).stripTrailingZeros().toPlainString()
+
     private fun text(text: String): ValueResult =
         if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.Text(text))
 
