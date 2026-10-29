@@ -74,6 +74,7 @@
 |  └ 링크 줄 | `@키워드:링크 타이틀` 줄이 완성됨 | 블록을 찾아 장 줄에 넣고 그 줄을 본문에서 지운다. 후보가 여럴이면 고르게 한다 |
 | 모드 바꿈 | 인라인 ⇄ 블록 모드 | 열린 블록을 옮긴다. 인라인→블록은 본문의 문법을 빼서 editing으로, 블록→인라인은 editing을 `Grammar.render`로 본문에 넣는다 |
 | 칸 바뀜 · 칸 추가 · 칸 빼기 | 블록 모드 입력 | editing의 칸 |
+| 항목 더함 · 항목 고침 · 항목 뺌 | 블록 모드 리스트 칸의 입력칸, 칩 누름, 칩의 × | editing의 그 칸 값. 마지막 항목을 빼면 값만 비운다 |
 | 블록 닫기 | 블록 모드의 닫기 버튼 | 블록 생애의 "닫힘"으로 넘긴다 |
 | 타이틀 입력함 | 타이틀 묻기에 답함 | pending의 타이틀을 채우고 다시 확인 |
 | 같은 이름 고름 | "기존 블록 링크 / 타이틀 바꾸기" 중 하나 | 링크면 기존 블록을 장 줄에 넣고 pending을 버린다. 바꾸기면 타이틀 묻기로 |
@@ -254,7 +255,7 @@
 | `TitlePrompt` · `DuplicatePrompt` | feature:post | 타이틀 묻기, 같은 이름 묻기 | — |
 | `DraftChoice` · `DiscardConfirm` | feature:post | 임시글 불러오기/새 글, 수정 버리기 확인 | `NewPostScreen` 앞부분 대화상자 |
 | `BlockCard` | core:ui | 블록 하나를 공통 레이아웃으로 그린다. 글 상세·피드도 같이 쓴다 | `TastingBlock`, `Property`, 피드의 `SpecCard`·`ScoreChip`·`Metric` |
-| `FieldView` | core:ui | 칸 한 줄. `Row(horizontalArrangement = SpaceBetween)`로 키는 왼쪽(폭 30%까지), 값은 오른쪽. 긴 텍스트와 테이블은 키 아래 전체 폭. 자료형별 값 표시(칩, 점수, 수치, 가로 스크롤 표) | `TagProperty`, `TableProperty`, 피드의 `TagChip`·`SpecRow` |
+| `FieldView` | core:ui | 칸 한 줄. `Row(horizontalArrangement = SpaceBetween)`로 키는 왼쪽(폭 20%까지), 값은 오른쪽. 긴 텍스트와 테이블은 키 아래 전체 폭. 자료형별 값 표시(칩, 점수, 수치, 가로 스크롤 표) | `TagProperty`, `TableProperty`, 피드의 `TagChip`·`SpecRow` |
 
 **ViewModel이 맡는 일**
 
