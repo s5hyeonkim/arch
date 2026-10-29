@@ -1,0 +1,157 @@
+# API
+
+앱은 Firestore를 직접 읽고(보안 규칙이 막음), 쓰기는 Cloud Functions 호출형 함수로 합니다. 이 문서가 앱(`core:data`)과 함수(`functions/`) 사이의 약속입니다. 함수를 바꾸면 이 문서를 먼저 고칩니다.
+
+## 공통
+
+| 항목 | 약속 |
+| --- | --- |
+| 호출 | Firebase SDK의 호출형 함수(`getHttpsCallable("이름")`). 로그인 토큰과 App Check 토큰은 SDK가 붙인다 |
+| 리전 | `asia-northeast3`(서울) |
+| 로그인 | 모든 함수가 로그인을 요구한다. 없으면 `unauthenticated` |
+| id | 문서 id는 Firestore 자동 id 형식(20자 영숫자). 앱이 미리 만든 id를 보내면 서버가 형식을 확인한다 |
+| 시각 | ISO 8601 UTC 문자열(`2026-10-29T02:15:00Z`) |
+| 값 | 칸 값의 모양은 [db.md](db.md)의 `fields[].value`와 같다. 통화는 최소 단위 정수, 빈 값은 `null` |
+| 오류 | Firebase `HttpsError`. `code`는 Firebase 코드, `details.reason`은 아래 표의 이유, `details.items`는 문제가 난 곳 목록 |
+| 다시 보내기 | 같은 요청을 다시 보내도 결과가 같다(멱등). 앱은 네트워크 오류 때 그대로 다시 보낸다 |
+| 검증 | 앱과 같은 규칙. 기준은 `spec-cases/` JSON이고, 함수 테스트도 같은 파일을 읽는다 |
+
+### 오류 이유
+
+| `details.reason` | Firebase `code` | 뜻 |
+| --- | --- | --- |
+| `invalid_block` | `invalid-argument` | 블록의 값·타이틀·키가 규칙에 맞지 않음 |
+| `post_invalid` | `invalid-argument` | 빈 글, 길이·개수 초과 |
+| `bad_id` | `invalid-argument` | id 형식이 틀림 |
+| `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 |
+| `handle_taken` | `already-exists` | 아이디가 이미 쓰임 |
+| `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 |
+| `not_owner` | `permission-denied` | 남의 글·블록을 고치려 함 |
+| `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 |
+| `profile_missing` | `failed-precondition` | 프로필(`users/{uid}`)을 아직 만들지 않음 |
+| `profile_exists` | `failed-precondition` | 프로필이 이미 있음 |
+
+## 함수 목록
+
+| 함수 | 단계 | 하는 일 | 계약 |
+| --- | --- | --- | --- |
+| `createProfile` | 로그인 | 첫 로그인 때 이름과 아이디 | 아래 |
+| `publishPost` | 2 작성 | 글 발행과 다시 발행 | 아래 |
+| `deletePost` | 3 글 상세 | 글 삭제와 연쇄 | 3단계에서 |
+| `createBlock` | 4 마이 프로필 | 글 없이 블록 만들기 | 4단계에서 |
+| `republishBlock` | 4 | 블록 다시 발행 | 4단계에서 |
+| `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
+| `deleteBlock` | 4 | 블록 삭제와 연쇄 | 4단계에서 |
+| `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
+| `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
+
+좋아요·댓글·담기·팔로우·차단·신고는 앱이 문서를 직접 쓰고(보안 규칙이 검사), 수 집계·알림·신고 판단은 트리거 함수가 합니다. 트리거는 앱과의 약속이 아니므로 여기에 적지 않습니다.
+
+## createProfile
+
+첫 로그인 뒤 `users/{uid}`가 없으면 앱이 이름·아이디 화면을 띄우고 이 함수를 부릅니다.
+
+**요청**
+
+```json
+{ "name": "줄리", "handle": "julie_kim" }
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `name` | 앞뒤 공백 제거 후 1–30자 |
+| `handle` | 영문 소문자, 숫자, 밑줄. 3–20자. `@` 없이 |
+
+**처리** (트랜잭션 하나)
+
+1. `users/{uid}`가 있으면 `profile_exists`.
+2. `handles/{handle}`가 있으면 `handle_taken`.
+3. `handles/{handle}` = `{uid, reservedAt}`, `users/{uid}` = `{name, handle, photoPath: null, bio: "", 수 0, state: "active", createdAt}`, `users/{uid}/private/meta` = `{allPostCount: 0, recentSearches: [], notify: 모두 켬, handleChangedAt: 지금, deleteRequestedAt: null}`.
+
+**응답**
+
+```json
+{ "uid": "u_julie", "handle": "julie_kim" }
+```
+
+같은 사람이 같은 요청을 다시 보내면(이미 만든 뒤) `profile_exists` 대신 같은 응답을 돌려줍니다.
+
+## publishPost
+
+새 글 발행과 내 글 다시 발행이 같은 함수입니다. 작성 화면 쪽 흐름은 [composer.md](composer.md)의 "저장과 발행"에 있습니다.
+
+**요청**
+
+```json
+{
+  "postId": "Xk2pQ9…",
+  "title": "비 오는 저녁, 글렌그란트 15년",
+  "body": "첫 잔은 물 없이…",
+  "visibility": "public",
+  "frames": [
+    { "photo": "users/u_julie/posts/Xk2pQ9…/0.jpg" },
+    { "block": "Bn81aZ…" },
+    { "block": "Hq3mW0…" }
+  ],
+  "blocks": [
+    { "id": "Bn81aZ…", "keyword": "시음", "title": "글렌그란트 15년",
+      "fields": [
+        { "key": "노즈", "type": { "kind": "items" }, "value": ["복숭아", "자두"] },
+        { "key": "점수", "type": { "kind": "score", "max": 5 }, "value": 4.5 },
+        { "key": "가격", "type": { "kind": "money", "code": "KRW" }, "value": 89000 }
+      ] }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+| --- | --- |
+| `postId` | 앱이 작성 화면을 열 때 만든 id. 수정이면 그 글의 id |
+| `body` | 문법이 빠진 일반 문장. `\@`, `\#`는 그대로 둔다 |
+| `frames` | 장 줄 순서. `{photo: Storage 경로}` 또는 `{block: blockId}` |
+| `blocks` | 이 글에서 새로 발행하거나 다시 발행한 내 블록의 내용. 링크만 한 기존 블록은 넣지 않는다 |
+
+`blocks`의 id는 모두 `frames`에도 있어야 합니다. 양식에 더할 새 키는 보내지 않습니다. 서버가 블록 내용과 내 양식을 비교해 계산합니다.
+
+**처리** (트랜잭션 하나. 전부 되거나 전부 안 됨)
+
+1. `postId`와 모든 `blockId`의 형식을 확인한다.
+2. `posts/{postId}`가 있으면 작성자가 나인지 확인한다(아니면 `not_owner`). 있으면 다시 발행, 없으면 새 글.
+3. 글 검사: 제목·본문·사진·블록이 모두 비면 안 됨, 사진 5장·블록 20개, 같은 블록 두 번 안 됨, 길이.
+4. 사진: 경로가 `users/{uid}/posts/{postId}/` 아래이고 파일이 있는지.
+5. `blocks`의 블록마다 값·타이틀·키를 검사한다. 그다음 `blocks/{id}` 상태에 따라:
+
+   | `blocks/{id}` | 처리 |
+   | --- | --- |
+   | 없음 | 새로 만든다. `blockNames/{uid_키워드_타이틀}` 예약(있으면 `name_taken`), 공개 값은 글을 따름, `originPostId` = 이 글 |
+   | 있고 내 것 | 다시 발행. 이전 판을 `versions`에 남기고 `version` +1. 타이틀이 바뀌면 예약을 바꾼다 |
+   | 있고 남의 것 | `not_owner` |
+
+6. `blocks`에 없는 `frames`의 블록은 링크만 한다. 내 블록이거나, 남의 블록이면 공개이고 `normal`이고 차단 관계가 아니어야 한다(아니면 `block_unavailable`). 내 비공개 블록을 공개 글에 넣으면 그 블록을 공개로 바꾼다.
+7. `posts/{postId}`를 쓴다: 작성자 요약, 제목, 본문, 장 줄과 블록 요약, `keywords`, 공개, `listable`. 새 글이면 수 0, `publishedAt` = 지금.
+8. `links`를 지금 장 줄에 맞게 다시 쓴다. 빠진 장의 링크는 지우고, `publishedHere`는 이 글에서 처음 만든 블록만 참.
+9. 양식: 키워드마다 `users/{uid}/templates/{키워드}`에 없던 키만 더한다. 있는 키의 자료형은 바꾸지 않는다.
+10. 새 글이면 `publicPostCount`(공개일 때), `allPostCount`를 올린다. 다시 발행에서 공개가 바뀌면 `publicPostCount`를 맞춘다.
+
+검색 문서는 6단계에서 트리거 함수가 따로 갱신합니다.
+
+**응답**
+
+```json
+{ "postId": "Xk2pQ9…", "publishedAt": "2026-10-29T02:15:00Z", "created": true }
+```
+
+`created`는 새 글이면 참, 다시 발행이면 거짓입니다. 같은 요청을 다시 보내면 두 번째는 다시 발행으로 처리되고 결과는 같습니다.
+
+**오류**
+
+| `details.reason` | `details.items` | 앱이 하는 일 |
+| --- | --- | --- |
+| `invalid_block` | `[{blockId, key, problem}]` | 그 블록을 펼치고 틀린 칸 표시 |
+| `name_taken` | `[{blockId, existingBlockId}]` | 같은 이름 묻기 |
+| `block_unavailable` | `[{blockId}]` | 그 장을 표시하고 빼기를 권함 |
+| `photo_missing` | `[{path}]` | 그 사진을 다시 올림 |
+| `post_invalid` | `[{problem}]` | 문제 표시 |
+| `not_owner` | `[{postId 또는 blockId}]` | 오류 문구, 작성 화면 닫음 |
+| `bad_id` | `[{id}]` | 앱 버그. 오류 문구 |
+| `unauthenticated` | — | 로그인 화면으로. 작성 중인 글은 임시글에 남김 |
