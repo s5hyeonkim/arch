@@ -116,6 +116,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | --- | --- | --- |
 | 피드 후보 | posts: listable == true, publishedAt ≥ 14일 전, publishedAt 내림차순, 300개 | listable, publishedAt desc |
 | 다른 프로필 글 목록 | posts: authorId ==, listable == true, publishedAt 내림차순 | authorId, listable, publishedAt desc |
+| 오늘의 기록 | posts: authorId in (내가 팔로우한 사람, 30명씩 나눠), listable == true, publishedAt ≥ 24시간 전, publishedAt 내림차순. 사람마다 가장 최근 글 하나만 남김 | 위 인덱스와 같음 |
 | 마이 프로필 글 목록 | posts: authorId == 나, publishedAt 내림차순 | authorId, publishedAt desc |
 | 마이 프로필 블록 목록 | blocks: ownerId == 나, createdAt 내림차순 | ownerId, createdAt desc |
 | 기존 블록 고르기(내 것) | blocks: ownerId == 나, updatedAt 내림차순 | ownerId, updatedAt desc |
