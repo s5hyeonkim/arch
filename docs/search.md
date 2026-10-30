@@ -131,6 +131,7 @@ Firestore posts 읽기 → 화면
 | `@시음` + 필터 `#도수 ≥ 40` | blocks_idx: `keyword = "시음" AND v.도수.pct >= 40` (자료형은 내 양식에서) |
 | `복숭아` | blocks_idx, posts_idx, users_idx에 `q=복숭아`를 한 번에(multi-search). users_idx는 맨 위 3명(더 보기는 50명까지) |
 | `~jul` (입력 중) | users_idx `q=jul`로 후보 큐레이터 |
+| 프로필 안 검색 | `~그 프로필 주인`이 붙은 것과 같다. users_idx는 묻지 않는다. 마이 프로필이면 blocks_idx에서 `myPostIds`를 쓴다 |
 | `~julie_kim @시음` | `handles/julie_kim`으로 uid를 찾고, `@시음` 질의의 결과 글 중 `authorId = 그 uid`인 글만. 단어가 있으면 posts_idx에 `authorId = 그 uid` 필터 |
 
 **결과 만들기.**
