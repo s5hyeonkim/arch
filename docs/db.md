@@ -100,6 +100,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
 | `handles/{handle}` | uid, reservedAt |
+| `explore/hot` | items(array<{postId, authorId, authorName, title, cover: {photoPath} 또는 {keyword, title}, reactionScore}>, 20개), updatedAt. 검색 첫 화면의 지금 뜨는 글. 로그인한 사람은 읽기, 쓰기는 함수만 |
 | `blockNames/{uid}_{keyword}_{titleKey}` | blockId. `/`는 문서 id에 못 쓰므로 퍼센트 인코딩 |
 | `posts/{postId}/likes/{uid}` | uid, createdAt |
 | `posts/{postId}/comments/{id}` | authorId, author(복사본), body(500자), moderation, createdAt, updatedAt |
@@ -223,6 +224,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | --- | --- | --- |
 | 알림 | 90일 | 매일 정리 함수 |
 | 최근 검색 | 20개, 30일 | 쓸 때 잘라 내고, 매일 정리 |
+| 지금 뜨는 글 | 문서 하나, 20개 | 1시간마다 함수가 덮어씀 |
 | 블록 이전 판 | 최근 5판 | 다시 발행할 때 가장 오래된 판 삭제 |
 | 삭제 요청한 계정 | 30일 뒤 영구 삭제 | 매일 정리 함수 |
 | 문서 크기 | 1MiB | 글 문서는 본문 5,000자와 장 25개 요약을 합쳐도 수십 KB |
