@@ -19,18 +19,37 @@
 
 ### 오류 이유
 
-| `details.reason` | Firebase `code` | 뜻 |
-| --- | --- | --- |
-| `invalid_block` | `invalid-argument` | 블록의 값·타이틀·키가 규칙에 맞지 않음 |
-| `post_invalid` | `invalid-argument` | 빈 글, 길이·개수 초과 |
-| `bad_id` | `invalid-argument` | id 형식이 틀림 |
-| `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 |
-| `handle_taken` | `already-exists` | 아이디가 이미 쓰임 |
-| `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 |
-| `not_owner` | `permission-denied` | 남의 글·블록을 고치려 함 |
-| `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 |
-| `profile_missing` | `failed-precondition` | 프로필(`users/{uid}`)을 아직 만들지 않음 |
-| `profile_exists` | `failed-precondition` | 프로필이 이미 있음 |
+앱은 `details.reason`으로 갈래를 나눕니다. `message`는 예전 앱이 읽던 문자열을 그대로 두는 자리입니다. 앱이 `details.reason`으로 다 옮겨 가면 `message`도 이유와 같게 바꿉니다. 함수는 모두 `functions/src/common.ts`의 `fail()`로 오류를 만듭니다.
+
+| `details.reason` | Firebase `code` | 뜻 | 쓰는 함수 | 예전 `message` |
+| --- | --- | --- | --- | --- |
+| `unauthenticated` | `unauthenticated` | 로그인하지 않음 | 모두 | |
+| `name_empty` | `invalid-argument` | 이름이 비었음 | createProfile, updateProfile | `NameEmpty` |
+| `name_too_long` | `invalid-argument` | 이름 30자 초과 | createProfile, updateProfile | `NameTooLong` |
+| `bio_too_long` | `invalid-argument` | 소개 150자 초과 | updateProfile | `BioTooLong` |
+| `handle_shape` | `invalid-argument` | 아이디 모양이 틀림 | createProfile, updateProfile | `HandleShape` |
+| `handle_taken` | `already-exists` | 아이디가 이미 쓰이거나 금지 목록 | createProfile, updateProfile | `HandleTaken` |
+| `handle_too_soon` | `failed-precondition` | 아이디를 바꾼 지 30일이 안 됨 | updateProfile | `HandleTooSoon` |
+| `profile_exists` | `failed-precondition` | 프로필이 이미 있음 | createProfile | |
+| `profile_missing` | `failed-precondition` | 프로필을 아직 만들지 않음 | publishPost | |
+| `post_invalid` | `invalid-argument` | 빈 글, 길이·개수 초과, 요청 모양이 틀림 | publishPost, deletePost | |
+| `post_missing` | `not-found` | 글이 없음 | publishPost, deletePost | `post_invalid` |
+| `invalid_block` | `invalid-argument` | 블록의 값·타이틀·키가 규칙에 맞지 않음 | publishPost, republishBlock | |
+| `block_invalid` | `invalid-argument` | 블록 요청 모양이 틀림 | 블록 함수들 | |
+| `block_missing` | `not-found` | 블록이 없음 | 블록 함수들 | `block_invalid` |
+| `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 | publishPost, republishBlock | |
+| `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
+| `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |
+| `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
+| `bad_id` | `invalid-argument` | id 형식이 틀림 | publishPost | |
+| `user_invalid` | `invalid-argument` | 차단 요청의 사용자 id가 틀리거나 나 자신 | blockUser, unblockUser | |
+| `user_missing` | `not-found` | 사용자가 없음 | blockUser | `user_invalid` |
+| `reauth_required` | `failed-precondition` | 계정 삭제 전에 다시 로그인해야 함 | requestAccountDeletion | |
+| `not_deleting` | `failed-precondition` | 삭제 요청 중이 아닌데 복구하려 함 | restoreAccount | |
+| `deletion_expired` | `failed-precondition` | 30일이 지나 복구할 수 없음 | restoreAccount | |
+| `note_required` | `invalid-argument` | 이의 제기 글이 없거나 대상이 틀림 | appealReport | |
+| `not_hidden` | `failed-precondition` | 숨겨지지 않은 대상에 이의 제기 | appealReport | |
+| `already_appealed` | `already-exists` | 이미 이의를 냄 | appealReport | |
 
 ## 함수 목록
 

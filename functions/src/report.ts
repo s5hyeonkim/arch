@@ -1,8 +1,8 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { onCall } from "firebase-functions/v2/https";
+import { fail, REGION } from "./common.js";
 
-const REGION = "asia-northeast3";
 const SEVERE = ["성착취", "살인", "협박", "강간"];
 
 type Severity = "High" | "Medium" | "Low";
@@ -110,23 +110,23 @@ export const judgeReport = onDocumentCreated(
 /** 숨겨진 내 글·블록·댓글·프로필에 이의를 한 번 제기한다. kind와 targetId는 신고 문서의 target과 같은 모양. */
 export const appealReport = onCall({ region: REGION }, async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "unauthenticated", { reason: "unauthenticated" });
+  if (!uid) throw fail("unauthenticated", "unauthenticated");
   const kind = String(request.data?.kind ?? "");
   const targetId = String(request.data?.targetId ?? "").trim();
   const text = String(request.data?.text ?? "").trim().slice(0, 200);
   const target = parseTarget(kind, targetId);
-  if (!target || !text) throw new HttpsError("invalid-argument", "note_required", { reason: "note_required" });
+  if (!target || !text) throw fail("invalid-argument", "note_required");
   const db = getFirestore();
   const found = await db.collection("reports")
     .where("target.kind", "==", kind)
     .where("target.id", "==", targetId)
     .get();
   const hidden = found.docs.filter((doc) => doc.get("status") === "hidden");
-  if (hidden.length === 0) throw new HttpsError("failed-precondition", "not_hidden", { reason: "not_hidden" });
+  if (hidden.length === 0) throw fail("failed-precondition", "not_hidden");
   const ownerId = String((hidden[0].get("target") as { ownerId?: string } | undefined)?.ownerId ?? "");
-  if (ownerId !== uid) throw new HttpsError("permission-denied", "not_owner", { reason: "not_owner" });
+  if (ownerId !== uid) throw fail("permission-denied", "not_owner");
   if (hidden.some((doc) => doc.get("appeal"))) {
-    throw new HttpsError("already-exists", "already_appealed", { reason: "already_appealed" });
+    throw fail("already-exists", "already_appealed");
   }
   const batch = db.batch();
   hidden.forEach((doc) => batch.update(doc.ref, { appeal: { text, at: FieldValue.serverTimestamp(), result: null } }));

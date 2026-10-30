@@ -1,7 +1,7 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { HttpsError, onCall, type FunctionsErrorCode } from "firebase-functions/v2/https";
+import { onCall, type FunctionsErrorCode } from "firebase-functions/v2/https";
+import { fail, REGION, requireUid } from "./common.js";
 
-const REGION = "asia-northeast3";
 
 /** 아이디: 영문 소문자, 숫자, 밑줄 3–20자. 명세 "큐레이터와 게시물"과 api.md의 createProfile. */
 export const HANDLE = /^[a-z0-9_]{3,20}$/;
@@ -42,11 +42,6 @@ export function checkProfile(input: { name?: unknown; handle?: unknown }): Profi
   return { ok: true, name, handle };
 }
 
-/** api.md의 오류 모양: code는 Firebase 코드, message와 details.reason은 이유. */
-export function fail(code: FunctionsErrorCode, reason: string, items?: unknown[]): HttpsError {
-  return new HttpsError(code, reason, items ? { reason, items } : { reason });
-}
-
 const PROBLEM_CODE: Record<ProfileProblem, FunctionsErrorCode> = {
   name_empty: "invalid-argument",
   name_too_long: "invalid-argument",
@@ -59,8 +54,7 @@ const PROBLEM_CODE: Record<ProfileProblem, FunctionsErrorCode> = {
  * 보안 규칙이 앱의 이 세 곳 쓰기를 막아 두었으므로 이 함수가 유일한 생성 경로다.
  */
 export const createProfile = onCall({ region: REGION }, async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = requireUid(request.auth);
 
   const checked = checkProfile((request.data ?? {}) as Record<string, unknown>);
   if (!checked.ok) throw fail(PROBLEM_CODE[checked.problem], checked.problem);
