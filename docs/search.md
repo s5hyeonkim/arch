@@ -82,7 +82,7 @@ Firestore posts 읽기 → 화면
 | sortableAttributes | `followerCount` |
 | localizedAttributes | `name`만 `kor` |
 
-큐레이터 탭의 순서: 엔진에서 `followerCount` 내림차순으로 상위 50명을 받고, 앱이 아이디가 입력과 같은 사람을 맨 위로, 내가 팔로우한 사람을 그다음으로 올립니다.
+큐레이터 순서: 엔진에서 `followerCount` 내림차순으로 상위 50명을 받고, 앱이 아이디가 입력과 같은 사람을 맨 위로, 내가 팔로우한 사람을 그다음으로 올립니다.
 
 **키 이름.** 검색 문서의 필드 이름에 사람이 지은 키 이름(한글 포함)을 그대로 씁니다(`v.도수.pct`). 시험에서 필터가 한글 이름을 그대로 받는 것을 확인했습니다. 키 이름은 저장 전에 명세의 이름 정규화를 거칩니다.
 
@@ -129,8 +129,8 @@ Firestore posts 읽기 → 화면
 | `@시음` | blocks_idx: `keyword = "시음"` |
 | `@시음 #노즈` | blocks_idx: `keyword = "시음" AND keys = "노즈"` |
 | `@시음` + 필터 `#도수 ≥ 40` | blocks_idx: `keyword = "시음" AND v.도수.pct >= 40` (자료형은 내 양식에서) |
-| `복숭아` | blocks_idx `q=복숭아`와 posts_idx `q=복숭아`를 한 번에(multi-search) |
-| `~jul` | users_idx `q=jul` (큐레이터 탭) |
+| `복숭아` | blocks_idx, posts_idx, users_idx에 `q=복숭아`를 한 번에(multi-search). users_idx는 맨 위 3명(더 보기는 50명까지) |
+| `~jul` (입력 중) | users_idx `q=jul`로 후보 큐레이터 |
 | `~julie_kim @시음` | `handles/julie_kim`으로 uid를 찾고, `@시음` 질의의 결과 글 중 `authorId = 그 uid`인 글만. 단어가 있으면 posts_idx에 `authorId = 그 uid` 필터 |
 
 **결과 만들기.**
@@ -152,7 +152,7 @@ Firestore posts 읽기 → 화면
 | 4 | 색인 설정 코드와 다시 채우기 스크립트 | 스크립트로 두 색인이 생기고 설정이 맞음 |
 | 5 | `syncSearch` 트리거 | 발행·다시 발행·공개 변경·삭제가 몇 초 안에 색인에 반영 |
 | 6 | `searchToken` | 토큰으로 검색하면 남의 비공개와 차단한 사람이 안 나옴 |
-| 7 | 앱 질의 파서와 `SearchRepository`(글 탭, 큐레이터 탭) | `@시음 #도수 ≥ 40` 같은 질의가 화면에서 결과를 냄 |
+| 7 | 앱 질의 파서와 `SearchRepository`(글, 큐레이터) | `@시음 #도수 ≥ 40` 같은 질의가 화면에서 결과를 냄 |
 | 8 | 지금 뜨는 글(`explore/hot`) | 검색 첫 화면에 나옴. 검색 엔진과 무관하게 Firestore로 |
 
 화면을 먼저 확인하고 싶으면, 7번의 `SearchRepository`를 `core:testing`의 가짜 구현으로 먼저 붙여도 됩니다. 가짜는 메모리 안의 블록과 글을 같은 질의 구조로 거릅니다.
