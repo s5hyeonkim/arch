@@ -106,7 +106,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | `posts/{postId}/comments/{id}` | authorId, author(복사본), body(500자), moderation, createdAt, updatedAt |
 | `follows/{followerId}_{followeeId}` | followerId, followeeId, createdAt |
 | `blockings/{blockerId}_{blockedId}` | blockerId, blockedId, createdAt |
-| `reports/{id}` | reporterId, target{kind, id, ownerId}, reason, note, ai{type, severity, evidence, model, at}, status, handlerId, appeal{text, at, result}, createdAt |
+| `reports/{id}` | 앱이 쓰는 칸: reporterId, target{kind, id, ownerId}, reason, note(500자, 선택), createdAt(서버 시각). kind는 `post`·`block`·`comment`·`user`, reason은 `spam`·`hate`·`sexual`·`violence`·`impersonation`·`other`. 댓글의 id는 `{postId}/{commentId}`. 함수가 쓰는 칸: ai{type, severity, evidence, model, at}, status(`hidden`·`queued`·`dismissed`), handlerId, appeal{text, at, result} |
 
 ## 쿼리와 복합 인덱스
 
