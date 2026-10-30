@@ -159,6 +159,8 @@ data class IndexRow(
 
 ## 검색 엔진
 
+> 엔진 결정, 색인 설정, 동기화, 질의는 [search.md](search.md)에 있습니다.
+
 명세의 검색은 Firestore만으로 만들 수 없으므로, 별도 검색 엔진을 두고 함수가 글과 블록을 넣는 구조를 권합니다.
 
 Firestore가 못 하는 것은 세 가지입니다.

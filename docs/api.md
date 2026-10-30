@@ -42,6 +42,7 @@
 | `republishBlock` | 4 | 블록 다시 발행 | 4단계에서 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄 | 4단계에서 |
+| `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
 | `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
 
