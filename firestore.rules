@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 기준: arch 구조 설계 > DB 설계 탭.
+// 기준: docs/db.md.
 // 글·블록·링크·프로필·예약 문서는 서버 함수(Admin SDK)만 쓴다. Admin SDK는 이 규칙을 거치지 않는다.
 // 앱이 직접 쓰는 것은 좋아요·댓글·담기·팔로우·차단·신고·내 양식·내 설정뿐이다.
 service cloud.firestore {
@@ -144,9 +144,22 @@ service cloud.firestore {
       }
     }
 
-    // 아이디 예약. 쓸 수 있는지 미리 보려고 읽기만 연다.
+    // 아이디 예약. 쓸 수 있는지 미리 보려고 읽기만 연다. 만들기는 createProfile·updateProfile 함수.
     match /handles/{handle} {
       allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ---------- 검색 첫 화면 ----------
+    // explore/hot: 지금 뜨는 글. 함수가 1시간마다 덮어쓴다.
+    match /explore/{docId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // 지금 뜨는 글. 한 시간마다 함수가 덮어쓰고, 로그인한 사람만 읽는다.
+    match /explore/{docId} {
+      allow read: if signedIn() && docId == "hot";
       allow write: if false;
     }
 
