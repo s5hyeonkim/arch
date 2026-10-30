@@ -123,30 +123,32 @@ data class IndexRow(
 
 글, 블록, 링크는 앱이 직접 쓰지 않고 서버 함수(callable) 하나가 한 트랜잭션으로 씁니다. 좋아요, 댓글, 담기, 팔로우처럼 혼자 끝나는 쓰기만 앱이 보안 규칙 아래에서 직접 합니다.
 
+필드의 타입과 전체 목록은 [db.md](db.md)가 기준입니다. 아래 표는 요약입니다.
+
 | 경로 | 주요 필드 | 쓰는 쪽 |
 | --- | --- | --- |
 | `users/{uid}` | name, handle, photoPath, bio, followerCount, followingCount, publicPostCount | 본인(프로필), 함수(수) |
 | `users/{uid}/private/meta` | allPostCount, recentSearches(20개), 알림 설정, deleteRequestedAt | 본인, 함수 |
 | `users/{uid}/templates/{keyword}` | fields[{key, type}] | 본인 |
-| `users/{uid}/bookmarks/{postId}` | savedAt | 본인 |
-| `users/{uid}/notifications/{id}` | kind, actor, target, read, createdAt | 함수 |
-| `handles/{handle}` | uid | 함수(예약) |
-| `posts/{postId}` | authorId, author 요약, title, body, frames[], visibility, moderation, publishedAt, likeCount, commentCount, bookmarkCount, baseScore | 함수 |
-| `posts/{postId}/likes/{uid}` | createdAt | 본인 |
+| `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt | 본인 |
+| `users/{uid}/notifications/{id}` | kind, actorIds, actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt | 함수 |
+| `handles/{handle}` | uid, reservedAt | 함수(예약) |
+| `posts/{postId}` | authorId, author 요약, title, body, frames[], keywords, visibility, moderation, listable, publishedAt, updatedAt, likeCount, commentCount, bookmarkCount, reactionScore | 함수 |
+| `posts/{postId}/likes/{uid}` | uid, createdAt | 본인 |
 | `posts/{postId}/comments/{id}` | authorId, body, createdAt | 본인 |
-| `blocks/{blockId}` | ownerId, keyword, title, fields[], visibility, moderation, originPostId, version, linkCount | 함수 |
+| `blocks/{blockId}` | ownerId, keyword, title, titleKey, fields[], visibility, moderation, listable, originPostId, version, ownerViewLinkCount, foreignLinkCount | 함수 |
 | `blocks/{blockId}/versions/{v}` | 이전 내용(최근 5판) | 함수 |
 | `blockNames/{uid_keyword_title}` | blockId | 함수(예약) |
 | `links/{postId_blockId}` | postId, blockId, postAuthorId, blockOwnerId, publishedHere, postListable | 함수 |
-| `follows/{a_b}` | followerId, followeeId | 본인 |
-| `blockings/{a_b}` | blockerId, blockedId | 본인 |
-| `reports/{id}` | reporterId, target, reason, ai, status, handler | 신고자(생성), 함수·운영자 |
+| `follows/{a_b}` | followerId, followeeId, createdAt | 본인 |
+| `blockings/{a_b}` | blockerId, blockedId, createdAt | 함수(`blockUser`) |
+| `reports/{id}` | reporterId, target, reason, note, createdAt, ai, status, handlerId, appeal | 신고자(생성), 함수·운영자 |
 
 사진은 Cloud Storage의 `users/{uid}/posts/{postId}/{n}.jpg`에 두고, 글에는 경로만 적습니다. 임시글은 하나뿐이고 기기를 넘나들 필요가 없으므로 Room에 둡니다.
 
 **보안 규칙 요점**
 
-- `posts`와 `blocks`는 `visibility == public && moderation == Normal`이거나 본인일 때만 읽는다. 앱의 직접 쓰기는 막는다.
+- `posts`와 `blocks`는 `listable == true`이거나 본인일 때만 읽는다(`listable`은 공개, `normal`, 삭제 유예 아님을 함수가 합친 값). 앱의 직접 쓰기는 막는다.
 - `links`와 `handles`, `blockNames`, `reports`의 수정은 함수만 한다.
 - 좋아요·댓글·팔로우·담기는 문서 id나 필드의 uid가 본인일 때만 쓴다. 상대와 차단 관계면(`blockings` 문서가 있으면) 거부한다.
 - 차단한 사람의 글을 목록에서 빼는 일은 규칙으로 다 막을 수 없다. 피드와 검색은 서버가 걸러 주고, 프로필과 댓글은 앱이 걸러 준다.
@@ -181,26 +183,27 @@ Firestore가 못 하는 것은 세 가지입니다.
   "keys": ["바틀명", "노즈", "도수", "점수", "정보"],
   "v.바틀명.text": "글렌그란트 15년",
   "v.노즈.items": ["복숭아", "자두", "사과"],
-  "v.도수.percent": 40,
+  "v.도수.pct": 40,
   "v.점수.score5": 4.5,
   "v.가격.money_KRW": 18000,
   "v.정보.pairs": ["a=1", "b=2"],
   "postIds": ["pst_1", "pst_7"],      // 이 블록을 발행·링크한 공개 글
-  "visibility": "public"
+  "myPostIds": ["pst_1", "pst_3", "pst_7"], // 주인의 비공개 글까지
+  "listable": true
 }
 ```
 
-글은 `posts_idx`에 따로 넣습니다. 제목, 본문, 링크한 블록들의 키워드·타이틀·값·키 이름, 작성자, baseScore, publishedAt을 담습니다.
+글은 `posts_idx`에 따로 넣습니다. 제목, 본문, 링크한 블록들의 키워드·타이틀·값·키 이름, 작성자, reactionScore, publishedAt을 담습니다. 큐레이터는 `users_idx`에 넣습니다. 필드 목록은 [db.md](db.md)의 "검색 인덱스 스키마"가 기준입니다.
 
 **조회 흐름.**
 
-1. 단어 검색은 `posts_idx`를 검색해 글을 baseScore순으로 받는다.
+1. 단어 검색은 `posts_idx`를 검색해 글을 reactionScore순으로 받는다.
 2. `@시음`과 필터는 `blocks_idx`에서 `keyword = 시음`과 각 칸 조건을 한 번에 걸어 블록을 찾고, 그 `postIds`를 모아 글을 가져온다.
 3. 앱이 개인 점수(팔로우, 키워드)를 더해 다시 줄 세운다.
 
-**후보.** Typesense, Meilisearch, Algolia, Elasticsearch(또는 OpenSearch)를 후보로 봅니다. 네 가지 모두 숫자 범위 필터와 배열 필드를 다룹니다. 고를 기준은 한국어 형태소·부분 일치 품질, 운영 방식(직접 운영 또는 클라우드), 비용입니다. 한국어 검색 품질은 제품별 문서만으로 판단하기 어렵기 때문에, 예시 글 수백 개로 두 제품을 짧게 비교한 뒤 고르는 것을 권합니다.
+**엔진.** Meilisearch로 확정했습니다(2026년 10월 30일). 한국어 형태소, `v.*` 패턴의 비교 필터, 한글 키 이름 필터, tenant token 범위를 로컬 시험으로 확인했습니다. 결과와 색인 설정은 [search.md](search.md)에 있습니다.
 
-명세의 "인덱스 줄"은 의미는 그대로이고 저장 모양만 바뀝니다. 확정되면 명세의 "조회" 절도 이 모양으로 고칩니다.
+명세의 "인덱스 줄"은 의미는 그대로이고 저장 모양만 바뀝니다. 명세의 "조회" 절은 이 모양에 맞춰 고쳤습니다.
 
 ## Cloud Functions 범위
 
@@ -214,15 +217,17 @@ Firestore가 못 하는 것은 세 가지입니다.
 | `deletePost` | 앱 호출 | 그 글에만 링크된 내 블록 목록 돌려주기(확인용), 글·링크 줄·그 블록들 삭제 |
 | `updateProfile` | 앱 호출 | 아이디 예약 교체(30일 제한), 글에 복사한 작성자 요약 갱신 |
 | `requestAccountDeletion` | 앱 호출 | 모든 글·블록 숨김, 삭제 예정일 기록 |
-| 반응 집계 | likes·comments·bookmarks 쓰기 | 수 갱신, baseScore 갱신, 알림(담기 제외) |
+| 반응 집계 | likes·comments·bookmarks 쓰기 | 수 갱신, reactionScore 갱신, 알림(담기 제외) |
 | 팔로우 집계 | follows 쓰기 | 양쪽 수 갱신, 알림 |
-| 차단 처리 | blockings 생성 | 양쪽 팔로우 해제 |
+| `blockUser`, `unblockUser` | 앱 호출 | 차단 문서 만들기·지우기. 차단할 때 양쪽 팔로우를 함께 지운다(상대의 팔로우 문서는 앱이 지울 수 없으므로 함수가 한다) |
+| `restoreAccount` | 앱 호출 | 삭제 유예 30일 안에 다시 로그인하면 숨김을 되돌림 |
+| `appealReport` | 앱 호출 | 숨겨진 내 글·블록·댓글·프로필에 이의 한 번 |
 | 검색 동기화 | posts·blocks 쓰기 | `posts_idx`, `blocks_idx` 갱신. 비공개·숨김이면 뺀다 |
 | 신고 판단 | reports 생성 | 텍스트를 AI에 보내 심각도 판단, 숨김·대기열·기각 |
 | 지금 뜨는 글 | 1시간마다 | 최근 7일 `listable` 글을 읽어 반응 점수 상위 20개를 `explore/hot` 문서 하나로 씀. 앱은 문서 하나만 읽음 |
 | 매일 정리 | 하루 한 번 | 30일 지난 계정 영구 삭제, 90일 지난 알림과 30일 지난 최근 검색 삭제 |
 
-신선도는 발행 시각만으로 계산되므로 서버에 저장하지 않고 앱이 읽을 때 계산합니다. baseScore에는 반응 점수만 담습니다.
+신선도는 발행 시각만으로 계산되므로 서버에 저장하지 않고 앱이 읽을 때 계산합니다. reactionScore에는 반응 점수만 담습니다.
 
 **규칙이 두 곳에 생기는 문제.** 함수는 보통 TypeScript로 쓰고 앱 도메인은 Kotlin이라, 값 검증·문법 규칙·발행 규칙이 두 벌 생깁니다. 예시 입력과 기대 결과를 JSON 파일로 두고 양쪽 테스트가 같은 파일을 돌리게 해서 어긋남을 막습니다. 문법 파서는 앱에만 두고, 서버는 파싱된 구조(`Field` 목록)만 받아 검증합니다.
 
@@ -267,11 +272,11 @@ core:testing (새, 가짜 저장소, 공통 테스트 사례) ──▶ core:dom
 | 결정 | 확정 | 고르지 않은 선택 |
 | --- | --- | --- |
 | 블록·링크 모델과 컬렉션 구조 | 이 문서의 목표 모델과 Firestore 구조 그대로 | 없음. 명세가 이 구조를 요구한다 |
-| 검색 엔진 | 별도 엔진. 한국어로 두 제품을 짧게 비교 후 선택 | 검색 없이 출시하고 `@키워드`만 Firestore로 지원 |
+| 검색 엔진 | 별도 엔진. Meilisearch로 확정(2026년 10월 30일 시험 통과, [search.md](search.md)) | 검색 없이 출시하고 `@키워드`만 Firestore로 지원 |
 | Cloud Functions 범위 | 이 문서의 표 전부. 글·블록·링크 쓰기는 함수만 | 앱이 직접 쓰고 보안 규칙만으로 검증(연쇄·유일성이 약해짐) |
 | 모듈·DI·화면 | `core:domain`, `core:testing` 추가, Hilt, Editorial 화면만 남김 | 수동 DI 유지, 타임라인 화면 유지 |
 
-**개발 단계.** 화면이 아직 완성되지 않아 기능 단위로 화면과 서버를 함께 끝내는 순서로 바꿨습니다(2026년 10월 28일). 지금은 2단계(작성)입니다.
+**개발 단계.** 화면이 아직 완성되지 않아 기능 단위로 화면과 서버를 함께 끝내는 순서로 바꿨습니다(2026년 10월 28일). 아래 "지금 상태"의 서버 쪽은 2026년 10월 30일 기준입니다.
 
 | 단계 | 화면 | 도메인·데이터 | 서버 | 지금 상태 |
 | --- | --- | --- | --- | --- |
@@ -281,9 +286,9 @@ core:testing (새, 가짜 저장소, 공통 테스트 사례) ──▶ core:dom
 | 3. 글 상세 | 장 넘기기, 블록 카드, 본문 아래 링크, 좋아요·댓글·담기, 양식 저장, ⋯ 메뉴 | 글·블록 읽기, 반응 | 반응 집계, `deletePost` | 일부. 상세 화면 있음 |
 | 4. 마이 프로필 | 수와 목록, 블록 목록·편집, 내 양식, 설정 | 블록 편집 규칙, 양식 | `republishBlock`, `setBlockVisibility`, `deleteBlock` | 일부. Editorial 프로필(예시 데이터) |
 | 5. 피드·다른 프로필 | 피드 카드와 표지, 다른 프로필, 팔로우 | 랭킹 점수 | 요약 갱신, 팔로우 집계 | 일부. Editorial 피드(예시 데이터) |
-| 6. 검색 | 검색, `#` 필터, 결과 | 필터 만들기 | 검색 엔진 선택, 동기화, 범위 키 | 시작 전(태그 검색만) |
-| 7. 계정 | 가입·로그인, 프로필 편집, 계정 삭제 | — | `updateProfile`, 계정 삭제 | 시작 전 |
-| 8. 알림·신고·차단 | 알림 탭, 신고·차단 화면 | — | 알림, AI 신고 판단, 운영자 페이지 | 시작 전 |
+| 6. 검색 | 검색, `#` 필터, 결과 | 필터 만들기 | 검색 엔진 선택, 동기화, 범위 키 | 엔진 시험 완료(Meilisearch). 동기화 함수는 아직 Firestore에 씀, `searchToken` 없음. 앱은 태그 검색만 |
+| 7. 계정 | 가입·로그인, 프로필 편집, 계정 삭제 | — | `createProfile`, `updateProfile`, 계정 삭제·복구 | 서버 함수 있음(`createProfile`, `updateProfile`, `requestAccountDeletion`, `restoreAccount`). 앱은 첫 로그인 프로필 화면 있음 |
+| 8. 알림·신고·차단 | 알림 탭, 신고·차단 화면 | — | 알림, AI 신고 판단, 운영자 페이지 | 서버 함수 있음(알림 트리거, 신고 판단은 규칙 기반 임시판, `appealReport`, `blockUser`). 알림 문서 칸은 db.md와 다름. 운영자 페이지 없음 |
 | 9. 출시 준비 | 접근성 | — | Blaze 전환·예산 알림, 성능 | 시작 전 |
 
 각 기능 단계는 화면을 가짜 저장소로 먼저 만들고, 도메인 → 서버 → 실제 연결 순서로 끝냅니다. 화면이 아직 완성되지 않아, 서버를 먼저 다 쌓지 않고 기능 단위로 끝까지 갑니다.
