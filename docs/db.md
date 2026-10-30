@@ -15,7 +15,7 @@ posts   frames[] + 블록 요약, listable, 반응 수
 links   문서 id = postId_blockId, publishedHere
 blocks  keyword, title, fields[], version
         하위: versions (최근 5판)
-        이름 예약: blockNames/{uid_keyword_title}
+        이름 예약: blockNames/{uid}_{keyword}_{titleKey}
 ```
 
 follows, blockings, handles, reports는 아래 표에 있습니다.

@@ -15,6 +15,7 @@
 | 오류 | Firebase `HttpsError`. `code`는 Firebase 코드, `details.reason`은 아래 표의 이유, `details.items`는 문제가 난 곳 목록 |
 | 다시 보내기 | 같은 요청을 다시 보내도 결과가 같다(멱등). 앱은 네트워크 오류 때 그대로 다시 보낸다 |
 | 검증 | 앱과 같은 규칙. 기준은 `spec-cases/` JSON이고, 함수 테스트도 같은 파일을 읽는다 |
+| 이름 정규화 | 키워드, 키 이름, 타이틀 비교값(`titleKey`)은 저장 전에 `Names.normalize`와 같은 규칙(앞뒤 공백 제거, NFC, 영문 소문자)을 거친다. 서버는 앱이 보낸 값을 다시 정규화한다 |
 
 ### 오류 이유
 
@@ -61,13 +62,15 @@
 | 필드 | 규칙 |
 | --- | --- |
 | `name` | 앞뒤 공백 제거 후 1–30자 |
-| `handle` | 영문 소문자, 숫자, 밑줄. 3–20자. `@` 없이 |
+| `handle` | `^[a-z0-9_]{3,20}$`. `@` 없이. 금지 목록(`admin`, `arch`, `support` 등)에 있으면 `handle_taken` |
 
 **처리** (트랜잭션 하나)
 
-1. `users/{uid}`가 있으면 `profile_exists`.
+1. `users/{uid}`가 이미 있으면: 같은 아이디면 처음과 같은 응답을 돌려주고 끝(다시 보낸 요청), 다른 아이디면 `profile_exists`.
 2. `handles/{handle}`가 있으면 `handle_taken`.
-3. `handles/{handle}` = `{uid, reservedAt}`, `users/{uid}` = `{name, handle, photoPath: null, bio: "", 수 0, state: "active", createdAt}`, `users/{uid}/private/meta` = `{allPostCount: 0, recentSearches: [], notify: 모두 켬, handleChangedAt: 지금, deleteRequestedAt: null}`.
+3. `handles/{handle}` = `{uid, reservedAt}`, `users/{uid}` = `{name, handle, photoPath: null, bio: "", followerCount: 0, followingCount: 0, publicPostCount: 0, state: "active", createdAt}`, `users/{uid}/private/meta` = `{allPostCount: 0, recentSearches: [], notify: 모든 종류 true, handleChangedAt: null, deleteRequestedAt: null}`.
+
+보안 규칙이 앱의 `users`, `users/{uid}/private`, `handles` 쓰기를 막아 두었으므로 이 함수가 유일한 생성 경로입니다. `handleChangedAt`을 비워 두는 것은, 가입 직후 아이디를 한 번 바로 바꿀 수 있게 하려는 것입니다("30일에 한 번"은 첫 변경부터 셈).
 
 **응답**
 
@@ -75,7 +78,6 @@
 { "uid": "u_julie", "handle": "julie_kim" }
 ```
 
-같은 사람이 같은 요청을 다시 보내면(이미 만든 뒤) `profile_exists` 대신 같은 응답을 돌려줍니다.
 
 ## publishPost
 
@@ -114,9 +116,11 @@
 
 `blocks`의 id는 모두 `frames`에도 있어야 합니다. 양식에 더할 새 키는 보내지 않습니다. 서버가 블록 내용과 내 양식을 비교해 계산합니다.
 
+요청의 장 줄 모양(`{photo}`, `{block}`)은 보내는 모양입니다. 서버는 [db.md](db.md)의 `posts.frames` 모양(`{kind: "photo", path}`, `{kind: "block", blockId, summary}`)으로 바꿔 저장합니다.
+
 **처리** (트랜잭션 하나. 전부 되거나 전부 안 됨)
 
-1. `postId`와 모든 `blockId`의 형식을 확인한다.
+1. `users/{uid}`가 있고 `state`가 `active`인지 확인한다(아니면 `profile_missing`). `postId`와 모든 `blockId`의 형식을 확인한다.
 2. `posts/{postId}`가 있으면 작성자가 나인지 확인한다(아니면 `not_owner`). 있으면 다시 발행, 없으면 새 글.
 3. 글 검사: 제목·본문·사진·블록이 모두 비면 안 됨, 사진 5장·블록 20개, 같은 블록 두 번 안 됨, 길이.
 4. 사진: 경로가 `users/{uid}/posts/{postId}/` 아래이고 파일이 있는지.
@@ -124,17 +128,17 @@
 
    | `blocks/{id}` | 처리 |
    | --- | --- |
-   | 없음 | 새로 만든다. `blockNames/{uid_키워드_타이틀}` 예약(있으면 `name_taken`), 공개 값은 글을 따름, `originPostId` = 이 글 |
+   | 없음 | 새로 만든다. `titleKey` = 정규화한 타이틀. `blockNames/{uid}_{keyword}_{titleKey}` 예약(`/`는 퍼센트 인코딩, 있으면 `name_taken`). 공개 값은 글을 따름, `listable`도 같은 규칙으로, `originPostId` = 이 글, `version` = 1, 링크 수 0 |
    | 있고 내 것 | 다시 발행. 이전 판을 `versions`에 남기고 `version` +1. 타이틀이 바뀌면 예약을 바꾼다 |
    | 있고 남의 것 | `not_owner` |
 
-6. `blocks`에 없는 `frames`의 블록은 링크만 한다. 내 블록이거나, 남의 블록이면 공개이고 `normal`이고 차단 관계가 아니어야 한다(아니면 `block_unavailable`). 내 비공개 블록을 공개 글에 넣으면 그 블록을 공개로 바꾼다.
+6. `blocks`에 없는 `frames`의 블록은 링크만 한다. 내 블록이거나, 남의 블록이면 공개이고 `normal`이고 차단 관계가 아니어야 한다(아니면 `block_unavailable`). 내 비공개 블록을 공개 글에 넣으면 그 블록을 공개로 바꾸고 `listable`도 다시 계산한다.
 7. `posts/{postId}`를 쓴다: 작성자 요약, 제목, 본문, 장 줄과 블록 요약, `keywords`, 공개, `listable`. 새 글이면 수 0, `publishedAt` = 지금.
 8. `links`를 지금 장 줄에 맞게 다시 쓴다. 빠진 장의 링크는 지우고, `publishedHere`는 이 글에서 처음 만든 블록만 참.
 9. 양식: 키워드마다 `users/{uid}/templates/{키워드}`에 없던 키만 더한다. 있는 키의 자료형은 바꾸지 않는다.
 10. 새 글이면 `publicPostCount`(공개일 때), `allPostCount`를 올린다. 다시 발행에서 공개가 바뀌면 `publicPostCount`를 맞춘다.
 
-검색 문서는 6단계에서 트리거 함수가 따로 갱신합니다.
+트랜잭션이 끝난 뒤의 일은 이 함수가 하지 않고 트리거가 합니다: 블록의 `ownerViewLinkCount`·`foreignLinkCount` 다시 세기, 검색 문서 갱신([search.md](search.md)), 남의 블록을 링크했으면 그 주인에게 알림. 장에서 빠진 사진 파일은 지우지 않고 매일 정리 함수가 글에 없는 파일을 지웁니다.
 
 **응답**
 
@@ -155,4 +159,5 @@
 | `post_invalid` | `[{problem}]` | 문제 표시 |
 | `not_owner` | `[{postId 또는 blockId}]` | 오류 문구, 작성 화면 닫음 |
 | `bad_id` | `[{id}]` | 앱 버그. 오류 문구 |
+| `profile_missing` | — | 이름·아이디 화면으로 |
 | `unauthenticated` | — | 로그인 화면으로. 작성 중인 글은 임시글에 남김 |
