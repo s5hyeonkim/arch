@@ -95,7 +95,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 
 | 경로 | 필드 |
 | --- | --- |
-| `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{query, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
+| `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
 | `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), updatedAt. 문서 id = 정규화된 키워드 |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
@@ -207,6 +207,19 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | publishedAt | int | 정렬 2순위, 앱의 신선도 계산 |
 
 글의 검색 문서는 글을 발행할 때와 링크한 블록을 다시 발행할 때 다시 만듭니다. 블록이 비공개로 바뀌면 그 블록의 키워드·타이틀·값을 링크한 글들의 검색 문서에서 뺀다.
+
+### users_idx (문서 하나 = 큐레이터 하나)
+
+| 필드 | 타입 | 쓰임 |
+| --- | --- | --- |
+| id | string | 정확 일치 필터, 차단한 사람 빼기 |
+| handle | string | 부분 일치 검색, 정확 일치 맨 위 |
+| name | string | 단어 검색 |
+| photoPath | string | 결과 줄의 사진 |
+| followerCount | int | 정렬 |
+| active | bool | 삭제 대기 계정 빼기 |
+
+`users/{uid}`가 바뀔 때마다 다시 만듭니다. 내가 팔로우한 사람을 앞으로 올리는 일은 사람마다 다르므로 앱이 합니다.
 
 ## 로컬 DB (Room)
 

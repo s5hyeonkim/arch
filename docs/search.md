@@ -72,6 +72,18 @@ Firestore posts 읽기 → 화면
 | sortableAttributes | `reactionScore`, `publishedAt` |
 | localizedAttributes | 모든 속성 `kor` |
 
+**users_idx**
+
+| 설정 | 값 |
+| --- | --- |
+| primaryKey | `id` |
+| searchableAttributes | `handle`, `name` |
+| filterableAttributes | `id`, `active` |
+| sortableAttributes | `followerCount` |
+| localizedAttributes | `name`만 `kor` |
+
+큐레이터 탭의 순서: 엔진에서 `followerCount` 내림차순으로 상위 50명을 받고, 앱이 아이디가 입력과 같은 사람을 맨 위로, 내가 팔로우한 사람을 그다음으로 올립니다.
+
 **키 이름.** 검색 문서의 필드 이름에 사람이 지은 키 이름(한글 포함)을 그대로 씁니다(`v.도수.pct`). 시험에서 필터가 한글 이름을 그대로 받는 것을 확인했습니다. 키 이름은 저장 전에 명세의 이름 정규화를 거칩니다.
 
 ## 사용자 범위 (tenant token)
@@ -82,6 +94,7 @@ Firestore posts 읽기 → 화면
 | --- | --- |
 | blocks_idx | `(listable = true OR ownerId = "나") AND ownerId NOT IN [차단 관계인 사람]` |
 | posts_idx | `(listable = true OR authorId = "나") AND authorId NOT IN [차단 관계인 사람]` |
+| users_idx | `active = true AND id NOT IN [차단 관계인 사람]` |
 
 - 토큰은 1시간짜리입니다. 앱은 만료 5분 전이나 검색이 401로 거부되면 다시 받습니다.
 - 차단하거나 차단을 풀면 앱이 토큰을 바로 다시 받습니다.
@@ -97,6 +110,7 @@ Firestore posts 읽기 → 화면
 | --- | --- |
 | `blocks/{id}` | 그 블록의 blocks_idx 문서. 블록이 지워졌으면 삭제 |
 | `links/{id}` | 그 링크의 블록 문서(`postIds`, `myPostIds`)와 그 글 문서(`blockKeywords` 등) |
+| `users/{uid}` | 그 사람의 users_idx 문서. 삭제 대기면 `active = false`, 영구 삭제면 지움 |
 | `posts/{id}` | 그 글의 posts_idx 문서. 공개가 바뀌었으면 그 글이 링크한 블록 문서들의 `postIds`도 |
 | 반응 집계로 `reactionScore`가 바뀜 | 그 글의 posts_idx 문서의 `reactionScore`만 |
 
@@ -136,7 +150,7 @@ Firestore posts 읽기 → 화면
 | 4 | 색인 설정 코드와 다시 채우기 스크립트 | 스크립트로 두 색인이 생기고 설정이 맞음 |
 | 5 | `syncSearch` 트리거 | 발행·다시 발행·공개 변경·삭제가 몇 초 안에 색인에 반영 |
 | 6 | `searchToken` | 토큰으로 검색하면 남의 비공개와 차단한 사람이 안 나옴 |
-| 7 | 앱 질의 파서와 `SearchRepository` | `@시음 #도수 ≥ 40` 같은 질의가 화면에서 결과를 냄 |
+| 7 | 앱 질의 파서와 `SearchRepository`(글 탭, 큐레이터 탭) | `@시음 #도수 ≥ 40` 같은 질의가 화면에서 결과를 냄 |
 | 8 | 지금 뜨는 글(`explore/hot`) | 검색 첫 화면에 나옴. 검색 엔진과 무관하게 Firestore로 |
 
 화면을 먼저 확인하고 싶으면, 7번의 `SearchRepository`를 `core:testing`의 가짜 구현으로 먼저 붙여도 됩니다. 가짜는 메모리 안의 블록과 글을 같은 질의 구조로 거릅니다.
