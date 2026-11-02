@@ -177,6 +177,44 @@ describe("내 데이터", () => {
   });
 });
 
+describe("지금 뜨는 글", () => {
+  test("로그인한 사람만 읽고 앱은 쓰지 못한다", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "explore/hot"), { items: [], updatedAt: new Date() });
+    });
+    await assertSucceeds(getDoc(doc(as(BOB), "explore/hot")));
+    await assertFails(getDoc(doc(guest(), "explore/hot")));
+    await assertFails(setDoc(doc(as(BOB), "explore/hot"), { items: [{ postId: "x" }] }));
+  });
+});
+
+describe("가입과 검색 첫 화면", () => {
+  test("앱은 프로필·설정·아이디 예약을 만들지 못한다(createProfile 함수만)", async () => {
+    const db = as(BOB);
+    await assertFails(setDoc(doc(db, "users/bob"), { name: "Bob", handle: "bob" }));
+    await assertFails(setDoc(doc(db, "users/bob/private/meta"), { allPostCount: 0 }));
+    await assertFails(setDoc(doc(db, "handles/bob"), { uid: BOB }));
+  });
+
+  test("아이디 예약은 로그인한 사람이 읽어서 쓸 수 있는지 미리 본다", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "handles/alice"), { uid: ALICE });
+    });
+    await assertSucceeds(getDoc(doc(as(BOB), "handles/alice")));
+    await assertSucceeds(getDoc(doc(as(BOB), "handles/nobody")));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "handles/alice")));
+  });
+
+  test("지금 뜨는 글은 로그인한 사람이 읽기만 한다", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "explore/hot"), { items: [], updatedAt: new Date() });
+    });
+    await assertSucceeds(getDoc(doc(as(BOB), "explore/hot")));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "explore/hot")));
+    await assertFails(setDoc(doc(as(BOB), "explore/hot"), { items: [] }));
+  });
+});
+
 describe("팔로우, 차단, 신고", () => {
   test("팔로우는 내 이름으로, 문서 id 규칙대로", async () => {
     const db = as(BOB);

@@ -1,0 +1,253 @@
+# DB 설계
+
+글과 블록은 서로를 담지 않고 `links` 문서로만 이어집니다. 한 글에 블록이 여러 개, 한 블록에 글이 여러 개인 다대다 관계입니다.
+
+## 관계도
+
+```
+users ──1:N──▶ posts ──1:N──▶ links ◀──1:N── blocks
+users ──소유 1:N──────────────────────────▶ blocks
+
+users   uid, handle, 수, state
+        하위: private/meta, templates, bookmarks, notifications
+posts   frames[] + 블록 요약, listable, 반응 수
+        하위: likes, comments
+links   문서 id = postId_blockId, publishedHere
+blocks  keyword, title, fields[], version
+        하위: versions (최근 5판)
+        이름 예약: blockNames/{uid}_{keyword}_{titleKey}
+```
+
+follows, blockings, handles, reports는 아래 표에 있습니다.
+
+글의 장 순서는 `posts.frames`에 있고, `links`는 "이 블록을 링크한 글"을 찾기 위한 역방향 기록입니다. 두 곳은 발행 트랜잭션이 항상 함께 고칩니다.
+
+## 문서 스키마
+
+핵심은 `posts`, `blocks`, `links` 세 컬렉션이고, 나머지는 사용자와 반응 기록입니다. 타입은 Firestore 타입이고, 길이 제한은 명세의 "길이와 개수"를 따릅니다.
+
+### posts/{postId}
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| authorId | string | 예 | 작성자 uid |
+| author | map | 예 | name, handle, photoPath 복사본. 프로필 수정 때 함수가 갱신 |
+| title | string | 아니오 | 60자 이하 |
+| body | string | 아니오 | 5,000자 이하. 인라인 문법은 발행 때 빠지고 일반 문장만 남는다 |
+| frames | array\<map> | 예 | 장 줄 순서. 사진 최대 5 + 블록 최대 20 |
+| frames[].kind | string | 예 | `photo` 또는 `block` |
+| frames[].path | string | 사진 | Storage 경로 |
+| frames[].blockId | string | 블록 | 블록 id |
+| frames[].summary | map | 블록 | keyword, title, ownerId, preview(앞 세 칸의 key·표시 문자열), visibility, moderation, version |
+| keywords | array\<string> | 예 | 링크한 블록들의 키워드. 피드 키워드 점수용 |
+| visibility | string | 예 | `public` 또는 `private` |
+| moderation | string | 예 | `normal`, `review`, `removed` |
+| listable | bool | 예 | 공개이고, moderation이 normal이고, 작성자가 삭제 유예 중이 아니면 true. 함수가 갱신하고, 목록 쿼리와 보안 규칙은 이 값 하나만 본다 |
+| likeCount, commentCount, bookmarkCount | int | 예 | 함수가 갱신 |
+| reactionScore | double | 예 | ln(1 + 담기×3 + 댓글×2 + 좋아요) |
+| publishedAt, updatedAt | timestamp | 예 | 처음 발행, 마지막 다시 발행 |
+
+### blocks/{blockId}
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| ownerId | string | 예 | 발행한 큐레이터 |
+| keyword | string | 예 | 정규화된 키워드, 20자 이하 |
+| title | string | 예 | 타이틀, 40자 이하 |
+| titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
+| fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
+| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`) + max, code, rows, cols 중 해당하는 것 |
+| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>. 비운 값은 null |
+| visibility | string | 예 | 처음엔 발행한 글을 따름 |
+| moderation | string | 예 | `normal`, `review`, `removed` |
+| originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
+| version | int | 예 | 다시 발행할 때마다 +1 |
+| ownerViewLinkCount | int | 예 | 블록 목록의 "장에 넣은 글 수"(남의 공개 글 + 내 모든 글) |
+| foreignLinkCount | int | 예 | 남의 글 수. 삭제·비공개 확인 문구용 |
+| listable | bool | 예 | posts의 listable과 같은 규칙 |
+| createdAt, updatedAt | timestamp | 예 |  |
+
+`blocks/{blockId}/versions/{version}`에는 title, fields, savedAt을 최근 5판까지 남깁니다.
+
+### links/{postId}_{blockId}
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| postId, blockId | string | 예 |  |
+| postAuthorId, blockOwnerId | string | 예 | "남의 글" 판정과 알림용 |
+| publishedHere | bool | 예 | 이 글에서 발행한 블록인가. 본문 아래 링크와 글 삭제 연쇄에 씀 |
+| postListable | bool | 예 | 글의 listable 복사본. 남에게 보이는 글만 고를 때 씀 |
+| createdAt | timestamp | 예 |  |
+
+### users/{uid}
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| name | string | 예 | 표시 이름 |
+| handle | string | 예 | 아이디. `handles`와 함께 바뀜 |
+| photoPath | string | 아니오 | Storage 경로 |
+| bio | string | 아니오 | 150자 이하 |
+| followerCount, followingCount, publicPostCount | int | 예 | 함수가 갱신 |
+| state | string | 예 | `active` 또는 `deleting` |
+| createdAt | timestamp | 예 |  |
+
+### 나머지 컬렉션
+
+| 경로 | 필드 |
+| --- | --- |
+| `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
+| `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), updatedAt. 문서 id = 정규화된 키워드 |
+| `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
+| `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
+| `handles/{handle}` | uid, reservedAt |
+| `explore/hot` | items(array<{postId, authorId, authorName, title, cover: {photoPath} 또는 {keyword, title}, reactionScore}>, 20개), updatedAt. 검색 첫 화면의 지금 뜨는 글. 로그인한 사람은 읽기, 쓰기는 함수만 |
+| `blockNames/{uid}_{keyword}_{titleKey}` | blockId. `/`는 문서 id에 못 쓰므로 퍼센트 인코딩 |
+| `posts/{postId}/likes/{uid}` | uid, createdAt |
+| `posts/{postId}/comments/{id}` | authorId, author(복사본), body(500자), moderation, createdAt, updatedAt |
+| `follows/{followerId}_{followeeId}` | followerId, followeeId, createdAt |
+| `blockings/{blockerId}_{blockedId}` | blockerId, blockedId, createdAt |
+| `reports/{id}` | 앱이 쓰는 칸: reporterId, target{kind, id, ownerId}, reason, note(500자, 선택), createdAt(서버 시각). kind는 `post`·`block`·`comment`·`user`, reason은 `spam`·`hate`·`sexual`·`violence`·`impersonation`·`other`. 댓글의 id는 `{postId}/{commentId}`. 함수가 쓰는 칸: ai{type, severity, evidence, model, at}, status(`hidden`·`queued`·`dismissed`), handlerId, appeal{text, at, result} |
+
+## 쿼리와 복합 인덱스
+
+목록 쿼리는 모두 필드 하나(`listable`)와 정렬 필드 하나로 끝나도록 설계했습니다. 공개·신고 상태·계정 삭제 여부를 따로 거르면 인덱스가 세 배로 늘고, 보안 규칙과 쿼리를 맞추기도 어렵기 때문입니다. 복합 인덱스는 여덟 개가 필요합니다.
+
+| 화면·작업 | 쿼리 | 복합 인덱스 |
+| --- | --- | --- |
+| 피드 후보 | posts: listable == true, publishedAt ≥ 14일 전, publishedAt 내림차순, 300개 | listable, publishedAt desc |
+| 다른 프로필 글 목록 | posts: authorId ==, listable == true, publishedAt 내림차순 | authorId, listable, publishedAt desc |
+| 오늘의 기록 | posts: authorId in (내가 팔로우한 사람, 30명씩 나눠), listable == true, publishedAt ≥ 24시간 전, publishedAt 내림차순. 사람마다 가장 최근 글 하나만 남김 | 위 인덱스와 같음 |
+| 마이 프로필 글 목록 | posts: authorId == 나, publishedAt 내림차순 | authorId, publishedAt desc |
+| 마이 프로필 블록 목록 | blocks: ownerId == 나, createdAt 내림차순 | ownerId, createdAt desc |
+| 기존 블록 고르기(내 것) | blocks: ownerId == 나, updatedAt 내림차순 | ownerId, updatedAt desc |
+| `@방문:링크 메이저바`(남의 것) | blocks: keyword ==, titleKey ==, listable == true | keyword, titleKey, listable |
+| 이 블록을 링크한 글(남이 볼 때) | links: blockId ==, postListable == true | blockId, postListable |
+| 팔로워·팔로잉 목록(내 것만) | follows: followeeId == 나 / followerId == 나, createdAt 내림차순 | followeeId, createdAt desc · followerId, createdAt desc (두 개) |
+
+복합 인덱스가 필요 없는 읽기는 다음과 같습니다.
+
+- 문서 하나 읽기: 글 상세, 내 좋아요 여부(`likes/{나}`), 팔로우 여부(`follows/{나_상대}`), 내 블록 이름 찾기(`blockNames/{나_키워드_타이틀}`).
+- 장 줄의 블록 본문: `frames[].blockId`로 문서를 묶어 읽는다. 피드 카드는 `summary`만 쓰므로 읽지 않는다.
+- 하위 컬렉션 하나를 정렬해 읽기: 댓글, 담은 글, 알림, 내 양식.
+- 함수의 연쇄 처리: links를 postId 또는 blockId 하나로 거르는 쿼리.
+
+남의 공개 블록 둘러보기, `@키워드` 검색, 단어 검색은 Firestore가 아니라 검색 엔진이 맡습니다. 운영자 대기열은 reports에 status, createdAt 인덱스를 하나 더 둡니다.
+
+## 쓰기 흐름과 일관성
+
+발행은 트랜잭션 하나로 끝내고, 그 밖의 갱신(검색, 요약, 알림, 일부 수)은 트리거가 몇 초 뒤에 따라잡습니다. 글 하나의 발행은 현재 한도(장 25, 블록 20) 안에서 쓰기 150건을 넘지 않아, 트랜잭션 한도 500건 안에 들어갑니다.
+
+### 발행과 다시 발행(`publishPost`)
+
+1. **검증.** 길이·개수, 자료형별 값, 기존 블록을 읽을 수 있는지(공개이거나 내 것), 블록 주인과 차단 관계가 아닌지 확인한다.
+2. **트랜잭션 읽기.** 기존 블록 문서들, 새 블록의 `blockNames` 예약, 수정이면 예전 글과 그 링크들.
+3. **트랜잭션 쓰기.**
+   - 새 블록과 예약 문서. 같은 이름이 있으면 실패를 돌려주고, 앱은 "이미 있는 블록을 링크할까요?"를 묻는다.
+   - 공개 글에 들어간 내 비공개 블록을 공개로 바꾼다.
+   - 글 문서. frames의 블록 요약, keywords, listable을 함께 적는다.
+   - 링크 문서를 지금 장 줄에 맞게 더하고 뺀다.
+   - 양식에 없던 키를 내 양식에 더한다.
+   - 글 수(모든 글, 공개 글)를 올린다.
+4. **트리거.** 검색 인덱스 동기화, 블록의 ownerViewLinkCount·foreignLinkCount 다시 세기, 남의 블록을 링크했으면 그 주인에게 알림.
+
+### 블록 다시 발행과 요약 갱신
+
+블록 문서는 트랜잭션으로 바꾸고 이전 판을 `versions`에 남깁니다. 그 다음 트리거가 links를 blockId로 찾아, 링크한 글마다 frames 배열의 요약 하나를 읽고 고쳐 씁니다. 배열 원소 하나만 바꿀 수 없으므로 글 단위로 읽고-씁니다. 그동안 피드 카드는 몇 초 동안 예전 요약을 보일 수 있고, 글 상세는 블록 문서를 직접 읽으므로 바로 맞습니다. 요약의 version이 블록보다 작으면 앱이 블록 문서를 다시 읽습니다.
+
+### 카운터
+
+좋아요·댓글·담기·팔로우는 앱이 문서를 만들고 지우며, 트리거가 수와 reactionScore를 트랜잭션으로 고칩니다. 같은 이벤트가 두 번 전달될 수 있으므로, 트리거는 이벤트 id를 기록해 한 번만 반영합니다. 한 문서는 초당 쓰기 횟수가 제한되므로, 인기 글에 반응이 몰리면 분산 카운터로 바꿉니다. 출시 초기에는 필요 없습니다.
+
+### 연쇄 삭제
+
+| 동작 | 지우는 것 | 고치는 것 |
+| --- | --- | --- |
+| 글 삭제 | 글, likes·comments 하위 문서, 그 글의 links, 그 글에만 링크된 내 블록(과 versions·blockNames·검색 문서), 다른 사람의 담기 | 남은 블록의 originPostId를 null로, 글 수 |
+| 블록 삭제 | 블록, versions, blockNames, links, 검색 문서 | 링크한 글들의 frames에서 그 장을 뺀다 |
+| 장에서 빼기 | 그 링크 하나 | 그 글의 frames, 블록의 링크 수 |
+| 계정 영구 삭제 | 내 글 전부(글 삭제 연쇄), 내 블록 전부(블록 삭제 연쇄), 내가 단 댓글·좋아요, follows 양방향, blockings, 하위 컬렉션 전부, handles, Storage 파일 | 상대방 수, 신고 기록의 신고자 익명화 |
+
+다른 사람의 담기, 내가 단 댓글과 좋아요를 찾으려면 컬렉션 그룹 쿼리가 필요합니다. 그래서 bookmarks에 postId, likes에 uid 필드를 두고, `bookmarks.postId`, `comments.authorId`, `likes.uid`에 컬렉션 그룹 단일 필드 인덱스를 켭니다. 연쇄는 문서가 많을 수 있어 500건씩 나눠 지우고, 중간에 멈춰도 다시 실행하면 이어서 끝나게 만듭니다.
+
+## 검색 인덱스 스키마
+
+검색 엔진에는 블록과 글을 두 컬렉션으로 넣고, 비공개 문서도 함께 넣습니다. 내 프로필 검색이 내 비공개 글까지 찾아야 하기 때문입니다. 대신 앱은 검색 엔진에 직접 접근하지 않고, 함수가 발급한 사용자별 범위 키로만 검색합니다. 그 키에는 `listable = true 또는 ownerId = 나`라는 필터가 박혀 있어 남의 비공개 문서는 보이지 않습니다.
+
+### blocks_idx (문서 하나 = 블록 하나)
+
+| 필드 | 타입 | 쓰임 |
+| --- | --- | --- |
+| id, ownerId | string | 정확 일치 필터 |
+| keyword | string | `@키워드` 정확 일치 |
+| title | string | 단어 검색 |
+| keys | string[] | `#키` 존재 여부, 단어 검색 |
+| v.{키}.text | string | 글자 포함 필터, 단어 검색 |
+| v.{키}.items | string[] | 항목 정확 일치 필터 |
+| v.{키}.pct, v.{키}.num, v.{키}.score{N} | float | 이상·이하 |
+| v.{키}.money_{코드} | int | 같은 통화 안에서 이상·이하 |
+| v.{키}.pairs | string[] | `a=1` 쌍 정확 일치 |
+| postIds | string[] | 이 블록을 발행·링크한 글. 공개 글만 |
+| myPostIds | string[] | 주인의 비공개 글까지 포함. 내 프로필 검색용 |
+| listable | bool | 공개 검색 범위 |
+| updatedAt | int | 동기화 순서 확인 |
+
+필드 이름에 자료형 꼬리표를 붙이므로, 내 양식에서 `#도수`가 백분율이면 앱은 `v.도수.pct`만 거릅니다. 같은 키를 숫자로 쓴 남의 블록(`v.도수.num`)은 저절로 빠집니다. 필드 이름이 사용자가 지은 키로 늘어나므로, 검색 엔진이 동적 필드를 받는지가 제품 선택 기준에 들어갑니다.
+
+### posts_idx (문서 하나 = 글 하나)
+
+| 필드 | 타입 | 쓰임 |
+| --- | --- | --- |
+| id, authorId | string | 정확 일치 필터, 차단한 사람 빼기 |
+| title, body | string | 단어 검색 |
+| blockKeywords, blockTitles | string[] | 단어 검색 |
+| blockText | string | 링크한 블록들의 값을 이어 붙인 글. 단어 검색 |
+| keys | string[] | 링크한 블록들의 키. 단어 검색 |
+| listable | bool | 공개 검색 범위 |
+| reactionScore | float | 정렬 1순위 |
+| publishedAt | int | 정렬 2순위, 앱의 신선도 계산 |
+
+글의 검색 문서는 글을 발행할 때와 링크한 블록을 다시 발행할 때 다시 만듭니다. 블록이 비공개로 바뀌면 그 블록의 키워드·타이틀·값을 링크한 글들의 검색 문서에서 뺀다.
+
+### users_idx (문서 하나 = 큐레이터 하나)
+
+| 필드 | 타입 | 쓰임 |
+| --- | --- | --- |
+| id | string | 정확 일치 필터, 차단한 사람 빼기 |
+| handle | string | 부분 일치 검색, 정확 일치 맨 위 |
+| name | string | 단어 검색 |
+| photoPath | string | 결과 줄의 사진 |
+| followerCount | int | 정렬 |
+| active | bool | 삭제 대기 계정 빼기 |
+
+`users/{uid}`가 바뀔 때마다 다시 만듭니다. 내가 팔로우한 사람을 앞으로 올리는 일은 사람마다 다르므로 앱이 합니다.
+
+## 로컬 DB (Room)
+
+글과 블록을 다시 보여 주는 캐시는 Firestore의 오프라인 캐시가 맡으므로, Room에는 서버에 없는 것 두 가지만 둡니다.
+
+| 테이블 | 칼럼 | 쓰임 |
+| --- | --- | --- |
+| `composer_draft` | id INTEGER PK(항상 0), schemaVersion INTEGER, state TEXT, updatedAt INTEGER | 임시글 하나. state는 `ComposerState`를 직렬화한 JSON |
+| `upload_queue` | id TEXT PK, localUri TEXT, storagePath TEXT, status TEXT, attempts INTEGER, createdAt INTEGER | 발행 전에 사진을 올리는 대기열. 모두 올라가야 `publishPost`를 부른다 |
+
+지금의 `drafts`(body에 JSON, tags 칸)와 `search_history`는 없앱니다. 최근 검색은 서버의 `users/{uid}/private/meta`로 옮기고, 출시 전이므로 마이그레이션 없이 스키마를 새로 만듭니다. 글 수정 중인 내용은 명세대로 임시글에 저장하지 않고, 화면 회전·프로세스 종료에만 대비해 `SavedStateHandle`에 둡니다.
+
+## 수명과 한계
+
+| 항목 | 기준 | 지키는 방법 |
+| --- | --- | --- |
+| 알림 | 90일 | 매일 정리 함수 |
+| 최근 검색 | 20개, 30일 | 쓸 때 잘라 내고, 매일 정리 |
+| 지금 뜨는 글 | 문서 하나, 20개 | 1시간마다 함수가 덮어씀 |
+| 블록 이전 판 | 최근 5판 | 다시 발행할 때 가장 오래된 판 삭제 |
+| 삭제 요청한 계정 | 30일 뒤 영구 삭제 | 매일 정리 함수 |
+| 문서 크기 | 1MiB | 글 문서는 본문 5,000자와 장 25개 요약을 합쳐도 수십 KB |
+| 한 문서의 쓰기 | 초당 약 1회가 안정 구간 | 인기 글의 카운터는 필요할 때 분산 카운터로 |
+| 트랜잭션 쓰기 | 500건 | 발행은 150건 이하, 연쇄는 500건씩 나눔 |
+
+두 가지는 지켜보며 바꿀 수 있게 둡니다.
+
+- **피드 읽기 비용.** 피드를 열 때마다 후보 300개를 읽습니다. 사용자가 늘면 함수가 몇 분마다 후보 요약을 문서 몇 개에 묶어 두고, 앱은 그 문서만 읽게 바꿉니다.
+- **많이 링크된 블록.** 검색 문서의 postIds와 다시 발행 때의 요약 갱신은 링크 수에 비례합니다. 한 블록이 수천 개 글에 링크되면 갱신을 나눠 처리하고, postIds는 검색 엔진의 별도 연결 문서로 옮깁니다.
+
+신고 기록을 몇 년 보관해야 하는지는 법적 확인이 필요하며, 아직 정해지지 않았습니다.

@@ -1,0 +1,19 @@
+{
+  "about": "첫 로그인의 이름과 아이디(createProfile). name·handle은 받은 값, normalized는 저장되는 모양, error는 거부 이유.",
+  "cases": [
+    { "name": "줄리", "handle": "julie_kim", "normalized": { "name": "줄리", "handle": "julie_kim" } },
+    { "name": "  줄리 ", "handle": "  Julie_Kim ", "normalized": { "name": "줄리", "handle": "julie_kim" } },
+    { "name": "줄리", "handle": "@julie", "normalized": { "name": "줄리", "handle": "julie" } },
+    { "name": "줄리", "handle": "abc", "normalized": { "name": "줄리", "handle": "abc" } },
+    { "name": "가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나", "handle": "julie", "normalized": { "name": "가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나", "handle": "julie" } },
+    { "name": "", "handle": "julie", "error": "name_empty" },
+    { "name": "   ", "handle": "julie", "error": "name_empty" },
+    { "name": "가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다", "handle": "julie", "error": "name_too_long" },
+    { "name": "줄리", "handle": "ju", "error": "handle_shape" },
+    { "name": "줄리", "handle": "julie.kim", "error": "handle_shape" },
+    { "name": "줄리", "handle": "줄리", "error": "handle_shape" },
+    { "name": "줄리", "handle": "abcdefghijklmnopqrstu", "error": "handle_shape" },
+    { "name": "줄리", "handle": "admin", "error": "handle_taken" },
+    { "name": "줄리", "handle": "Arch", "error": "handle_taken" }
+  ]
+}
