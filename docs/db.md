@@ -97,7 +97,8 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 경로 | 필드 |
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
-| `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. 문서 id = 정규화된 키워드. 양식을 덮어쓸 때 lastArchiveNo는 남긴다 |
+| `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), updatedAt. 문서 id = 정규화된 키워드 |
+| `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
 | `handles/{handle}` | uid, reservedAt |
@@ -143,7 +144,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 1. **검증.** 길이·개수, 자료형별 값, 기존 블록을 읽을 수 있는지(공개이거나 내 것), 블록 주인과 차단 관계가 아닌지 확인한다.
 2. **트랜잭션 읽기.** 기존 블록 문서들, 새 블록의 `blockNames` 예약, 수정이면 예전 글과 그 링크들.
 3. **트랜잭션 쓰기.**
-   - 새 블록과 예약 문서. 새 블록마다 그 키워드 양식의 lastArchiveNo를 +1 해서 archiveNo로 적는다. 같은 이름이 있으면 실패를 돌려주고, 앱은 "이미 있는 블록을 링크할까요?"를 묻는다.
+   - 새 블록과 예약 문서. 새 블록마다 `archive/{키워드}`의 lastArchiveNo를 트랜잭션으로 올려 archiveNo로 적는다. 같은 이름이 있으면 실패를 돌려주고, 앱은 "이미 있는 블록을 링크할까요?"를 묻는다.
    - 공개 글에 들어간 내 비공개 블록을 공개로 바꾼다.
    - 글 문서. frames의 블록 요약, keywords, listable을 함께 적는다.
    - 링크 문서를 지금 장 줄에 맞게 더하고 뺀다.
