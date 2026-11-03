@@ -157,7 +157,7 @@
 6. `blocks`에 없는 `frames`의 블록은 링크만 한다. 내 블록이거나, 남의 블록이면 공개이고 `normal`이고 차단 관계가 아니어야 한다(아니면 `block_unavailable`). 내 비공개 블록을 공개 글에 넣으면 그 블록을 공개로 바꾸고 `listable`도 다시 계산한다.
 7. `posts/{postId}`를 쓴다: 작성자 요약, 제목, 본문, 장 줄과 블록 요약, `keywords`, 공개, `listable`. 새 글이면 수 0, `publishedAt` = 지금.
 8. `links`를 지금 장 줄에 맞게 다시 쓴다. 빠진 장의 링크는 지우고, `publishedHere`는 이 글에서 처음 만든 블록만 참.
-9. 양식: 키워드마다 `users/{uid}/templates/{키워드}`에 없던 키만 더한다. 있는 키의 자료형은 바꾸지 않는다.
+9. 양식: 이 글에서 새로 발행하거나 다시 발행한 블록의 키워드마다 `users/{uid}/templates/{키워드}`를 그 블록의 키와 자료형(그 순서)으로 덮어쓴다. 양식은 그 키워드의 가장 최근 블록이다(2026-11-03). 한 글에 같은 키워드 블록이 여럿이면 장 줄에서 뒤에 있는 것.
 10. 새 글이면 `publicPostCount`(공개일 때), `allPostCount`를 올린다. 다시 발행에서 공개가 바뀌면 `publicPostCount`를 맞춘다.
 
 트랜잭션이 끝난 뒤의 일은 이 함수가 하지 않고 트리거가 합니다: 블록의 `ownerViewLinkCount`·`foreignLinkCount` 다시 세기, 검색 문서 갱신([search.md](search.md)), 남의 블록을 링크했으면 그 주인에게 알림. 장에서 빠진 사진 파일은 지우지 않고 매일 정리 함수가 글에 없는 파일을 지웁니다.
