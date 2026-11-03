@@ -1,0 +1,224 @@
+> arch 기준 (2026-11-03): 색·모양·그림자·간격은 이 문서를 따른다. **글꼴만 예외**로, 제목·타이틀은 Noto Serif KR, 본문·UI는 Noto Sans KR을 쓴다(Newsreader·Manrope에는 한글이 없음). 색 토큰은 앱의 `core/designsystem/Powder.kt`와 같다.
+
+---
+name: Powdered Minimalist Archive
+colors:
+  surface: '#fbf9f6'
+  surface-dim: '#dbdad7'
+  surface-bright: '#fbf9f6'
+  surface-container-lowest: '#ffffff'
+  surface-container-low: '#f5f3f0'
+  surface-container: '#f0eeeb'
+  surface-container-high: '#eae8e5'
+  surface-container-highest: '#e4e2df'
+  on-surface: '#1b1c1a'
+  on-surface-variant: '#47464b'
+  inverse-surface: '#30312f'
+  inverse-on-surface: '#f2f0ed'
+  outline: '#77767b'
+  outline-variant: '#c8c5cb'
+  surface-tint: '#5f5e61'
+  primary: '#000000'
+  on-primary: '#ffffff'
+  primary-container: '#1b1b1e'
+  on-primary-container: '#858387'
+  inverse-primary: '#c8c5ca'
+  secondary: '#4d616b'
+  on-secondary: '#ffffff'
+  secondary-container: '#cde3ef'
+  on-secondary-container: '#516670'
+  tertiary: '#000000'
+  on-tertiary: '#ffffff'
+  tertiary-container: '#261819'
+  on-tertiary-container: '#957e80'
+  error: '#ba1a1a'
+  on-error: '#ffffff'
+  error-container: '#ffdad6'
+  on-error-container: '#93000a'
+  primary-fixed: '#e4e1e6'
+  primary-fixed-dim: '#c8c5ca'
+  on-primary-fixed: '#1b1b1e'
+  on-primary-fixed-variant: '#47464a'
+  secondary-fixed: '#d0e6f2'
+  secondary-fixed-dim: '#b4cad6'
+  on-secondary-fixed: '#081e27'
+  on-secondary-fixed-variant: '#354a53'
+  tertiary-fixed: '#f7dcde'
+  tertiary-fixed-dim: '#dac0c2'
+  on-tertiary-fixed: '#261819'
+  on-tertiary-fixed-variant: '#554244'
+  background: '#fbf9f6'
+  on-background: '#1b1c1a'
+  surface-variant: '#e4e2df'
+typography:
+  display-lg:
+    fontFamily: Newsreader
+    fontSize: 48px
+    fontWeight: '400'
+    lineHeight: 56px
+    letterSpacing: -0.02em
+  display-lg-mobile:
+    fontFamily: Newsreader
+    fontSize: 34px
+    fontWeight: '400'
+    lineHeight: 42px
+    letterSpacing: -0.015em
+  headline-lg:
+    fontFamily: Newsreader
+    fontSize: 32px
+    fontWeight: '400'
+    lineHeight: 40px
+    letterSpacing: -0.01em
+  headline-md:
+    fontFamily: Newsreader
+    fontSize: 24px
+    fontWeight: '400'
+    lineHeight: 32px
+  headline-sm:
+    fontFamily: Newsreader
+    fontSize: 20px
+    fontWeight: '500'
+    lineHeight: 28px
+  title-md:
+    fontFamily: Manrope
+    fontSize: 16px
+    fontWeight: '600'
+    lineHeight: 24px
+    letterSpacing: 0.01em
+  body-lg:
+    fontFamily: Manrope
+    fontSize: 16px
+    fontWeight: '400'
+    lineHeight: 26px
+  body-md:
+    fontFamily: Manrope
+    fontSize: 14px
+    fontWeight: '400'
+    lineHeight: 22px
+  body-sm:
+    fontFamily: Manrope
+    fontSize: 12px
+    fontWeight: '400'
+    lineHeight: 18px
+  label-md:
+    fontFamily: Manrope
+    fontSize: 12px
+    fontWeight: '600'
+    lineHeight: 16px
+    letterSpacing: 0.05em
+  label-sm:
+    fontFamily: Manrope
+    fontSize: 10px
+    fontWeight: '600'
+    lineHeight: 14px
+    letterSpacing: 0.08em
+rounded:
+  sm: 0.25rem
+  DEFAULT: 0.5rem
+  md: 0.75rem
+  lg: 1rem
+  xl: 1.5rem
+  full: 9999px
+spacing:
+  gutter: 1.25rem
+  gutter-mobile: 0.75rem
+  margin: 2.5rem
+  margin-mobile: 1.25rem
+  space-xs: 0.25rem
+  space-sm: 0.5rem
+  space-md: 1rem
+  space-lg: 1.5rem
+  space-xl: 2.5rem
+  space-2xl: 4rem
+---
+
+## Brand & Style
+
+This design system reflects an architectural, editorial sanctuary designed for sensory contemplation and taste archiving. Drawing directly from the quiet harmony of chalky mineral tones, warm afternoon shadows, and sculptural interior contours, it eschews digital clamor in favor of tactile serenity.
+
+### Personality & Tone
+- **Atmospheric & Tactile:** Reminiscent of heavy matte cotton rag paper, limewash walls, and gentle daylight filtered through sheer linen.
+- **Understated Editorial Elegance:** Thoughtful negative space, disciplined serifs, and quiet micro-interactions that treat personal taste curation like a physical exhibition catalog.
+- **Soft Geometry:** Gently curved arches, pill-shaped tags, and low-contrast borders that frame photography and saved artifacts without competition.
+
+### Target Audience
+Aesthetes, interior enthusiasts, designers, visual curators, and lifestyle collectors seeking a peaceful, deliberate space to organize references, objects of desire, literature snippets, and personal aesthetics away from algorithmic hyper-stimulation.
+
+## Colors
+
+The palette directly adopts the nuances of powdered pastels grounded on warm chalk neutrals, balanced by high-contrast mineral charcoal for razor-sharp typography.
+
+### Foundations & Accents
+- **Canvas / Base Ground (`#f0eeeb` — Cloud Dancer):** A warm, tinted chalk off-white that replaces harsh digital whites with an organic, calm canvas.
+- **Surface Elevation (`#f8f7f5` & `#ffffff`):** Soft milk and pristine paper white used for elevated cards and modal containers.
+- **Primary Typography & Structure (`#18181b` / `#27272a` — Deep Charcoal & Zinc):** Provides decisive optical contrast, lending authoritative editorial weight to titles and iconography.
+- **Secondary Tone (`#cce2ee` — Ice Melt):** A pale, powdery sky blue representing structural calm, active status indicators, and subtle focus states.
+- **Tertiary Tone (`#f2d7d9` — Raindrops on Roses):** A gentle petal blush for delicate highlighting, favoriting gestures, and saved states.
+
+### Extended Powder Accent Palette (For Taste Categorization & Tags)
+- **Lemon Icing (`#f8f1c8`):** Buttercream yellow for notes and ephemera.
+- **Peach Dust (`#f5d8c6`):** Warm terracotta dust for tactile objects and textiles.
+- **Almost Aqua (`#c8dcc8`):** Restful sage mist for botany, spaces, and architecture.
+- **Orchid Tint (`#ded7e2`):** Whispering lilac for design pieces, scent, and sensory records.
+- **Nimbus Cloud (`#d6d8db`):** Soft architectural concrete for ghost borders, dividers, and empty states.
+
+## Typography
+
+The typographical pairing reflects a print-quality editorial catalog.
+
+- **Headline Voice (`Newsreader`):** A transitional, literary serif providing intellectual gravity and quiet luxury. Used with relaxed optical tracking and generous line heights. Italic cuts are frequently leveraged for poetic quotes, dates, and archive taxonomy headers.
+- **Interface & Body Voice (`Manrope`):** A crisp, geometric humanist sans-serif. Highly readable at smaller scales, it maintains structural precision in menus, metadata, feed timestamps, and multi-line descriptive text without competing with the serif headlines.
+
+## Layout & Spacing
+
+The layout model emphasizes airy, gallery-inspired whitespace.
+
+### Grid Rhythm
+- **Canvas System:** Fluid modular grid utilizing 12 columns on desktop (max width: 1360px), 8 columns on tablet, and 4 columns on mobile.
+- **Rhythm & Proportions:** Grid alignment draws from classical exhibition posters—broad side margins (`margin: 2.5rem`), spacious gutters (`gutter: 1.25rem`), and generous vertical block breathing room (`space-2xl: 4rem`) between distinct archive modules.
+- **Asymmetric Composition:** Content cards often alternate between staggered masonry pairs and full-bleed architectural views, honoring visual rhythm over dense information packing.
+
+## Elevation & Depth
+
+Visual hierarchy is constructed through soft tonal layering, subtle architectural overlays, and ultra-diffused atmospheric shadows rather than heavy drop shadows.
+
+- **Tonal Stepping:** Surfaces stack naturally without harsh boundaries. The canvas begins at `#f0eeeb` (Cloud Dancer); elevated modules transition to `#f8f7f5` or solid white `#ffffff`.
+- **Ghost Outlines:** Instead of solid borders, cards and divider lines employ low-opacity hairline borders (`border: 1px solid rgba(24, 24, 27, 0.06)` or `#d6d8db`), preserving a light and airy silhouette.
+- **Sunlit Ambient Shadows:** Shadows emulate diffused morning light through sheer drapes:
+  - *Resting Card:* `0 4px 20px -2px rgba(24, 24, 27, 0.03)`
+  - *Elevated / Floating Modal:* `0 16px 40px -8px rgba(24, 24, 27, 0.06), 0 0 1px rgba(24, 24, 27, 0.1)`
+- **Glassmorphic Tinting:** Floating navigation bars and drawer backdrops use a powdered frost effect: `backdrop-filter: blur(16px); background: rgba(240, 238, 235, 0.82)`.
+
+## Shapes
+
+The geometric silhouette evokes modern interior arches and sculpted organic furniture.
+
+- **Base Corner Radius (`roundedness: 2` — 0.5rem / 8px):** Applied to input fields, image thumbnails, and minor action triggers.
+- **Sculpted Containers (`rounded-lg: 1rem` / `rounded-xl: 1.5rem`):** Used for large media viewports, floating sheets, and exhibition card surfaces.
+- **Architectural Arch / Pill Elements:** Filter chips, avatar circles, category indicators, and primary pill buttons utilize fully rounded ends (`border-radius: 9999px`), referencing the arched doorways of modern minimalist architecture.
+
+## Components
+
+### Buttons
+- **Primary Action:** Solid charcoal pill (`#18181b`) with crisp off-white text (`#f0eeeb`), padded generously (`padding: 0.75rem 1.75rem`). Hover transitions soften subtly into deep zinc with a micro-lift.
+- **Secondary / Ghost Action:** Outlined with a delicate hairline (`rgba(24, 24, 27, 0.15)`), tinted with a transparent chalk wash on press.
+- **Pastel Tonal Action:** Pill-shaped buttons backed with muted pastels (e.g., `#cce2ee` Ice Melt or `#f2d7d9` Raindrops on Roses) with charcoal typography for soft emphasis.
+
+### Chips & Taste Tags
+- Pill-shaped badges using the powdered pastel accents at low saturation or as solid tint backgrounds with dark text (`#18181b`).
+- Used for mood tags (e.g., `#lemon-icing`, `#mineral-grey`, `#linen`, `#brutalist-ceramic`). Height fixed at 28px or 32px with `label-md` uppercase typography.
+
+### Archive Cards (Feed & Collections)
+- Generous padding (`space-md` to `space-lg`), subtle hairline border (`rgba(24, 24, 27, 0.06)`), and background tinted in `#ffffff` or `#f8f7f5`.
+- Image frames incorporate delicate corner radii (`rounded-lg: 1rem`) with a slight 3:4 or 4:5 vertical editorial aspect ratio.
+- Caption typography pairs a Newsreader italic subline with a concise Manrope timestamp.
+
+### Input Fields & Search
+- Borderless or ghost-underlined text inputs on a tinted `#f8f7f5` ground.
+- Placeholder text in soft `Nimbus Cloud` tone (`rgba(24, 24, 27, 0.38)`). Focused state introduces a smooth ring in `Ice Melt` (`#cce2ee`).
+
+### Checkboxes, Radios & Toggles
+- Custom circular selection nodes that adopt `#18181b` when active, with subtle pastel rings (`#cce2ee` / `#f2d7d9`) during intermediate or hover states.
+
+### Architectural Arch Display Modals
+- Featured media and curated exhibitions open within containers crowned with graceful arch curvatures (`border-top-left-radius: 3rem`, `border-top-right-radius: 3rem`), mirroring classical colonnades.
