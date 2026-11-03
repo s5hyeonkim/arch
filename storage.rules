@@ -1,8 +1,22 @@
 rules_version = '2';
 
-// 5단계에서 users/{uid}/posts/{postId}/{file} 규칙으로 채운다.
+// 사진 장: users/{uid}/posts/{postId}/{file}. db.md, api.md(photo_missing: 사진은 내 폴더만).
 service firebase.storage {
   match /b/{bucket}/o {
+    match /users/{uid}/posts/{postId}/{file} {
+      // 올리기·바꾸기: 내 폴더에 이미지, 10MB까지. 글 발행 전에 올리므로 글 문서는 보지 않는다.
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      // 읽기: 내 사진은 늘(발행 전 미리보기 포함), 남은 그 글이 남에게 보일 때(listable)만.
+      allow read: if request.auth != null && (
+        request.auth.uid == uid
+        || firestore.get(/databases/(default)/documents/posts/$(postId)).data.listable == true
+      );
+    }
+    // 그 밖의 경로는 막는다.
     match /{allPaths=**} {
       allow read, write: if false;
     }
