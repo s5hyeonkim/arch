@@ -120,7 +120,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 마이 프로필 글 목록 | posts: authorId == 나, publishedAt 내림차순 | authorId, publishedAt desc |
 | 마이 프로필 블록 목록 | blocks: ownerId == 나, createdAt 내림차순 | ownerId, createdAt desc |
 | 기존 블록 고르기(내 것) | blocks: ownerId == 나, updatedAt 내림차순 | ownerId, updatedAt desc |
-| `@방문:링크 메이저바`(남의 것) | blocks: keyword ==, titleKey ==, listable == true | keyword, titleKey, listable |
+| `@` 검색으로 링크할 남의 블록 | blocks: keyword ==, titleKey ==, listable == true | keyword, titleKey, listable |
 | 이 블록을 링크한 글(남이 볼 때) | links: blockId ==, postListable == true | blockId, postListable |
 | 팔로워·팔로잉 목록(내 것만) | follows: followeeId == 나 / followerId == 나, createdAt 내림차순 | followeeId, createdAt desc · followerId, createdAt desc (두 개) |
 
