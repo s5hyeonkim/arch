@@ -226,9 +226,9 @@
 | `ComposeScreen` | feature:post | 상태를 받아 아래 부품을 배치한다 | `ComposerBody` |
 | `PhotoPick` | feature:post | 새 글의 첫 단계. 시스템 사진 선택기(최대 10장)를 띄우고, 건너뛰기 | `Gallery` |
 | `ComposeTopBar` | feature:post | 글쓰기 상단 바. 뒤로, 가운데 "새 게시물"(수정이면 "글 수정"), 오른쪽 발행(수정이면 "다시 발행", 사진 올리는 중이면 `2/3`) | — |
-| `FrameStrip` | feature:post | 제목 아래 장 줄. 사진 썸네일 pill과 `@키워드 타이틀` pill, 맨 앞 표지 표시, 길게 눌러 끌기, ×, 누르면 크게 보기, 끝의 `+`, 오른쪽 공개 ▾ | `FrameStrip` |
+| `FrameStrip` | feature:post | 장 아래, 제목 위의 장 줄. 고른 pill에 테두리. 사진 썸네일 pill과 `@키워드 타이틀` pill, 맨 앞 표지 표시, 길게 눌러 끌기, ×, 누르면 크게 보기, 끝의 `+`, 오른쪽 공개 ▾ | `FrameStrip` |
 | `TitleField` | feature:post | 제목 60자 | — |
-| `FrameStage` | core:ui | 장을 크게 보기. 넘기기, 사진 확대, 블록은 모든 칸, 내 블록이면 고치기. 글쓰기와 글 상세가 함께 쓴다 | `ArticleCard` |
+| `FrameStage` | core:ui | 글쓰기 맨 위의 장 자리(고른 장 하나, 장이 없으면 빈 안내와 +)와, 눌렀을 때의 화면 가득 크게 보기. 넘기기, 사진 확대, 블록은 모든 칸, 내 블록이면 고치기. 글쓰기와 글 상세가 함께 쓴다 | `ArticleCard` |
 | `ModeSwitch` | feature:post | 인라인 ⇄ 블록 모드 | `ModeChip` |
 | `InlineEditor` | feature:post | 본문 입력. 문법 줄에 색, 틀린 줄 표시, `@키워드 ` 뒤 흐린 타이틀 예시, `#키:` 자료형 추천, 값 자리 예시 | `InlineRecipe`, `InlineRow` |
 | `BlockFieldsEditor` | feature:post | 블록 모드의 칸 편집. 타이틀 칸과 자료형별 입력, 리스트 칩(×·눌러 고치기), 완료 버튼 | `LiveBlock`, `AffixField`, `TagProperty`, `TableProperty` |
