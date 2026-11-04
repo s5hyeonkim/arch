@@ -34,11 +34,11 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | author | map | 예 | name, handle, photoPath 복사본. 프로필 수정 때 함수가 갱신 |
 | title | string | 아니오 | 60자 이하 |
 | body | string | 아니오 | 5,000자 이하. 인라인 문법은 발행 때 빠지고 일반 문장만 남는다 |
-| frames | array\<map> | 예 | 장 줄 순서. 사진 최대 5 + 블록 최대 20 |
+| frames | array\<map> | 예 | 장 줄 순서. 사진 최대 10 + 블록 최대 20 |
 | frames[].kind | string | 예 | `photo` 또는 `block` |
 | frames[].path | string | 사진 | Storage 경로 |
 | frames[].blockId | string | 블록 | 블록 id |
-| frames[].summary | map | 블록 | keyword, title, ownerId, preview(앞 세 칸의 key·표시 문자열), visibility, moderation, version |
+| frames[].summary | map | 블록 | keyword, title, ownerId, archiveNo, preview(앞 세 칸의 key·표시 문자열), visibility, moderation, version |
 | keywords | array\<string> | 예 | 링크한 블록들의 키워드. 피드 키워드 점수용 |
 | visibility | string | 예 | `public` 또는 `private` |
 | moderation | string | 예 | `normal`, `review`, `removed` |
@@ -62,6 +62,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
 | version | int | 예 | 다시 발행할 때마다 +1 |
+| archiveNo | int | 예 | 아카이브 번호. 주인이 이 키워드로 발행한 몇 번째 블록인가(1부터). 처음 발행할 때 한 번 매기고 다시 발행해도, 앞 블록이 지워져도 바뀌지 않는다. 장 크게 보기의 "키워드 ARCHIVE · No. 012" |
 | ownerViewLinkCount | int | 예 | 블록 목록의 "장에 넣은 글 수"(남의 공개 글 + 내 모든 글) |
 | foreignLinkCount | int | 예 | 남의 글 수. 삭제·비공개 확인 문구용 |
 | listable | bool | 예 | posts의 listable과 같은 규칙 |
@@ -97,6 +98,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
 | `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), updatedAt. 문서 id = 정규화된 키워드 |
+| `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
 | `handles/{handle}` | uid, reservedAt |
@@ -120,7 +122,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 마이 프로필 글 목록 | posts: authorId == 나, publishedAt 내림차순 | authorId, publishedAt desc |
 | 마이 프로필 블록 목록 | blocks: ownerId == 나, createdAt 내림차순 | ownerId, createdAt desc |
 | 기존 블록 고르기(내 것) | blocks: ownerId == 나, updatedAt 내림차순 | ownerId, updatedAt desc |
-| `@방문:링크 메이저바`(남의 것) | blocks: keyword ==, titleKey ==, listable == true | keyword, titleKey, listable |
+| `@` 검색으로 링크할 남의 블록 | blocks: keyword ==, titleKey ==, listable == true | keyword, titleKey, listable |
 | 이 블록을 링크한 글(남이 볼 때) | links: blockId ==, postListable == true | blockId, postListable |
 | 팔로워·팔로잉 목록(내 것만) | follows: followeeId == 나 / followerId == 나, createdAt 내림차순 | followeeId, createdAt desc · followerId, createdAt desc (두 개) |
 
@@ -135,18 +137,18 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 
 ## 쓰기 흐름과 일관성
 
-발행은 트랜잭션 하나로 끝내고, 그 밖의 갱신(검색, 요약, 알림, 일부 수)은 트리거가 몇 초 뒤에 따라잡습니다. 글 하나의 발행은 현재 한도(장 25, 블록 20) 안에서 쓰기 150건을 넘지 않아, 트랜잭션 한도 500건 안에 들어갑니다.
+발행은 트랜잭션 하나로 끝내고, 그 밖의 갱신(검색, 요약, 알림, 일부 수)은 트리거가 몇 초 뒤에 따라잡습니다. 글 하나의 발행은 현재 한도(장 30, 블록 20) 안에서 쓰기 150건을 넘지 않아, 트랜잭션 한도 500건 안에 들어갑니다.
 
 ### 발행과 다시 발행(`publishPost`)
 
 1. **검증.** 길이·개수, 자료형별 값, 기존 블록을 읽을 수 있는지(공개이거나 내 것), 블록 주인과 차단 관계가 아닌지 확인한다.
 2. **트랜잭션 읽기.** 기존 블록 문서들, 새 블록의 `blockNames` 예약, 수정이면 예전 글과 그 링크들.
 3. **트랜잭션 쓰기.**
-   - 새 블록과 예약 문서. 같은 이름이 있으면 실패를 돌려주고, 앱은 "이미 있는 블록을 링크할까요?"를 묻는다.
+   - 새 블록과 예약 문서. 새 블록마다 `archive/{키워드}`의 lastArchiveNo를 트랜잭션으로 올려 archiveNo로 적는다. 같은 이름이 있으면 실패를 돌려주고, 앱은 "이미 있는 블록을 링크할까요?"를 묻는다.
    - 공개 글에 들어간 내 비공개 블록을 공개로 바꾼다.
    - 글 문서. frames의 블록 요약, keywords, listable을 함께 적는다.
    - 링크 문서를 지금 장 줄에 맞게 더하고 뺀다.
-   - 양식에 없던 키를 내 양식에 더한다.
+   - 그 키워드의 양식을 이 블록의 키와 자료형으로 바꾼다(가장 최근 블록이 양식).
    - 글 수(모든 글, 공개 글)를 올린다.
 4. **트리거.** 검색 인덱스 동기화, 블록의 ownerViewLinkCount·foreignLinkCount 다시 세기, 남의 블록을 링크했으면 그 주인에게 알림.
 
@@ -241,7 +243,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 지금 뜨는 글 | 문서 하나, 20개 | 1시간마다 함수가 덮어씀 |
 | 블록 이전 판 | 최근 5판 | 다시 발행할 때 가장 오래된 판 삭제 |
 | 삭제 요청한 계정 | 30일 뒤 영구 삭제 | 매일 정리 함수 |
-| 문서 크기 | 1MiB | 글 문서는 본문 5,000자와 장 25개 요약을 합쳐도 수십 KB |
+| 문서 크기 | 1MiB | 글 문서는 본문 5,000자와 장 30개 요약을 합쳐도 수십 KB |
 | 한 문서의 쓰기 | 초당 약 1회가 안정 구간 | 인기 글의 카운터는 필요할 때 분산 카운터로 |
 | 트랜잭션 쓰기 | 500건 | 발행은 150건 이하, 연쇄는 500건씩 나눔 |
 

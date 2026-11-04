@@ -144,20 +144,20 @@
 
 1. `users/{uid}`가 있고 `state`가 `active`인지 확인한다(아니면 `profile_missing`). `postId`와 모든 `blockId`의 형식을 확인한다.
 2. `posts/{postId}`가 있으면 작성자가 나인지 확인한다(아니면 `not_owner`). 있으면 다시 발행, 없으면 새 글.
-3. 글 검사: 제목·본문·사진·블록이 모두 비면 안 됨, 사진 5장·블록 20개, 같은 블록 두 번 안 됨, 길이.
+3. 글 검사: 제목·본문·사진·블록이 모두 비면 안 됨, 사진 10장·블록 20개, 같은 블록 두 번 안 됨, 길이.
 4. 사진: 경로가 `users/{uid}/posts/{postId}/` 아래이고 파일이 있는지.
 5. `blocks`의 블록마다 값·타이틀·키를 검사한다. 그다음 `blocks/{id}` 상태에 따라:
 
    | `blocks/{id}` | 처리 |
    | --- | --- |
-   | 없음 | 새로 만든다. `titleKey` = 정규화한 타이틀. `blockNames/{uid}_{keyword}_{titleKey}` 예약(`/`는 퍼센트 인코딩, 있으면 `name_taken`). 공개 값은 글을 따름, `listable`도 같은 규칙으로, `originPostId` = 이 글, `version` = 1, 링크 수 0 |
+   | 없음 | 새로 만든다. `titleKey` = 정규화한 타이틀. `blockNames/{uid}_{keyword}_{titleKey}` 예약(`/`는 퍼센트 인코딩, 있으면 `name_taken`). 공개 값은 글을 따름, `listable`도 같은 규칙으로, `originPostId` = 이 글, `version` = 1, 링크 수 0, `archiveNo` = `users/{uid}/archive/{키워드}.lastArchiveNo` + 1(문서가 없으면 1). 번호는 키워드마다 트랜잭션으로 받는다(동시 발행에도 겹치지 않음, 발행이 뒤에서 실패하면 번호가 하나 빌 수 있음). 한 글에 같은 키워드 새 블록이 여럿이면 장 줄 순서로 매긴다. 다시 발행하면 원래 번호를 그대로 둔다 |
    | 있고 내 것 | 다시 발행. 이전 판을 `versions`에 남기고 `version` +1. 타이틀이 바뀌면 예약을 바꾼다 |
    | 있고 남의 것 | `not_owner` |
 
 6. `blocks`에 없는 `frames`의 블록은 링크만 한다. 내 블록이거나, 남의 블록이면 공개이고 `normal`이고 차단 관계가 아니어야 한다(아니면 `block_unavailable`). 내 비공개 블록을 공개 글에 넣으면 그 블록을 공개로 바꾸고 `listable`도 다시 계산한다.
 7. `posts/{postId}`를 쓴다: 작성자 요약, 제목, 본문, 장 줄과 블록 요약, `keywords`, 공개, `listable`. 새 글이면 수 0, `publishedAt` = 지금.
 8. `links`를 지금 장 줄에 맞게 다시 쓴다. 빠진 장의 링크는 지우고, `publishedHere`는 이 글에서 처음 만든 블록만 참.
-9. 양식: 키워드마다 `users/{uid}/templates/{키워드}`에 없던 키만 더한다. 있는 키의 자료형은 바꾸지 않는다.
+9. 양식: 이 글에서 새로 발행하거나 다시 발행한 블록의 키워드마다 `users/{uid}/templates/{키워드}`를 그 블록의 키와 자료형(그 순서)으로 덮어쓴다. 양식은 그 키워드의 가장 최근 블록이다(2026-11-03). 한 글에 같은 키워드 블록이 여럿이면 장 줄에서 뒤에 있는 것.
 10. 새 글이면 `publicPostCount`(공개일 때), `allPostCount`를 올린다. 다시 발행에서 공개가 바뀌면 `publicPostCount`를 맞춘다.
 
 트랜잭션이 끝난 뒤의 일은 이 함수가 하지 않고 트리거가 합니다: 블록의 `ownerViewLinkCount`·`foreignLinkCount` 다시 세기, 검색 문서 갱신([search.md](search.md)), 남의 블록을 링크했으면 그 주인에게 알림. 장에서 빠진 사진 파일은 지우지 않고 매일 정리 함수가 글에 없는 파일을 지웁니다.

@@ -10,5 +10,6 @@
 | [api.md](api.md) | 앱과 Cloud Functions 사이의 약속: 공통 규칙, 오류, 함수 목록, `createProfile`, `publishPost` |
 | [search.md](search.md) | 검색 엔진 결정과 시험, 색인 설정, 사용자 범위 토큰, 동기화, 질의, 작업 순서 |
 | [composer.md](composer.md) | 작성 화면의 상태와 `reduce`, 동작과 효과, 발행 요청과 응답, 화면 부품 |
+| [design-system.md](design-system.md) | 색·모양·그림자·간격 기준(Powdered Minimalist Archive). 글꼴은 Noto Serif KR · Noto Sans KR |
 
 2026-10-29부터 이 파일들이 원본입니다. 예전 claude.ai 문서 "arch 구조 설계"는 더 고치지 않습니다.
