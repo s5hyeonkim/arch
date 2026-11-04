@@ -222,3 +222,16 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 
 ### Architectural Arch Display Modals
 - Featured media and curated exhibitions open within containers crowned with graceful arch curvatures (`border-top-left-radius: 3rem`, `border-top-right-radius: 3rem`), mirroring classical colonnades.
+
+## arch 적용 결정 (2026-11-04)
+
+| 항목 | 결정 |
+|---|---|
+| 앱 바탕 | Canvas `#f0eeeb`(Cloud Dancer). 위 표의 `background`·`surface`(`#fbf9f6`) 대신 이 값을 테마의 background·surface로 쓴다. 실행 화면 바탕도 같다 |
+| 글자·아이콘 | `#18181b`(Deep Charcoal) |
+| 뜬 면 | 카드·장은 흰색 `#ffffff`, 시트는 surface-container-low. 바탕 위의 칩·빈 자리는 surface-container-high(바탕과 같은 surface-container는 쓰지 않는다) |
+| 키워드 색 | 블록 키워드마다 파스텔 하나를 고정한다. 차례: Ice Melt, Raindrops on Roses, Lemon Icing, Peach Dust, Almost Aqua, Orchid Tint. 키워드(소문자, `@`·앞뒤 공백 제외)의 해시로 고르므로 같은 키워드는 어디서나 같은 색. 쓰는 곳: `@키워드` 칩, 장 줄 블록 pill, 블록 머리. 위 글자는 늘 `#18181b` |
+| Nimbus Cloud | 구분용이 아니라 외곽선·볼 수 없는 블록 같은 빈 자리 |
+| 좋아요·담기 | 누른 상태는 Raindrops on Roses로 채우고 `#18181b` 외곽선. 누르지 않은 상태는 outline 회색 외곽선만 |
+| 장의 경계 | 블록이 장 안에 있으면 테두리는 장에만 긋고(고스트 외곽선), 블록은 테두리·그림자·바탕 없이 장 세로 가운데에 놓는다. 장 밖에 홀로 놓인 블록 카드는 자기 테두리를 쓴다 |
+| 상태·포커스 | Ice Melt(secondary-container): 자료형 칩, 고른 항목 |
