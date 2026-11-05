@@ -35,8 +35,10 @@ Cloud Functions와 Cloud Storage(사진)는 Blaze 요금제가 필요하다. Fir
 
 ```sh
 cd functions && npm install && npm run build && cd ..
-firebase emulators:start --project demo-arch
+firebase emulators:start --project demo-arch --import=.emulator-data --export-on-exit
 ```
+
+`--import`/`--export-on-exit`이 없으면 에뮬레이터를 끌 때 계정·글·블록이 모두 지워진다. 그 상태로 앱이 예전 로그인을 들고 있으면 발행할 때 "2 underlying tasks failed"(로그인 토큰을 못 얻음)가 난다. 그때는 앱에서 로그아웃한 뒤 다시 가입·로그인하거나 앱 데이터를 지운다.
 
 앱은 `-Parch.backend=emulator`로 실행한다. 안드로이드 에뮬레이터에서 호스트 컴퓨터는 `10.0.2.2`다.
 

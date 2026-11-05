@@ -24,3 +24,4 @@ build/
 app/google-services.json
 # 함수 에뮬레이터 비밀값(카카오 키 등)
 functions/.secret.local
+.emulator-data/
