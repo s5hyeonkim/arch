@@ -65,6 +65,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
 | version | int | 예 | 다시 발행할 때마다 +1 |
 | archiveNo | int | 예 | 아카이브 번호. 주인이 이 키워드로 발행한 몇 번째 블록인가(1부터). 처음 발행할 때 한 번 매기고 다시 발행해도, 앞 블록이 지워져도 바뀌지 않는다. 장 크게 보기의 "키워드 ARCHIVE · No. 012" |
+| forkOf | map | 아니오 | 남의 블록을 복사해 고친 블록이면 `{blockId, ownerId}`(원작 블록과 원작자). 처음 발행 때만 적고 바뀌지 않는다. 장 머리에 `BY 핸들 · 원작 원작자`(2026-11-05) |
 | ownerViewLinkCount | int | 예 | 블록 목록의 "장에 넣은 글 수"(남의 공개 글 + 내 모든 글) |
 | foreignLinkCount | int | 예 | 남의 글 수. 삭제·비공개 확인 문구용 |
 | listable | bool | 예 | posts의 listable과 같은 규칙 |
