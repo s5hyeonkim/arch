@@ -63,6 +63,7 @@
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄 | 4단계에서 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
+| `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
 | `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
 | `restoreAccount` | 7 | 30일 안에 삭제 요청 취소 | 7단계에서 |
@@ -70,6 +71,29 @@
 | `appealReport` | 8 신고 | 숨겨진 내 글·블록·댓글·프로필에 이의 한 번 | 8단계에서 |
 
 좋아요·댓글·담기·팔로우·신고는 앱이 문서를 직접 쓰고(보안 규칙이 검사), 수 집계·알림·신고 판단은 트리거 함수가 합니다. 차단은 `blockUser` 함수로 합니다. 차단하면 상대가 나를 팔로우한 문서도 지워야 하는데, 그 문서는 앱이 지울 수 없기 때문입니다. 트리거는 앱과의 약속이 아니므로 여기에 적지 않습니다.
+
+## searchPlace
+
+장소 자료형의 검색(2026-11-05 제안). 앱이 카카오 키를 갖지 않도록 서버가 대신 부른다.
+
+요청:
+
+| 필드 | 타입 | 필수 | 뜻 |
+| --- | --- | --- | --- |
+| query | string | 예 | 검색어. 앞뒤 공백 제거, 2–40자 |
+| x, y | number | 아니오 | 내 위치(경도, 위도). 있으면 가까운 순 |
+| page | int | 아니오 | 1–45, 기본 1 |
+
+응답: `{ places: [{ id, name, category, address, area, x, y, url }], hasMore }`. 한 쪽에 15곳. `address`는 도로명 주소, 없으면 지번 주소. `area`는 지번 주소의 시·구·동(번지 뺌, 동네 필터·표시용). `url`은 카카오맵 장소 페이지.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 카카오 호출 | `GET https://dapi.kakao.com/v2/local/search/keyword.json`, 헤더 `Authorization: KakaoAK {키}`. 키는 Functions 비밀값 `KAKAO_REST_KEY` |
+| 캐시 | 같은 (query, 반올림한 x·y, page)는 10분 동안 저장한 결과를 준다 |
+| 사용량 | 한 사람 1분 30번. 넘으면 `resource-exhausted` / `place_rate_limited`. 카카오가 429면 `resource-exhausted` / `place_quota` |
+| 로그인 | 필요 |
+
+오류(`details.reason`): `place_query_invalid`(검색어 모양), `place_rate_limited`, `place_quota`, `place_unavailable`(카카오 오류·연결).
 
 ## createProfile
 
@@ -133,12 +157,14 @@
 | --- | --- |
 | `postId` | 앱이 작성 화면을 열 때 만든 id. 수정이면 그 글의 id |
 | `body` | 문법이 빠진 일반 문장. `\@`, `\#`는 그대로 둔다 |
-| `frames` | 장 줄 순서. `{photo: Storage 경로}` 또는 `{block: blockId}` |
+| `frames` | 장 줄 순서. `{photo: Storage 경로, caption?: 사진 캡션(40자, 한 줄)}` 또는 `{block: blockId}` |
 | `blocks` | 이 글에서 새로 발행하거나 다시 발행한 내 블록의 내용. 링크만 한 기존 블록은 넣지 않는다 |
+| `blocks[].fields[]` 블록 자료형 | `type: {kind: "block"}`, `value: {label, blockId?}`. 서버가 `blockId`의 블록을 읽어 있고 공개이거나 내 것이면 `keyword`·`title`·`ownerId`를 원본에서 채우고, 아니면 `blockId`를 빼 확인 안 된 블록으로 저장한다(오류 아님, 2026-11-06) |
+| `blocks[].forkOf` | (선택) 남의 블록을 복사해 고친 새 블록이면 원작 블록 id. 원작이 없거나 남의 비공개면 `block_unavailable`. 서버가 블록 문서에 `forkOf: {blockId, ownerId}`를 처음 발행 때만 적는다(2026-11-05) |
 
 `blocks`의 id는 모두 `frames`에도 있어야 합니다. 양식에 더할 새 키는 보내지 않습니다. 서버가 블록 내용과 내 양식을 비교해 계산합니다.
 
-요청의 장 줄 모양(`{photo}`, `{block}`)은 보내는 모양입니다. 서버는 [db.md](db.md)의 `posts.frames` 모양(`{kind: "photo", path}`, `{kind: "block", blockId, summary}`)으로 바꿔 저장합니다.
+요청의 장 줄 모양(`{photo}`, `{block}`)은 보내는 모양입니다. 서버는 [db.md](db.md)의 `posts.frames` 모양(`{kind: "photo", path, caption?}`, `{kind: "block", blockId, summary}`)으로 바꿔 저장합니다.
 
 **처리** (트랜잭션 하나. 전부 되거나 전부 안 됨)
 

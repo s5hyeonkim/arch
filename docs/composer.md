@@ -253,7 +253,7 @@
 | `DuplicatePrompt` | feature:post | 같은 이름 묻기("기존 블록 링크 / 타이틀 바꾸기"). 타이틀을 묻는 창은 없다 | — |
 | `DraftChoice` · `DiscardConfirm` | feature:post | 임시글 불러오기/새 글, 수정 버리기 확인 | `NewPostScreen` 앞부분 대화상자 |
 | `BlockCard` | core:ui | 블록 하나를 공통 레이아웃으로 그린다. 글 상세·피드도 같이 쓴다 | `TastingBlock`, `Property`, 피드의 `SpecCard`·`ScoreChip`·`Metric` |
-| `FieldView` | core:ui | 칸 한 줄. `Row(horizontalArrangement = SpaceBetween)`로 키는 왼쪽(폭 20%까지), 값은 오른쪽. 긴 텍스트와 테이블은 키 아래 전체 폭. 자료형별 값 표시(칩, 점수, 수치, 가로 스크롤 표) | `TagProperty`, `TableProperty`, 피드의 `TagChip`·`SpecRow` |
+| `FieldView` | core:ui | 칸 한 줄. `Row(horizontalArrangement = SpaceBetween)`로 키는 왼쪽(6글자마다 줄바꿈, 폭은 가장 긴 줄만큼), 값은 오른쪽. 모든 자료형이 키 왼쪽·값 오른쪽. 값이 길면 오른쪽 영역 안에서 줄바꿈(테이블도 오른쪽 영역, 2×n은 가로 스크롤). 자료형별 값 표시(칩, 점수, 수치, 가로 스크롤 표) | `TagProperty`, `TableProperty`, 피드의 `TagChip`·`SpecRow` |
 
 **ViewModel이 맡는 일**
 

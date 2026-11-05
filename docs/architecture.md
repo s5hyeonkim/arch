@@ -217,7 +217,7 @@ Firestore가 못 하는 것은 세 가지입니다.
 | `deletePost` | 앱 호출 | 그 글에만 링크된 내 블록 목록 돌려주기(확인용), 글·링크 줄·그 블록들 삭제 |
 | `updateProfile` | 앱 호출 | 아이디 예약 교체(30일 제한), 글에 복사한 작성자 요약 갱신 |
 | `requestAccountDeletion` | 앱 호출 | 모든 글·블록 숨김, 삭제 예정일 기록 |
-| 반응 집계 | likes·comments·bookmarks 쓰기 | 수 갱신, reactionScore 갱신, 알림(담기 제외) |
+| 반응 집계 | likes·comments·bookmarks 쓰기 | 수 갱신, reactionScore 갱신, 알림(담기 제외). 댓글이 생기면 그 댓글을 글의 `lastComment`로, 지워지거나 숨겨지면 남은 것 중 가장 최근 것으로 다시 씀(없으면 지움) |
 | 팔로우 집계 | follows 쓰기 | 양쪽 수 갱신, 알림 |
 | `blockUser`, `unblockUser` | 앱 호출 | 차단 문서 만들기·지우기. 차단할 때 양쪽 팔로우를 함께 지운다(상대의 팔로우 문서는 앱이 지울 수 없으므로 함수가 한다) |
 | `restoreAccount` | 앱 호출 | 삭제 유예 30일 안에 다시 로그인하면 숨김을 되돌림 |

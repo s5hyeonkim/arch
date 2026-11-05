@@ -8,7 +8,8 @@
 
 | 값 | 쓰는 곳 | 필요한 것 |
 | --- | --- | --- |
-| `memory` (기본) | 앱 안의 예시 데이터 | 없음 |
+| `memory` (기본) | 앱 안의 예시 데이터. 앱을 끄면 사라진다 | 없음 |
+| `local` | 기기 안 Room(`arch-local.db`의 `local_social`). 서버 없이 쓰고, 껐다 켜도 남는다. 사진은 앱 전용 폴더(`files/photos/`)에 복사 | 없음 |
 | `firebase` | 실제 Firebase 프로젝트 | `app/google-services.json` |
 | `emulator` | 로컬 Firebase 에뮬레이터 (`demo-arch`) | `firebase emulators:start` 실행 중 |
 
@@ -34,8 +35,10 @@ Cloud Functions와 Cloud Storage(사진)는 Blaze 요금제가 필요하다. Fir
 
 ```sh
 cd functions && npm install && npm run build && cd ..
-firebase emulators:start --project demo-arch
+firebase emulators:start --project demo-arch --import=.emulator-data --export-on-exit
 ```
+
+`--import`/`--export-on-exit`이 없으면 에뮬레이터를 끌 때 계정·글·블록이 모두 지워진다. 그 상태로 앱이 예전 로그인을 들고 있으면 발행할 때 "2 underlying tasks failed"(로그인 토큰을 못 얻음)가 난다. 그때는 앱에서 로그아웃한 뒤 다시 가입·로그인하거나 앱 데이터를 지운다.
 
 앱은 `-Parch.backend=emulator`로 실행한다. 안드로이드 에뮬레이터에서 호스트 컴퓨터는 `10.0.2.2`다.
 
@@ -51,3 +54,14 @@ npm run emulate
 cd ..
 firebase deploy --only firestore:rules --project prod   # 테스트가 모두 통과한 뒤
 ```
+
+## 카카오 장소 검색 키 (장소 자료형)
+
+키는 저장소에 올리지 않는다.
+
+| 실행 | 넣는 곳 |
+| --- | --- |
+| 실제 Firebase | `firebase functions:secrets:set KAKAO_REST_KEY` (함수 `searchPlace`가 씀) |
+| 에뮬레이터 | `functions/.secret.local`에 `KAKAO_REST_KEY=키` 한 줄 (git에 안 올라감) |
+| local 모드 | `local.properties`에 `kakao.restKey=키` (앱이 직접 부름. 개발용, 배포 금지) |
+| memory 모드 | 없음. 장소는 이름만 적혀 "확인 안 됨"으로 남는다 |

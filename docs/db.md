@@ -37,6 +37,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | frames | array\<map> | 예 | 장 줄 순서. 사진 최대 10 + 블록 최대 20 |
 | frames[].kind | string | 예 | `photo` 또는 `block` |
 | frames[].path | string | 사진 | Storage 경로 |
+| frames[].caption | string | 아니오 | 사진 장의 캡션(40자, 한 줄). 블록 장은 캡션을 저장하지 않는다(타이틀·키워드로 만듦) |
 | frames[].blockId | string | 블록 | 블록 id |
 | frames[].summary | map | 블록 | keyword, title, ownerId, archiveNo, preview(앞 세 칸의 key·표시 문자열), visibility, moderation, version |
 | keywords | array\<string> | 예 | 링크한 블록들의 키워드. 피드 키워드 점수용 |
@@ -44,6 +45,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | listable | bool | 예 | 공개이고, moderation이 normal이고, 작성자가 삭제 유예 중이 아니면 true. 함수가 갱신하고, 목록 쿼리와 보안 규칙은 이 값 하나만 본다 |
 | likeCount, commentCount, bookmarkCount | int | 예 | 함수가 갱신 |
+| lastComment | map | 아니오 | 피드 카드의 "최근 댓글 한 줄"(2026-11-05). {id, authorId, authorHandle, body, createdAt}. body는 앞 80자. 보이는 댓글이 없으면 필드 없음. 함수만 쓴다 |
 | reactionScore | double | 예 | ln(1 + 담기×3 + 댓글×2 + 좋아요) |
 | publishedAt, updatedAt | timestamp | 예 | 처음 발행, 마지막 다시 발행 |
 
@@ -56,13 +58,14 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | title | string | 예 | 타이틀, 40자 이하 |
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
-| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>. 비운 값은 null |
+| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`, `block`) + max, code, rows, cols 중 해당하는 것 |
+| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). 비운 값은 null |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
 | version | int | 예 | 다시 발행할 때마다 +1 |
 | archiveNo | int | 예 | 아카이브 번호. 주인이 이 키워드로 발행한 몇 번째 블록인가(1부터). 처음 발행할 때 한 번 매기고 다시 발행해도, 앞 블록이 지워져도 바뀌지 않는다. 장 크게 보기의 "키워드 ARCHIVE · No. 012" |
+| forkOf | map | 아니오 | 남의 블록을 복사해 고친 블록이면 `{blockId, ownerId}`(원작 블록과 원작자). 처음 발행 때만 적고 바뀌지 않는다. 장 머리에 `BY 핸들 · 원작 원작자`(2026-11-05) |
 | ownerViewLinkCount | int | 예 | 블록 목록의 "장에 넣은 글 수"(남의 공개 글 + 내 모든 글) |
 | foreignLinkCount | int | 예 | 남의 글 수. 삭제·비공개 확인 문구용 |
 | listable | bool | 예 | posts의 listable과 같은 규칙 |
@@ -97,7 +100,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 경로 | 필드 |
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
-| `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type}>), updatedAt. 문서 id = 정규화된 키워드 |
+| `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type, tableKeys?}>), updatedAt. tableKeys는 테이블 칸의 표 안 키(가장 최근 블록 것). 문서 id = 정규화된 키워드. 글 발행 때 publishPost가 키를 더하고, 앱은 켤 때 읽어 기기 양식(Room `curator_forms`)과 합치며 양식으로 저장·편집·이름 바꾸기·삭제를 직접 적는다(2026-11-05) |
 | `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
@@ -188,6 +191,10 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | v.{키}.pct, v.{키}.num, v.{키}.score{N} | float | 이상·이하 |
 | v.{키}.money_{코드} | int | 같은 통화 안에서 이상·이하 |
 | v.{키}.pairs | string[] | `a=1` 쌍 정확 일치 |
+| v.{키}.place | string | 장소 이름과 주소(단어 검색) |
+| v.{키}.block | string | 블록 자료형 칸이 가리킨 블록의 글자(`@키워드 타이틀`, 단어 검색) |
+| v.{키}.area | string[] | 주소의 시·구·동(`서울`, `성동구`, `성수동`). 동네 필터 정확 일치 |
+| v.{키}.geo | {lat, lng} | 2차: 거리 필터 |
 | postIds | string[] | 이 블록을 발행·링크한 글. 공개 글만 |
 | myPostIds | string[] | 주인의 비공개 글까지 포함. 내 프로필 검색용 |
 | listable | bool | 공개 검색 범위 |
