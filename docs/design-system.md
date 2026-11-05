@@ -236,6 +236,6 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 | 장의 경계 | 블록이 장 안에 있으면 테두리는 장에만 긋고(고스트 외곽선), 블록은 테두리·그림자·바탕 없이 장 세로 가운데에 놓는다. 장 밖에 홀로 놓인 블록 카드는 자기 테두리를 쓴다 |
 | 피드 글 사이 (2026-11-05) | 둥근 카드를 쓰지 않는다. 글 하나는 화면 너비 흰 바탕(`surfaceContainerLowest`)이고, 글 사이는 앱 바탕색(`#FBF9F6`) 띠 8dp로 나눈다. 장 캐러셀은 좌우 여백 없이 화면 끝까지, 글자 줄만 좌우 16dp |
 | 블록 장 바탕 (2026-11-05) | 흰 종이 `#FFFFFF`(surface-container-lowest). 구분은 바탕색이 아니라 선: 피드(화면 끝까지)는 위아래 outline-variant `#C8C5CB` 1dp 선, 글 상세는 외곽선. 파스텔·secondary-container는 쓰지 않는다. 볼 수 없는 블록은 `surfaceContainerLow`. 사진 장은 흰 바탕 |
-| 블록 머리 원작자 (2026-11-05) | 머리 왼쪽 `BY 핸들`(10sp, Medium, 자간 1sp, onSurfaceVariant), 오른쪽 끝 `키워드  ARCHIVE - No.012`. 피드 글쓴이 줄은 프로필 사진과 시각만 |
+| 블록 머리 원작자 (2026-11-05) | 머리 왼쪽 `BY 핸들`(10sp, Medium, 자간 1sp, onSurfaceVariant), 오른쪽 끝 `키워드  ARCHIVE - No.012`. 피드 글쓴이 줄은 `[프로필 사진] 핸들 · 시각`, `BY` 없음 |
 | 장 안 블록 여백 (2026-11-05) | 장 안 블록 카드 안쪽 여백 12dp(홀로 놓인 카드는 16dp). 키 칸 최소폭 40dp |
 | 상태·포커스 | Ice Melt(secondary-container): 자료형 칩, 고른 항목 |
