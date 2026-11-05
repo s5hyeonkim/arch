@@ -57,7 +57,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
 | fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소). 비운 값은 null |
+| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동). 비운 값은 null |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |

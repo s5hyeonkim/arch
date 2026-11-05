@@ -84,7 +84,7 @@
 | x, y | number | 아니오 | 내 위치(경도, 위도). 있으면 가까운 순 |
 | page | int | 아니오 | 1–45, 기본 1 |
 
-응답: `{ places: [{ id, name, category, address, x, y, url }], hasMore }`. 한 쪽에 15곳. `address`는 도로명 주소, 없으면 지번 주소. `url`은 카카오맵 장소 페이지.
+응답: `{ places: [{ id, name, category, address, area, x, y, url }], hasMore }`. 한 쪽에 15곳. `address`는 도로명 주소, 없으면 지번 주소. `area`는 지번 주소의 시·구·동(번지 뺌, 동네 필터·표시용). `url`은 카카오맵 장소 페이지.
 
 | 규칙 | 내용 |
 | --- | --- |

@@ -52,3 +52,14 @@ npm run emulate
 cd ..
 firebase deploy --only firestore:rules --project prod   # 테스트가 모두 통과한 뒤
 ```
+
+## 카카오 장소 검색 키 (장소 자료형)
+
+키는 저장소에 올리지 않는다.
+
+| 실행 | 넣는 곳 |
+| --- | --- |
+| 실제 Firebase | `firebase functions:secrets:set KAKAO_REST_KEY` (함수 `searchPlace`가 씀) |
+| 에뮬레이터 | `functions/.secret.local`에 `KAKAO_REST_KEY=키` 한 줄 (git에 안 올라감) |
+| local 모드 | `local.properties`에 `kakao.restKey=키` (앱이 직접 부름. 개발용, 배포 금지) |
+| memory 모드 | 없음. 장소는 이름만 적혀 "확인 안 됨"으로 남는다 |
