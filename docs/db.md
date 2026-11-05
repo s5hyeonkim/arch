@@ -44,6 +44,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | listable | bool | 예 | 공개이고, moderation이 normal이고, 작성자가 삭제 유예 중이 아니면 true. 함수가 갱신하고, 목록 쿼리와 보안 규칙은 이 값 하나만 본다 |
 | likeCount, commentCount, bookmarkCount | int | 예 | 함수가 갱신 |
+| lastComment | map | 아니오 | 피드 카드의 "최근 댓글 한 줄"(2026-11-05). {id, authorId, authorHandle, body, createdAt}. body는 앞 80자. 보이는 댓글이 없으면 필드 없음. 함수만 쓴다 |
 | reactionScore | double | 예 | ln(1 + 담기×3 + 댓글×2 + 좋아요) |
 | publishedAt, updatedAt | timestamp | 예 | 처음 발행, 마지막 다시 발행 |
 
