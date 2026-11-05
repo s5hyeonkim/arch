@@ -8,7 +8,8 @@
 
 | 값 | 쓰는 곳 | 필요한 것 |
 | --- | --- | --- |
-| `memory` (기본) | 앱 안의 예시 데이터 | 없음 |
+| `memory` (기본) | 앱 안의 예시 데이터. 앱을 끄면 사라진다 | 없음 |
+| `local` | 기기 안 Room(`arch-local.db`의 `local_social`). 서버 없이 쓰고, 껐다 켜도 남는다. 사진은 앱 전용 폴더(`files/photos/`)에 복사 | 없음 |
 | `firebase` | 실제 Firebase 프로젝트 | `app/google-services.json` |
 | `emulator` | 로컬 Firebase 에뮬레이터 (`demo-arch`) | `firebase emulators:start` 실행 중 |
 
