@@ -63,6 +63,7 @@
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄 | 4단계에서 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
+| `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
 | `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
 | `restoreAccount` | 7 | 30일 안에 삭제 요청 취소 | 7단계에서 |
@@ -70,6 +71,29 @@
 | `appealReport` | 8 신고 | 숨겨진 내 글·블록·댓글·프로필에 이의 한 번 | 8단계에서 |
 
 좋아요·댓글·담기·팔로우·신고는 앱이 문서를 직접 쓰고(보안 규칙이 검사), 수 집계·알림·신고 판단은 트리거 함수가 합니다. 차단은 `blockUser` 함수로 합니다. 차단하면 상대가 나를 팔로우한 문서도 지워야 하는데, 그 문서는 앱이 지울 수 없기 때문입니다. 트리거는 앱과의 약속이 아니므로 여기에 적지 않습니다.
+
+## searchPlace
+
+장소 자료형의 검색(2026-11-05 제안). 앱이 카카오 키를 갖지 않도록 서버가 대신 부른다.
+
+요청:
+
+| 필드 | 타입 | 필수 | 뜻 |
+| --- | --- | --- | --- |
+| query | string | 예 | 검색어. 앞뒤 공백 제거, 2–40자 |
+| x, y | number | 아니오 | 내 위치(경도, 위도). 있으면 가까운 순 |
+| page | int | 아니오 | 1–45, 기본 1 |
+
+응답: `{ places: [{ id, name, category, address, x, y, url }], hasMore }`. 한 쪽에 15곳. `address`는 도로명 주소, 없으면 지번 주소. `url`은 카카오맵 장소 페이지.
+
+| 규칙 | 내용 |
+| --- | --- |
+| 카카오 호출 | `GET https://dapi.kakao.com/v2/local/search/keyword.json`, 헤더 `Authorization: KakaoAK {키}`. 키는 Functions 비밀값 `KAKAO_REST_KEY` |
+| 캐시 | 같은 (query, 반올림한 x·y, page)는 10분 동안 저장한 결과를 준다 |
+| 사용량 | 한 사람 1분 30번. 넘으면 `resource-exhausted` / `place_rate_limited`. 카카오가 429면 `resource-exhausted` / `place_quota` |
+| 로그인 | 필요 |
+
+오류(`details.reason`): `place_query_invalid`(검색어 모양), `place_rate_limited`, `place_quota`, `place_unavailable`(카카오 오류·연결).
 
 ## createProfile
 

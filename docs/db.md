@@ -56,8 +56,8 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | title | string | 예 | 타이틀, 40자 이하 |
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
-| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>. 비운 값은 null |
+| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`) + max, code, rows, cols 중 해당하는 것 |
+| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소). 비운 값은 null |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
@@ -188,6 +188,9 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | v.{키}.pct, v.{키}.num, v.{키}.score{N} | float | 이상·이하 |
 | v.{키}.money_{코드} | int | 같은 통화 안에서 이상·이하 |
 | v.{키}.pairs | string[] | `a=1` 쌍 정확 일치 |
+| v.{키}.place | string | 장소 이름과 주소(단어 검색) |
+| v.{키}.area | string[] | 주소의 시·구·동(`서울`, `성동구`, `성수동`). 동네 필터 정확 일치 |
+| v.{키}.geo | {lat, lng} | 2차: 거리 필터 |
 | postIds | string[] | 이 블록을 발행·링크한 글. 공개 글만 |
 | myPostIds | string[] | 주인의 비공개 글까지 포함. 내 프로필 검색용 |
 | listable | bool | 공개 검색 범위 |
