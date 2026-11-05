@@ -157,12 +157,12 @@
 | --- | --- |
 | `postId` | 앱이 작성 화면을 열 때 만든 id. 수정이면 그 글의 id |
 | `body` | 문법이 빠진 일반 문장. `\@`, `\#`는 그대로 둔다 |
-| `frames` | 장 줄 순서. `{photo: Storage 경로}` 또는 `{block: blockId}` |
+| `frames` | 장 줄 순서. `{photo: Storage 경로, caption?: 사진 캡션(40자, 한 줄)}` 또는 `{block: blockId}` |
 | `blocks` | 이 글에서 새로 발행하거나 다시 발행한 내 블록의 내용. 링크만 한 기존 블록은 넣지 않는다 |
 
 `blocks`의 id는 모두 `frames`에도 있어야 합니다. 양식에 더할 새 키는 보내지 않습니다. 서버가 블록 내용과 내 양식을 비교해 계산합니다.
 
-요청의 장 줄 모양(`{photo}`, `{block}`)은 보내는 모양입니다. 서버는 [db.md](db.md)의 `posts.frames` 모양(`{kind: "photo", path}`, `{kind: "block", blockId, summary}`)으로 바꿔 저장합니다.
+요청의 장 줄 모양(`{photo}`, `{block}`)은 보내는 모양입니다. 서버는 [db.md](db.md)의 `posts.frames` 모양(`{kind: "photo", path, caption?}`, `{kind: "block", blockId, summary}`)으로 바꿔 저장합니다.
 
 **처리** (트랜잭션 하나. 전부 되거나 전부 안 됨)
 

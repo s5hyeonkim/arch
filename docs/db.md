@@ -37,6 +37,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | frames | array\<map> | 예 | 장 줄 순서. 사진 최대 10 + 블록 최대 20 |
 | frames[].kind | string | 예 | `photo` 또는 `block` |
 | frames[].path | string | 사진 | Storage 경로 |
+| frames[].caption | string | 아니오 | 사진 장의 캡션(40자, 한 줄). 블록 장은 캡션을 저장하지 않는다(타이틀·키워드로 만듦) |
 | frames[].blockId | string | 블록 | 블록 id |
 | frames[].summary | map | 블록 | keyword, title, ownerId, archiveNo, preview(앞 세 칸의 key·표시 문자열), visibility, moderation, version |
 | keywords | array\<string> | 예 | 링크한 블록들의 키워드. 피드 키워드 점수용 |
