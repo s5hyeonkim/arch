@@ -1,15 +1,36 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { fail, REGION } from "./common.js";
-import { hasParentCycle, nextTemplates, parentFieldCount, parentIdOf, sameTemplate } from "./publishPost.js";
+import {
+  allocateArchiveNos,
+  hasParentCycle,
+  keywordProblem,
+  linkFieldProblem,
+  parentIdOf,
+  previewText,
+  resolveBlockRefs,
+  storedFields,
+  writeTemplate,
+  type PublishField as StoredField,
+} from "./publishPost.js";
 
 type PublishField = { key: string; type: unknown; value: unknown };
 
 function previewFields(fields: PublishField[]) {
   return fields.slice(0, 3).map((f) => ({
     key: f.key,
-    value: f.value == null ? null : String(Array.isArray(f.value) ? f.value.join(", ") : f.value),
+    value: previewText(f.value),
   }));
+}
+
+/** 상위 칸이 가리키던 블록이 지워지면 글자만 남긴다(확인 안 됨). */
+export function detachParent(fields: PublishField[], parentId: string): PublishField[] {
+  return fields.map((f) => {
+    const kind = (f.type as { kind?: string } | undefined)?.kind;
+    const v = (f.value ?? null) as Record<string, unknown> | null;
+    if (kind !== "parent" || !v || v.blockId !== parentId) return f;
+    return { ...f, value: { label: typeof v.label === "string" ? v.label : "" } };
+  });
 }
 
 async function requireOwnedBlock(uid: string, blockId: string) {
@@ -98,10 +119,22 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
   if (!title) {
     throw fail("invalid-argument", "invalid_block");
   }
-  const fields = Array.isArray(data.fields) ? data.fields : ((snap.get("fields") as PublishField[]) ?? []);
-  if (parentFieldCount(fields as never) > 1) {
-    throw fail("invalid-argument", "invalid_block", { items: [{ blockId: ref.id, reason: "parent_many" }] });
+  const db0 = getFirestore();
+  const reader = async (id: string) => {
+    const s = await db0.collection("blocks").doc(id).get();
+    return { exists: s.exists, data: s.data() };
+  };
+  const sent = Array.isArray(data.fields);
+  if (sent) {
+    const problem = linkFieldProblem(data.fields as StoredField[]);
+    if (problem) {
+      throw fail("invalid-argument", "invalid_block", { items: [{ blockId: data.blockId, key: problem.key, problem: problem.reason }] });
+    }
   }
+  // 앱이 보낸 칸은 발행과 같이 정리한다: 링크 칸은 가리킨 블록을 확인해 채우고, 못 읽으면 확인 안 됨(2026-11-09).
+  const fields: PublishField[] = sent
+    ? (storedFields(await resolveBlockRefs(reader, uid, data.fields as StoredField[])) as PublishField[])
+    : ((snap.get("fields") as PublishField[]) ?? []);
   const parentOf = async (id: string) => {
     const s = await db.collection("blocks").doc(id).get();
     return s.exists ? parentIdOf((s.get("fields") as never) ?? []) : null;
@@ -145,19 +178,7 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
   }
 
   // 다시 발행한 블록의 칸 구성이 그 키워드의 양식이 된다. 뺀 칸은 양식에서도 지운다(2026-11-09).
-  if (Array.isArray(data.fields) && keyword) {
-    const next = nextTemplates([
-      { kind: "newBlock", localId: ref.id, blockId: ref.id, keyword, title, fields: fields as never },
-    ]).get(keyword) ?? [];
-    const templateRef = db.collection("users").doc(uid).collection("templates").doc(keyword);
-    const templateSnap = await templateRef.get();
-    const stored = (templateSnap.get("fields") as never[]) ?? [];
-    if (!templateSnap.exists) {
-      batch.set(templateRef, { keyword, fields: next, updatedAt: FieldValue.serverTimestamp() });
-    } else if (!sameTemplate(stored, next)) {
-      batch.set(templateRef, { fields: next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    }
-  }
+  if (sent && keyword) await writeTemplate(db, batch, uid, keyword, fields as StoredField[]);
 
   batch.set(
     ref,
@@ -165,6 +186,7 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
       title,
       titleKey: title,
       fields,
+      parentId: parentIdOf(fields as StoredField[]),
       version,
       updatedAt: FieldValue.serverTimestamp(),
     },
@@ -263,6 +285,115 @@ export const deleteBlock = onCall({ region: REGION }, async (request) => {
     foreignLinkCount: foreign,
     at: FieldValue.serverTimestamp(),
   });
+  // 이 블록을 상위로 둔 내 블록들: 상위 칸을 확인 안 됨(글자만)으로 바꾸고 parentId를 비운다(2026-11-09).
+  const children = await db.collection("blocks").where("parentId", "==", ref.id).get();
+  for (const child of children.docs) {
+    if (child.get("ownerId") !== uid) continue;
+    batch.set(child.ref, {
+      fields: detachParent((child.get("fields") as PublishField[]) ?? [], ref.id),
+      parentId: null,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
   await batch.commit();
-  return { blockId: ref.id, deleted: true, foreignLinkCount: foreign };
+  return { blockId: ref.id, deleted: true, foreignLinkCount: foreign, detachedChildren: children.size };
 });
+
+/**
+ * 글 없이 블록 하나를 만든다(연결 화면의 블록 만들기, 하위 블록 추가, 2026-11-09).
+ * 발행과 같은 규칙: 키워드·타이틀 검사, 같은 이름 막기, 링크 칸 확인, 상위 순환 검사, 아카이브 번호, 양식 갱신.
+ * 글에 들어가지 않았으므로 listable은 false(검색 결과에는 없고 기존 블록 후보에는 있음).
+ */
+export const createBlock = onCall({ region: REGION }, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  }
+  const uid = request.auth.uid;
+  const input = readCreateBlock(request.data);
+  const db = getFirestore();
+  const ref = db.collection("blocks").doc(input.blockId);
+  if ((await ref.get()).exists) {
+    throw fail("already-exists", "block_exists", { items: [{ blockId: input.blockId }] });
+  }
+  const nameRef = db.collection("blockNames").doc(`${uid}_${input.keyword}_${input.title}`);
+  const nameSnap = await nameRef.get();
+  if (nameSnap.exists) {
+    throw fail("already-exists", "name_taken", { items: [{ blockId: input.blockId, existingBlockId: nameSnap.get("blockId") }] });
+  }
+  const reader = async (id: string) => {
+    const s = await db.collection("blocks").doc(id).get();
+    return { exists: s.exists, data: s.data() };
+  };
+  const fields = storedFields(await resolveBlockRefs(reader, uid, input.fields));
+  const parentOf = async (id: string) => {
+    const s = await db.collection("blocks").doc(id).get();
+    return s.exists ? parentIdOf((s.get("fields") as StoredField[]) ?? []) : null;
+  };
+  if (await hasParentCycle(input.blockId, parentIdOf(fields), parentOf)) {
+    throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: input.blockId }] });
+  }
+  const archiveNo = await allocateArchiveNos(db, uid, input.keyword, 1);
+  const batch = db.batch();
+  batch.set(ref, {
+    ownerId: uid,
+    keyword: input.keyword,
+    title: input.title,
+    titleKey: input.title,
+    fields,
+    parentId: parentIdOf(fields),
+    visibility: input.visibility,
+    moderation: "normal",
+    listable: false,
+    originPostId: null,
+    version: 1,
+    archiveNo,
+    ownerViewLinkCount: 0,
+    foreignLinkCount: 0,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  batch.set(nameRef, { blockId: input.blockId, ownerId: uid, keyword: input.keyword, title: input.title });
+  await writeTemplate(db, batch, uid, input.keyword, fields);
+  await batch.commit();
+  return { blockId: input.blockId, archiveNo };
+});
+
+export type CreateBlockInput = {
+  blockId: string;
+  keyword: string;
+  title: string;
+  fields: StoredField[];
+  visibility: "public" | "private";
+};
+
+/** createBlock 요청 읽기. 처음 공개 값은 공개(명세 2026-11-09). */
+export function readCreateBlock(data: unknown): CreateBlockInput {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const blockId = d.blockId;
+  if (typeof blockId !== "string" || !blockId || blockId.includes("/") || blockId.length > 64) {
+    throw fail("invalid-argument", "bad_id", { items: [{ id: String(blockId ?? "") }] });
+  }
+  const keyword = typeof d.keyword === "string" ? d.keyword.trim() : "";
+  const kp = keywordProblem(keyword);
+  if (kp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "@", problem: kp }] });
+  const title = typeof d.title === "string" ? d.title.trim() : "";
+  if (!title || [...title].length > 40) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "title", problem: title ? "title_long" : "title_empty" }] });
+  }
+  if (!Array.isArray(d.fields) || d.fields.length > 30) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "fields", problem: "fields_shape" }] });
+  }
+  const fields = d.fields as StoredField[];
+  for (const f of fields) {
+    if (!f || typeof f.key !== "string" || !f.key.trim() || !f.type || typeof (f.type as { kind?: unknown }).kind !== "string") {
+      throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: String(f?.key ?? ""), problem: "field_shape" }] });
+    }
+  }
+  const keys = fields.map((f) => f.key);
+  const dup = keys.find((k, i) => keys.indexOf(k) !== i);
+  if (dup) throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: dup, problem: "key_duplicate" }] });
+  const lp = linkFieldProblem(fields);
+  if (lp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: lp.key, problem: lp.reason }] });
+  const visibility = d.visibility === "private" ? "private" : "public";
+  return { blockId, keyword, title, fields, visibility };
+}

@@ -121,8 +121,13 @@ function indexValues(fields: IndexField[]): Record<string, Record<string, string
     }
     if (field.type.kind === "block" || field.type.kind === "parent") {
       // 블록 자료형: 가리킨 블록의 글자(@키워드 타이틀)를 단어 검색에(block). 2026-11-06
-      const ref = (field.value ?? {}) as { label?: unknown };
-      const label = typeof ref.label === "string" ? ref.label.trim() : "";
+      // 한 칸에 여러 블록이면 글자를 이어 붙인다(2026-11-09).
+      const refs = Array.isArray(field.value) ? field.value : [field.value ?? {}];
+      const label = refs
+        .map((r) => ((r as { label?: unknown })?.label))
+        .filter((l): l is string => typeof l === "string" && l.trim().length > 0)
+        .map((l) => l.trim())
+        .join(" ");
       if (!label) continue;
       const slot = v[field.key] ?? {};
       slot.block = label;

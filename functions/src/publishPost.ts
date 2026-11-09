@@ -17,7 +17,7 @@ type FieldType =
   | { kind: "parent" };
 
 /** 예전에 쓰던 pct·num·pairs도 받아 db.md 이름으로 저장한다. 검색 색인 꼬리표는 바꾸지 않는다. */
-function storedFields(fields: PublishField[]): PublishField[] {
+export function storedFields(fields: PublishField[]): PublishField[] {
   return fields.map((field) => {
     const type = field.type as { kind: string; max?: number; code?: string; rows?: number; cols?: number };
     if (type.kind === "url" || type.kind === "link") return { ...field, type: { kind: "url" } };
@@ -27,13 +27,13 @@ function storedFields(fields: PublishField[]): PublishField[] {
       return { ...field, type: { kind: "table", rows: type.rows ?? 2, cols: type.cols ?? 4 } };
     }
     if (type.kind === "place") return { ...field, type: { kind: "place" }, value: placeValue(field.value) };
-    if (type.kind === "block") return { ...field, type: { kind: "block" }, value: blockRefValue(field.value) };
+    if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
     return field;
   });
 }
 
-type PublishField = { key: string; type: FieldType; value: unknown };
+export type PublishField = { key: string; type: FieldType; value: unknown };
 
 /** 장소 값은 정한 칸만 남긴다(db.md). 이름이 없으면 값 비움. kakaoId가 없으면 확인 안 된 장소. */
 export function placeValue(value: unknown): Record<string, unknown> | null {
@@ -50,6 +50,58 @@ export function placeValue(value: unknown): Record<string, unknown> | null {
   if (typeof v.y === "number" && Number.isFinite(v.y)) out.y = v.y;
   return out;
 }
+/** 블록 자료형 한 칸에 가리킬 수 있는 블록 수(2026-11-09). */
+export const MAX_REFS = 10;
+
+/** 블록 자료형 값을 목록으로 읽는다. 예전 하나짜리 값(글자, 객체)도 목록 하나로 읽는다. */
+export function blockRefValues(value: unknown): Record<string, unknown>[] {
+  const list = Array.isArray(value) ? value : value == null ? [] : [value];
+  const out: Record<string, unknown>[] = [];
+  for (const item of list) {
+    const ref = blockRefValue(item);
+    if (ref) out.push(ref);
+  }
+  return out;
+}
+
+/** 저장 모양: 없으면 null, 하나면 객체(예전 앱도 읽음), 여럿이면 목록. */
+export function packRefs(refs: Record<string, unknown>[]): unknown {
+  if (refs.length === 0) return null;
+  return refs.length === 1 ? refs[0] : refs;
+}
+
+/**
+ * 링크 칸 규칙. 상위 자료형 칸은 한 블록에 하나, 상위 값은 블록 하나, 블록 자료형 한 칸은 10개까지.
+ * 어기면 이유를, 맞으면 null.
+ */
+export function linkFieldProblem(fields: PublishField[]): { key: string; reason: "parent_many" | "refs_many" } | null {
+  let parents = 0;
+  for (const f of fields) {
+    const kind = (f.type as { kind?: string } | undefined)?.kind;
+    if (kind === "parent") {
+      parents += 1;
+      if (parents > 1 || (Array.isArray(f.value) && f.value.length > 1)) return { key: f.key, reason: "parent_many" };
+    }
+    if (kind === "block" && Array.isArray(f.value) && f.value.length > MAX_REFS) return { key: f.key, reason: "refs_many" };
+  }
+  return null;
+}
+
+/** 요약(preview)에 쓸 값 글자. 블록·상위·장소는 글자(label, name)로. */
+export function previewText(value: unknown): string | null {
+  if (value == null) return null;
+  const one = (v: unknown): string => {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const o = v as Record<string, unknown>;
+      if (typeof o.label === "string") return o.label;
+      if (typeof o.name === "string") return o.name;
+      if (typeof o.k === "string") return `${o.k}=${String(o.v ?? "")}`;
+    }
+    return String(v);
+  };
+  return Array.isArray(value) ? value.map(one).join(", ") : one(value);
+}
+
 /**
  * 블록 자료형 값은 정한 칸만 남긴다(db.md, 2026-11-06). 글자(label)가 없으면 값 비움.
  * blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 resolveBlockRefs가 원본 블록에서 채운다.
@@ -76,18 +128,8 @@ export async function resolveBlockRefs(
   uid: string,
   fields: PublishField[],
 ): Promise<PublishField[]> {
-  const out: PublishField[] = [];
-  for (const field of fields) {
-    const kind = (field.type as { kind: string }).kind;
-    if (kind !== "block" && kind !== "parent") {
-      out.push(field);
-      continue;
-    }
-    const value = blockRefValue(field.value);
-    if (!value || typeof value.blockId !== "string") {
-      out.push({ ...field, value });
-      continue;
-    }
+  const resolveOne = async (value: Record<string, unknown>, kind: string): Promise<Record<string, unknown>> => {
+    if (typeof value.blockId !== "string") return value;
     const snap = await read(value.blockId);
     const data = snap.data ?? {};
     const owner = typeof data.ownerId === "string" ? data.ownerId : "";
@@ -95,18 +137,30 @@ export async function resolveBlockRefs(
     const readable = snap.exists && owner !== "" && (owner === uid || (kind === "block" && data.visibility === "public"));
     if (!readable) {
       const { blockId: _drop, keyword: _k, title: _t, ownerId: _o, ...rest } = value;
-      out.push({ ...field, value: rest });
+      return rest;
+    }
+    return {
+      ...value,
+      keyword: typeof data.keyword === "string" ? data.keyword : "",
+      title: typeof data.title === "string" ? data.title : "",
+      ownerId: owner,
+    };
+  };
+  const out: PublishField[] = [];
+  for (const field of fields) {
+    const kind = (field.type as { kind: string }).kind;
+    if (kind === "parent") {
+      const value = blockRefValue(Array.isArray(field.value) ? field.value[0] : field.value);
+      out.push({ ...field, value: value ? await resolveOne(value, kind) : null });
       continue;
     }
-    out.push({
-      ...field,
-      value: {
-        ...value,
-        keyword: typeof data.keyword === "string" ? data.keyword : "",
-        title: typeof data.title === "string" ? data.title : "",
-        ownerId: owner,
-      },
-    });
+    if (kind === "block") {
+      const refs: Record<string, unknown>[] = [];
+      for (const ref of blockRefValues(field.value).slice(0, MAX_REFS)) refs.push(await resolveOne(ref, kind));
+      out.push({ ...field, value: packRefs(refs) });
+      continue;
+    }
+    out.push(field);
   }
   return out;
 }
@@ -178,6 +232,51 @@ export function sameTemplate(stored: TemplateField[], next: TemplateField[]): bo
   return norm(stored) === norm(next);
 }
 
+/** 키워드 규칙(명세 "키워드"): 글자로 시작, 20자까지, 띄어쓰기와 # @ , : 없음. */
+export function keywordProblem(keyword: string): string | null {
+  const k = keyword.trim();
+  if (!k) return "keyword_empty";
+  if ([...k].length > 20) return "keyword_long";
+  if (/[\s#@,:]/.test(k)) return "keyword_char";
+  if (!/^\p{L}/u.test(k)) return "keyword_start";
+  return null;
+}
+
+/** 키워드마다 아카이브 번호 count개를 트랜잭션으로 받아 첫 번호를 돌려준다. */
+export async function allocateArchiveNos(
+  db: FirebaseFirestore.Firestore,
+  uid: string,
+  keyword: string,
+  count: number,
+): Promise<number> {
+  const counterRef = db.collection("users").doc(uid).collection("archive").doc(keyword);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(counterRef);
+    const last = (snap.get("lastArchiveNo") as number | undefined) ?? 0;
+    tx.set(counterRef, { keyword, lastArchiveNo: last + count, updatedAt: FieldValue.serverTimestamp() });
+    return last + 1;
+  });
+}
+
+/** 블록 하나의 칸으로 그 키워드의 양식을 덮어쓴다(바뀐 게 있을 때만). */
+export async function writeTemplate(
+  db: FirebaseFirestore.Firestore,
+  batch: FirebaseFirestore.WriteBatch,
+  uid: string,
+  keyword: string,
+  fields: PublishField[],
+): Promise<void> {
+  const next = nextTemplates([{ kind: "newBlock", localId: keyword, blockId: keyword, keyword, title: "", fields }]).get(keyword) ?? [];
+  const templateRef = db.collection("users").doc(uid).collection("templates").doc(keyword);
+  const templateSnap = await templateRef.get();
+  const stored = ((templateSnap.get("fields") as TemplateField[]) ?? []);
+  if (!templateSnap.exists) {
+    batch.set(templateRef, { keyword, fields: next, updatedAt: FieldValue.serverTimestamp() });
+  } else if (!sameTemplate(stored, next)) {
+    batch.set(templateRef, { fields: next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+}
+
 /** 블록의 상위 자료형 칸 수. 한 블록에 하나만 둘 수 있다. */
 export function parentFieldCount(fields: PublishField[]): number {
   return fields.filter((f) => (f.type as { kind?: string } | undefined)?.kind === "parent").length;
@@ -239,8 +338,9 @@ export function readPublishRequest(data: unknown): PublishRequest {
       if (typeof block.keyword !== "string" || typeof block.title !== "string" || !Array.isArray(block.fields)) {
         throw fail("invalid-argument", "invalid_block", { items: [{ blockId: block.id }] });
       }
-      if (parentFieldCount(block.fields as PublishField[]) > 1) {
-        throw fail("invalid-argument", "invalid_block", { items: [{ blockId: block.id, reason: "parent_many" }] });
+      const linkProblem = linkFieldProblem(block.fields as PublishField[]);
+      if (linkProblem) {
+        throw fail("invalid-argument", "invalid_block", { items: [{ blockId: block.id, key: linkProblem.key, problem: linkProblem.reason }] });
       }
       if (block.forkOf != null && (typeof block.forkOf !== "string" || !block.forkOf || block.forkOf.includes("/"))) {
         throw fail("invalid-argument", "bad_id", { items: [{ id: String(block.forkOf) }] });
@@ -334,7 +434,7 @@ export function photoOwned(uid: string, postId: string, path: string): boolean {
 function previewFields(fields: PublishField[]) {
   return fields.slice(0, 3).map((f) => ({
     key: f.key,
-    value: f.value == null ? null : String(Array.isArray(f.value) ? f.value.join(", ") : f.value),
+    value: previewText(f.value),
   }));
 }
 
@@ -453,6 +553,16 @@ export const publishPost = onCall({ region: REGION }, async (request) => {
       }
     }
 
+    const fields = storedFields(
+      await resolveBlockRefs(
+        async (id) => {
+          const s = await db.collection("blocks").doc(id).get();
+          return { exists: s.exists, data: s.data() };
+        },
+        uid,
+        frame.fields,
+      ),
+    );
     batch.set(
       db.collection("blocks").doc(blockId),
       {
@@ -460,16 +570,9 @@ export const publishPost = onCall({ region: REGION }, async (request) => {
         keyword: frame.keyword,
         title: frame.title,
         titleKey: frame.title,
-        fields: storedFields(
-          await resolveBlockRefs(
-            async (id) => {
-              const s = await db.collection("blocks").doc(id).get();
-              return { exists: s.exists, data: s.data() };
-            },
-            uid,
-            frame.fields,
-          ),
-        ),
+        fields,
+        // 상위 블록 id(확인된 내 블록만). 상위를 지울 때 자식을 찾는 데 쓴다(2026-11-09).
+        parentId: parentIdOf(fields),
         visibility: req.visibility,
         moderation: "normal",
         listable,

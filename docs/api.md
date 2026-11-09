@@ -84,7 +84,7 @@
 | --- | --- | --- |
 | blockId | string | 앱이 만든 새 id. `/` 없이 64자까지. 이미 있으면 `block_exists` |
 | keyword | string | 키워드 규칙(글자로 시작, 20자, 띄어쓰기·`# @ , :` 없음) |
-| title | string | 비지 않게, 60자까지 |
+| title | string | 비지 않게, 40자까지 |
 | fields | array<{key, type, value}> | 30개까지, 키는 블록 안에서 하나. 상위 칸 하나, 블록 칸은 10개까지 |
 | visibility | `public` \| `private` | 생략하면 `public` |
 
