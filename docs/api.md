@@ -38,6 +38,7 @@
 | `block_invalid` | `invalid-argument` | 블록 요청 모양이 틀림 | 블록 함수들 | |
 | `block_missing` | `not-found` | 블록이 없음 | 블록 함수들 | `block_invalid` |
 | `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 | publishPost, republishBlock | |
+| `parent_cycle` | `failed-precondition` | 상위를 따라 올라가면 이 블록이 다시 나옴(순환). 이번 글의 새 블록끼리도 검사 | publishPost, republishBlock | "상위 블록이 이 블록의 하위예요" |
 | `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
 | `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |
 | `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
@@ -202,6 +203,7 @@
 | --- | --- | --- |
 | `invalid_block` | `[{blockId, key, problem}]` | 그 블록을 펼치고 틀린 칸 표시 |
 | `name_taken` | `[{blockId, existingBlockId}]` | 같은 이름 묻기 |
+| `parent_cycle` | `[{blockId}]` | 그 블록의 상위 칸에 오류 표시 |
 | `block_unavailable` | `[{blockId}]` | 그 장을 표시하고 빼기를 권함 |
 | `photo_missing` | `[{path}]` | 그 사진을 다시 올림 |
 | `post_invalid` | `[{problem}]` | 문제 표시 |
