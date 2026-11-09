@@ -239,3 +239,23 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 | 블록 머리 원작자 (2026-11-05) | 머리는 양 끝 정렬(SpaceBetween): 왼쪽 `키워드  ARCHIVE - No.012`(키워드 SemiBold onSurface, 번호 Medium onSurfaceVariant), 오른쪽 끝 `BY 핸들`(10sp, Medium, 자간 1sp, onSurfaceVariant). 피드 글쓴이 줄은 `[프로필 사진] 핸들 · 시각`, `BY` 없음 |
 | 장 안 블록 여백 (2026-11-05) | 장 안 블록 카드 안쪽 여백 12dp(홀로 놓인 카드는 16dp). 키 칸 최소폭 40dp |
 | 상태·포커스 | Ice Melt(secondary-container): 자료형 칩, 고른 항목 |
+
+## 연결 화면 (2026-11-09)
+
+명세 "우주 보기 (디자인)"을 따릅니다. 우주는 그림에만 쓰고, 화면 글자는 앱의 말을 씁니다.
+
+| 토큰 (계획) | 쓰는 곳 |
+| --- | --- |
+| `graphCanvas` | 연결 화면 배경. 어두운 남색 계열. 앱 다크 모드와 별개 |
+| `graphStar` | 별의 기본 빛. 키워드 색이 없을 때 |
+| `graphKeyword*` | 키워드 영역(은하)과 별의 색. Extended Powder Accent Palette를 어두운 배경에서 읽히게 밝힌 값 |
+| `graphEdge` | 장, 가리킴 선. 낮은 불투명도 |
+| `graphNebula` | 값 노드의 구름. 아주 낮은 불투명도 |
+| `graphLabel` | 별 아래 타이틀 글자 |
+
+| 규칙 | 내용 |
+| --- | --- |
+| 크기 | 별 지름 6~20dp. 누르는 영역은 48dp |
+| 밝기 | 최근 7일 100%, 이후 서서히 줄어 1년 넘으면 35% |
+| 움직임 | 가운데 바뀔 때만 0.4초. 반짝임, 자전 같은 상시 움직임 없음 |
+| 위에 얹는 것 | 상단 바, 필터 칩, 시트는 밝은 테마 그대로 |
