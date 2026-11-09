@@ -1,3 +1,4 @@
+import { refreshLastComment } from "./counts.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
@@ -37,13 +38,6 @@ export function judge(reason: string, text: string): { type: string; severity: S
   if (reason === "spam") return { type: reason, severity: "Low", evidence };
   if (text.trim().length >= 12) return { type: reason, severity: "Medium", evidence };
   return { type: reason, severity: "Low", evidence };
-}
-
-function reviewCopy(kind: TargetKind): string {
-  if (kind === "block") return "회원님의 블록이 검토 중입니다";
-  if (kind === "comment") return "회원님의 댓글이 검토 중입니다";
-  if (kind === "user") return "회원님의 프로필이 검토 중입니다";
-  return "회원님의 글이 검토 중입니다";
 }
 
 /** 신고 문서가 생기면 심각도를 정하고, 높으면 작성자 외에는 숨긴다. */
@@ -96,13 +90,13 @@ export const judgeReport = onDocumentCreated(
     await hideTarget(kind, targetId, ownerId, postId);
     await db.collection("users").doc(ownerId).collection("notifications").doc(`report_${kind}_${targetId}`).set({
       kind: "Report",
-      title: "신고",
-      body: reviewCopy(kind),
       actorIds: [],
-      postId: postId || null,
-      userId: kind === "user" ? ownerId : null,
+      actorCount: 0,
+      targetPostId: postId || null,
+      targetBlockId: kind === "block" ? targetId : null,
       read: false,
       createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     });
   },
 );
@@ -176,6 +170,8 @@ async function hideTarget(kind: TargetKind, targetId: string, ownerId: string, p
   } else if (kind === "comment") {
     await db.collection("posts").doc(postId).collection("comments").doc(targetId)
       .set({ moderation: "review" }, { merge: true });
+    // 숨긴 댓글이 피드의 최근 댓글 한 줄이면 다음 댓글로 바꾼다.
+    await refreshLastComment(postId);
   } else if (kind === "user") {
     await db.collection("users").doc(ownerId).set({ moderation: "review" }, { merge: true });
     const posts = await db.collection("posts").where("authorId", "==", ownerId).limit(100).get();

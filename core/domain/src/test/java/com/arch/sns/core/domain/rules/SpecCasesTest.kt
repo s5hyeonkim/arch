@@ -52,6 +52,7 @@ class SpecCasesTest {
         return when (v["kind"]) {
             "empty" -> FieldValue.Empty
             "text" -> FieldValue.Text(v["value"] as String)
+            "link" -> FieldValue.Link(v["value"] as String)
             "items" -> FieldValue.Items(v["value"] as List<String>)
             "percent" -> FieldValue.Percent(v["value"] as Double)
             "number" -> FieldValue.Number(v["value"] as Double)

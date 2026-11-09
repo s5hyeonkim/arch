@@ -10,6 +10,7 @@ object Limits {
     const val BIO = 150
     const val KEYS_PER_BLOCK = 30
     const val ITEMS_PER_LIST = 20
-    const val PHOTOS_PER_POST = 5
+    const val PHOTOS_PER_POST = 10
     const val BLOCKS_PER_POST = 20
+    const val PHOTO_CAPTION = 40
 }

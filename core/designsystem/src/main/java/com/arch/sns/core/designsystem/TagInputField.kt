@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -35,6 +34,9 @@ fun TagInputField(
     placeholder: String = "태그 입력 후 스페이스",
 ) {
     var draft by remember { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+    val space = LocalArchSpacing.current
+    val chipShape = MaterialTheme.shapes.extraSmall
     fun commit(raw: String) {
         val tag = raw.trim().trimEnd(',', ' ').removePrefix("#")
         if (tag.isNotEmpty() && tags.none { it.equals(tag, ignoreCase = true) }) {
@@ -43,7 +45,7 @@ fun TagInputField(
         draft = ""
     }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(space.sm)) {
         if (tags.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -52,17 +54,16 @@ fun TagInputField(
                 tags.forEach { tag ->
                     Row(
                         modifier = Modifier
-                            .background(EditorialMist, RoundedCornerShape(2.dp))
-                            .border(1.dp, EditorialLine, RoundedCornerShape(2.dp))
+                            .background(colors.surfaceContainerLow, chipShape)
+                            .border(1.dp, colors.surfaceContainerHigh, chipShape)
                             .clickable { onTagsChange(tags.filterNot { it == tag }) }
                             .padding(horizontal = 9.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "#$tag",
-                            color = EditorialInk,
-                            fontSize = 11.sp,
-                            lineHeight = 16.5.sp,
+                            color = colors.onSurface,
+                            style = MaterialTheme.typography.labelMedium,
                         )
                     }
                 }

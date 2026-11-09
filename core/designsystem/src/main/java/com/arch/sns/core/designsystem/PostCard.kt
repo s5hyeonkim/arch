@@ -7,10 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,14 +64,11 @@ fun PostCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onLike, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = if (post.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                ReactionIcon(
+                    kind = ReactionKind.Like,
+                    active = post.likedByMe,
                     contentDescription = if (post.likedByMe) "좋아요 취소" else "좋아요",
-                    tint = if (post.likedByMe) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    modifier = Modifier.size(22.dp),
                 )
             }
             Text(

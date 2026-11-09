@@ -1,0 +1,24 @@
+package com.arch.sns.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+
+@Dao
+interface UploadQueueDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: UploadQueueEntity)
+
+    @Query("SELECT * FROM upload_queue WHERE id = :id")
+    suspend fun get(id: String): UploadQueueEntity?
+
+    @Query("UPDATE upload_queue SET status = :status, storagePath = :storagePath, attempts = :attempts WHERE id = :id")
+    suspend fun update(id: String, status: String, storagePath: String?, attempts: Int)
+
+    @Query("DELETE FROM upload_queue WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM upload_queue WHERE status IN ('pending', 'failed') ORDER BY createdAt ASC")
+    suspend fun pendingOrFailed(): List<UploadQueueEntity>
+}

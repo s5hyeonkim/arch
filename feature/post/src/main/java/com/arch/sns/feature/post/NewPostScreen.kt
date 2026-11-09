@@ -1,7 +1,10 @@
 package com.arch.sns.feature.post
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,19 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,1289 +30,469 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import com.arch.sns.core.data.CuratorFormStore
-import com.arch.sns.core.data.LocalCatalog
 import com.arch.sns.core.data.SampleSocial
-import com.arch.sns.core.model.ClosedInlineBlock
+import com.arch.sns.core.domain.composer.BlockSummary
+import com.arch.sns.core.domain.composer.ComposerEvent
+import com.arch.sns.core.domain.composer.ComposerSource
+import com.arch.sns.core.domain.composer.DraftFrame
+import com.arch.sns.core.domain.composer.Pending
+import com.arch.sns.core.domain.composer.WritingMode as DomainWritingMode
+import com.arch.sns.core.domain.grammar.Close
+import com.arch.sns.core.domain.grammar.Grammar
+import com.arch.sns.core.domain.grammar.Segment
+import com.arch.sns.core.domain.rules.PostProblem
 import com.arch.sns.core.model.CuratorForm
-import com.arch.sns.core.model.DraftFrame
-import com.arch.sns.core.model.FieldForm
-import com.arch.sns.core.model.FieldKind
-import com.arch.sns.core.model.FilledField
-import com.arch.sns.core.model.InlineGrammar
-import com.arch.sns.core.model.LinkRef
-import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.Visibility
-import com.arch.sns.core.designsystem.AssetIcon
-import com.arch.sns.core.designsystem.FramedImage
-import com.arch.sns.core.designsystem.PhotoFrame
-import com.arch.sns.core.designsystem.Powder
 import com.arch.sns.core.designsystem.ProvideEditorialImages
-import com.arch.sns.feature.post.R
-
-private val Paper = Powder.background
-private val Ink = Powder.onSurface
-private val Stone = Powder.onSurfaceVariant
-private val Mist = Powder.surfaceContainerLow
-private val Field = Powder.surfaceContainer
-private val Line = Powder.surfaceContainerHigh
-private val LineStrong = Powder.surfaceContainerHighest
-private val Chip = Powder.secondaryContainer
-private val ChipInk = Powder.secondary
-private val Mute = Powder.outlineVariant
-private val Soft = Powder.outline
-private val Card = RoundedCornerShape(12.dp)
-private val FieldShape = RoundedCornerShape(8.dp)
-
-private enum class WritingMode { Inline, Block }
 
 @Composable
 fun NewPostScreen(
-    saved: SavedNote,
-    errorMessage: String?,
-    onPublish: (NoteDraft) -> Unit,
-    onStage: (NoteDraft, List<Pair<String, String>>) -> Unit,
+    uiState: ComposeUiState,
+    onLoadSaved: () -> Unit,
+    onStartNew: () -> Unit,
+    onDispatch: (ComposerEvent) -> Unit,
+    onPublish: () -> Unit,
+    onBack: () -> Unit,
+    onSkipPhotos: () -> Unit = {},
+    onPickedPhotos: (List<String>) -> Unit = {},
+    onPickLink: (BlockSummary) -> Unit = {},
+    /** 남의 공개 블록 후보를 키워드로 불러온다. */
+    onRequestPublicBlocks: (keyword: String) -> Unit = {},
+    /** 본문 `@` 줄을 지우고 그 블록을 링크. */
+    onLinkLine: (BlockSummary, line: Int) -> Unit = { _, _ -> },
+    /** 열던 새 블록 대신 그 블록을 링크. */
+    onLinkInsteadOfNew: (BlockSummary) -> Unit = {},
+    /** 남의 블록 장을 내 블록으로 복사해 고치기. */
+    onForkLinked: (frameId: String) -> Unit = {},
+    /** 장소 칸의 카카오 검색. */
+    onSearchPlace: suspend (String) -> com.arch.sns.core.domain.composer.PlaceSearchResult = {
+        com.arch.sns.core.domain.composer.PlaceSearchResult.Failed("place_no_key")
+    },
+    onDismissLinkCandidates: () -> Unit = {},
+    showDiscardConfirm: Boolean = false,
+    onConfirmDiscard: () -> Unit = {},
+    onCancelDiscard: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var decided by remember { mutableStateOf(false) }
-    var useSaved by remember { mutableStateOf(false) }
-    LaunchedEffect(saved) {
-        if (saved is SavedNote.None) decided = true
-    }
-    if (!decided) {
-        Box(modifier = modifier.fillMaxSize().background(Paper)) {
-            val ready = saved as? SavedNote.Ready
-            if (ready != null) {
-                AlertDialog(
-                    onDismissRequest = {},
-                    confirmButton = {
-                        TextButton(onClick = { useSaved = true; decided = true }) { Text("불러오기") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { decided = true }) { Text("새 글") }
-                    },
-                    title = { Text("임시글") },
-                    text = { Text("저장해 둔 글이 있습니다.") },
-                )
-            }
-        }
-        return
-    }
-    val ready = saved as? SavedNote.Ready
-    ComposerBody(
-        seed = if (useSaved) ready?.note else null,
-        seedLinks = if (useSaved) ready?.links.orEmpty() else emptyList(),
-        errorMessage = errorMessage,
-        onPublish = onPublish,
-        onStage = onStage,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun ComposerBody(
-    seed: NoteDraft?,
-    seedLinks: List<Pair<String, String>>,
-    errorMessage: String?,
-    onPublish: (NoteDraft) -> Unit,
-    onStage: (NoteDraft, List<Pair<String, String>>) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+    val composer = uiState.composer
+    val editing = composer.source is ComposerSource.Edit
+    val enlarged = uiState.phase == ComposePhase.Ready && composer.current != null
     val context = LocalContext.current
-    val sample = remember { runCatching { ComposerJson.load(context.assets) }.getOrNull() }
-    var title by remember { mutableStateOf(seed?.title ?: sample?.title.orEmpty()) }
-    var body by remember { mutableStateOf(seed?.body ?: sample?.body.orEmpty()) }
-    var frames by remember { mutableStateOf(seed?.frames ?: LocalCatalog.openingDraft()) }
-    var selected by remember { mutableIntStateOf(0) }
-    var addOpen by remember { mutableStateOf(false) }
-    var published by remember { mutableStateOf(seed?.visibility != Visibility.Private) }
-    var askPublish by remember { mutableStateOf(false) }
-    var publishedLinks by remember { mutableStateOf(seedLinks) }
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var mode by remember { mutableStateOf(WritingMode.Inline) }
-    var blockEdit by remember { mutableStateOf<ClosedInlineBlock?>(null) }
-    val formStore = remember { CuratorFormStore.get(SampleSocial.ME) }
-    var forms by remember { mutableStateOf(formStore.all()) }
-    var unseen by remember { mutableStateOf<String?>(null) }
-    fun rememberForm(keyword: String, fields: List<FieldForm>) {
-        formStore.save(keyword, fields)
-        forms = formStore.all()
-        body = InlineGrammar.applyForm(body, keyword, fields)
-        unseen = null
-        if (mode == WritingMode.Block && blockEdit == null) {
-            val open = InlineGrammar.openBlock(body)
-            if (open != null && open.keyword == keyword) {
-                blockEdit = open
-                body = open.body
-            }
-        }
-    }
-    fun showInline() {
-        val editing = blockEdit
-        if (editing != null) {
-            val grammar = InlineGrammar.render(editing.keyword, editing.fields, editing.links)
-            body = if (body.isBlank()) grammar else body.trimEnd() + "\n" + grammar
-            blockEdit = null
-        }
-        mode = WritingMode.Inline
-    }
-    fun showBlock() {
-        if (mode == WritingMode.Block) return
-        val open = InlineGrammar.closedBlock(body) ?: InlineGrammar.openBlock(body)
-        if (open != null && "@${open.keyword}" in body) {
-            blockEdit = open
-            body = open.body
-            askPublish = false
-        }
-        mode = WritingMode.Block
-    }
-    fun updateField(index: Int, value: String) {
-        val current = blockEdit ?: return
-        val fields = current.fields.toMutableList()
-        val field = fields.getOrNull(index) ?: return
-        fields[index] = field.copy(value = value)
-        blockEdit = current.copy(fields = fields)
-    }
-    fun insert(frame: DraftFrame) {
-        if (frames.any { it.id == frame.id }) return
-        val at = (selected + 1).coerceIn(0, frames.size)
-        frames = frames.toMutableList().apply { add(at, frame) }
-        selected = at
-    }
-    fun attachLinks(refs: List<LinkRef>) {
-        refs.forEach { insert(linkFrame(it)) }
-    }
-    fun place(ready: ClosedInlineBlock) {
-        attachLinks(ready.links)
-        val editing = editingId
-        val index = editing?.let { id -> frames.indexOfFirst { it.id == id } } ?: -1
-        val current = frames.getOrNull(index) as? DraftFrame.Block
-        if (current != null) {
-            frames = frames.toMutableList().also { list ->
-                list[index] = current.copy(keyword = ready.keyword, fields = ready.fields)
-            }
-            publishedLinks = publishedLinks
-                .filterNot { it.first == current.id } + (current.id to ready.keyword)
-            selected = index
-            editingId = null
+    val picker = rememberLauncherForActivityResult(PickMultipleVisualMedia(com.arch.sns.core.domain.rules.Limits.PHOTOS_PER_POST)) { uris ->
+        val paths = uris.mapNotNull { copyComposerPhoto(context, it) }
+        if (uiState.phase == ComposePhase.PickPhotos) {
+            onPickedPhotos(paths)
         } else {
-            val frame = DraftFrame.Block(
-                id = "inline-${ready.keyword}-${frames.size}",
-                keyword = ready.keyword,
-                fields = ready.fields,
-            )
-            insert(frame)
-            publishedLinks = publishedLinks + (frame.id to ready.keyword)
-            editingId = null
+            paths.forEach { path ->
+                onDispatch(ComposerEvent.AddPhoto("photo-${System.nanoTime()}", path))
+            }
         }
-        body = ready.body
-        askPublish = InlineGrammar.closedBlock(ready.body) != null
     }
-    fun move(delta: Int) {
-        val to = selected + delta
-        if (to !in frames.indices) return
-        val next = frames.toMutableList()
-        val item = next.removeAt(selected)
-        next.add(to, item)
-        frames = next
-        selected = to
+    fun pickPhotos() {
+        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
     }
-    val draft = NoteDraft(
-        title = title.trim(),
-        body = body.trim(),
-        visibility = if (published) Visibility.Public else Visibility.Private,
-        frames = frames,
-    )
-    val editing = blockEdit
-    val leavingBody = if (mode == WritingMode.Block && editing != null) {
-        val grammar = InlineGrammar.render(editing.keyword, editing.fields, editing.links)
-        if (body.isBlank()) grammar else body.trimEnd() + "\n" + grammar
-    } else {
-        body
+    LaunchedEffect(uiState.phase) {
+        if (uiState.phase == ComposePhase.PickPhotos) pickPhotos()
     }
-    SideEffect { onStage(draft.copy(body = leavingBody.trim()), publishedLinks) }
-    ProvideEditorialImages {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Paper)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(32.dp),
-        ) {
-            Gallery(
-                frames = frames,
-                selected = selected,
-                addOpen = addOpen,
-                onSelect = { selected = it },
-                onToggleAdd = { addOpen = !addOpen },
-                onDismissAdd = { addOpen = false },
-                onAddPhoto = {
-                    addOpen = false
-                    if (frames.count { it is DraftFrame.Photo } >= 5) return@Gallery
-                    insert(DraftFrame.Photo("photo-${frames.size}-${selected}", "composer_hero"))
-                },
-                forms = forms,
-                onAddBlock = { keyword ->
-                    addOpen = false
-                    val form = forms.find { it.keyword == keyword } ?: return@Gallery
-                    insert(
-                        DraftFrame.Block(
-                            "block-${frames.size}-$keyword",
-                            form.keyword,
-                            form.fields.map { FilledField(it) },
-                        ),
-                    )
-                },
-                onAddExisting = { block ->
-                    addOpen = false
-                    insert(
-                        DraftFrame.Block(
-                            id = block.id,
-                            keyword = block.keyword,
-                            fields = block.fields,
-                            linked = true,
-                        ),
-                    )
-                },
-                onMove = ::move,
-                onRemove = {
-                    if (frames.isEmpty()) return@Gallery
-                    val next = frames.toMutableList()
-                    next.removeAt(selected.coerceIn(next.indices))
-                    frames = next
-                    selected = selected.coerceAtMost((next.size - 1).coerceAtLeast(0))
-                },
-            )
-            ArticleCard(
-                sample = sample,
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        if (uiState.phase != ComposePhase.Loading && !enlarged) {
+            val photos = composer.frames.filterIsInstance<DraftFrame.Photo>()
+            val uploaded = photos.count { !it.uploading && !it.uploadFailed }
+            val action = when {
+                uiState.phase == ComposePhase.PickPhotos -> "건너뛰기"
+                (composer.photosUploading || composer.awaitingUpload) && photos.isNotEmpty() ->
+                    "$uploaded/${photos.size}"
+                editing -> "다시 발행"
+                else -> "발행"
+            }
+            val title = when {
+                uiState.phase == ComposePhase.PickPhotos -> "사진"
+                editing -> "글 수정"
+                else -> "새 게시물"
+            }
+            ComposeTopBar(
                 title = title,
-                body = body,
-                links = publishedLinks,
-                mode = mode,
-                live = if (mode == WritingMode.Block) blockEdit else null,
-                onTitle = { title = it },
-                onInline = ::showInline,
-                onBlock = ::showBlock,
-                onField = ::updateField,
-                onCloseBlock = { if (blockEdit != null) askPublish = true },
-                onBody = { next ->
-                    val step = InlineGrammar.editBody(body, next, forms)
-                    if (step.unseenKeyword != null) unseen = step.unseenKeyword
-                    attachLinks(step.links)
-                    val open = if (mode == WritingMode.Block && blockEdit == null) InlineGrammar.openBlock(step.body) else null
-                    if (open != null && "@${open.keyword}" in step.body) {
-                        blockEdit = open
-                        body = open.body
-                    } else {
-                        body = step.body
-                        if (mode == WritingMode.Inline && !askPublish && InlineGrammar.closedBlock(step.body) != null) {
-                            askPublish = true
-                        }
-                    }
+                action = action,
+                nextEnabled = when {
+                    uiState.phase == ComposePhase.PickPhotos -> true
+                    else -> uiState.phase == ComposePhase.Ready && !composer.locked && !composer.publishing
                 },
-                onOpenLink = { id ->
-                    val frame = frames.filterIsInstance<DraftFrame.Block>().find { it.id == id } ?: return@ArticleCard
-                    if (editingId == id) {
-                        selected = frames.indexOfFirst { it.id == id }
-                        return@ArticleCard
-                    }
-                    if (mode == WritingMode.Block) {
-                        val current = blockEdit
-                        if (current != null) {
-                            val grammar = InlineGrammar.render(current.keyword, current.fields, current.links)
-                            body = if (body.isBlank()) grammar else body.trimEnd() + "\n" + grammar
-                        }
-                        blockEdit = ClosedInlineBlock(frame.keyword, frame.fields, body, emptyList())
-                    } else {
-                        val grammar = InlineGrammar.render(frame.keyword, frame.fields)
-                        body = if (body.isBlank()) grammar else body.trimEnd() + "\n" + grammar
-                    }
-                    publishedLinks = publishedLinks.filterNot { it.first == id }
-                    editingId = id
-                    selected = frames.indexOfFirst { it.id == id }
+                onBack = onBack,
+                onNext = when {
+                    uiState.phase == ComposePhase.PickPhotos -> onSkipPhotos
+                    else -> onPublish
                 },
             )
-            ArchiveSettings(published = published, onToggle = { published = !published })
-            errorMessage?.let { message ->
-                Text(text = message, color = Powder.error, fontSize = 12.sp)
-            }
-            TextButton(
-                onClick = {
-                    var nextBody = body
-                    val editing = blockEdit
-                    if (mode == WritingMode.Block && editing != null) {
-                        val ready = editing.copy(body = body)
-                        place(ready)
-                        blockEdit = null
-                        nextBody = ready.body
-                    }
-                    while (true) {
-                        val ready = InlineGrammar.closedBlock(nextBody) ?: InlineGrammar.openBlock(nextBody) ?: break
-                        if (ready.body == nextBody) break
-                        place(ready)
-                        nextBody = ready.body
-                    }
-                    val published = draft.copy(
-                        body = nextBody.trim(),
-                        frames = frames,
-                    )
-                    published.frames.filterIsInstance<DraftFrame.Block>()
-                        .filterNot { it.linked }
-                        .forEach { block -> formStore.absorb(block.keyword, block.fields.map { it.form }) }
-                    forms = formStore.all()
-                    onPublish(published)
-                },
-                enabled = draft.hasContent,
-                modifier = Modifier.align(Alignment.End),
-            ) {
-                Text(text = "올리기", color = if (draft.hasContent) Ink else Mute, fontWeight = FontWeight.Medium)
-            }
-            unseen?.let { keyword ->
-                FormEditor(
-                    keyword = keyword,
-                    onDismiss = { unseen = null },
-                    onSave = { fields -> rememberForm(keyword, fields) },
-                )
-            }
-            if (askPublish) {
-                val closed = if (mode == WritingMode.Block) blockEdit?.copy(body = body) else InlineGrammar.closedBlock(body)
-                AlertDialog(
-                    onDismissRequest = {},
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                if (closed != null) place(closed)
-                                if (mode == WritingMode.Block) blockEdit = null
-                            },
-                        ) {
-                            Text("확인")
-                        }
-                    },
-                    title = { Text("블록 발행") },
-                    text = { Text("${closed?.keyword ?: ""} 블록을 발행합니다.") },
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun Gallery(
-    frames: List<DraftFrame>,
-    selected: Int,
-    addOpen: Boolean,
-    onSelect: (Int) -> Unit,
-    onToggleAdd: () -> Unit,
-    onDismissAdd: () -> Unit,
-    forms: List<CuratorForm>,
-    onAddPhoto: () -> Unit,
-    onAddBlock: (String) -> Unit,
-    onAddExisting: (PickerBlock) -> Unit,
-    onMove: (Int) -> Unit,
-    onRemove: () -> Unit,
-) {
-    val current = frames.getOrNull(selected)
-    val photoCount = frames.count { it is DraftFrame.Photo }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label("ARCHIVED FRAMES", 12.sp, Stone, tracking = 0.6.sp)
-            Text(text = "$photoCount / 5", color = Stone, fontSize = 12.sp, lineHeight = 18.sp)
-        }
-        Row(Modifier.fillMaxWidth().height(290.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                Modifier
-                    .weight(2f)
-                    .fillMaxSize()
-                    .clip(Card)
-                    .background(Field),
-            ) {
-                when (current) {
-                    is DraftFrame.Photo -> {
-                    FramedImage(
-                        resId = R.drawable.composer_hero,
-                        frame = PhotoFrame(widthScale = 2.2939f, offsetX = -0.647f),
+        Box(Modifier.weight(1f).fillMaxSize()) {
+            when {
+                uiState.phase == ComposePhase.Loading -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                uiState.phase == ComposePhase.ChooseDraft -> {
+                    DraftChoiceDialog(onLoadSaved = onLoadSaved, onStartNew = onStartNew)
+                }
+                uiState.phase == ComposePhase.PickPhotos -> {
+                    PhotoPick(onPick = ::pickPhotos, modifier = Modifier.fillMaxSize())
+                }
+                enlarged -> {
+                    FrameDetailScreen(
+                        state = composer,
+                        onDispatch = onDispatch,
+                        onForkLinked = onForkLinked,
+                        onBack = onBack,
                         modifier = Modifier.fillMaxSize(),
-                        contentDescription = "사진",
                     )
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.5f to Color.Transparent,
-                                    1f to Powder.primary.copy(alpha = 0.3f),
-                                ),
-                            ),
-                    )
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Paper.copy(alpha = 0.8f))
-                            .clickable(onClick = onRemove),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ComposerIcon("composer_ic_close.svg", 9.333.dp, 9.333.dp, "사진 빼기")
-                    }
-                    }
-                    is DraftFrame.Block -> BlockPreview(current)
-                    null -> Unit
                 }
-            }
-            Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Slot(modifier = Modifier.fillMaxSize().clickable(onClick = onToggleAdd)) {
-                        Box(Modifier.size(36.dp).background(LineStrong, CircleShape), contentAlignment = Alignment.Center) {
-                            ComposerIcon("composer_ic_add.svg", 15.dp, 15.dp, null)
-                        }
-                        Label("추가", 10.sp, Stone, tracking = 0.8.sp, align = TextAlign.Center)
-                    }
-                    DropdownMenu(expanded = addOpen, onDismissRequest = onDismissAdd) {
-                        DropdownMenuItem(text = { Text("사진") }, onClick = onAddPhoto, enabled = photoCount < 5)
-                        forms.forEach { form ->
-                            DropdownMenuItem(text = { Text("@${form.keyword}") }, onClick = { onAddBlock(form.keyword) })
-                        }
-                        val existing = existingBlocks()
-                        if (existing.isNotEmpty()) {
-                            DropdownMenuItem(text = { Text("기존 블록") }, onClick = {}, enabled = false)
-                            existing.forEach { block ->
-                                val label = if (block.caption.isBlank()) "@${block.keyword}" else "@${block.keyword}  ${block.caption}"
-                                DropdownMenuItem(
-                                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    onClick = { onAddExisting(block) },
-                                    enabled = frames.none { it.id == block.id },
-                                )
-                            }
-                        }
-                    }
-                }
-                Slot(modifier = Modifier.weight(1f)) {
-                    ComposerIcon("composer_ic_palette.svg", 15.dp, 15.dp, null)
-                    Label("색조 자동 감지", 10.sp, Stone, tracking = 0.8.sp, align = TextAlign.Center)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        Dot(Powder.tertiaryFixed)
-                        Dot(Powder.secondaryFixed)
-                        Dot(LineStrong)
-                    }
-                }
-            }
-        }
-        FrameStrip(frames = frames, selected = selected, onSelect = onSelect, onMove = onMove)
-    }
-}
-
-@Composable
-private fun BlockPreview(block: DraftFrame.Block) {
-    Column(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(text = "@${block.keyword}", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        block.fields.forEach { field ->
-            val shown = field.value.ifBlank { "비움" }
-            Text(
-                text = "#${field.form.key}:${field.form.typeLabel}  $shown",
-                color = Stone,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FrameStrip(
-    frames: List<DraftFrame>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    onMove: (Int) -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "앞",
-            color = Ink,
-            fontSize = 12.sp,
-            modifier = Modifier.clickable { onMove(-1) }.padding(horizontal = 4.dp, vertical = 8.dp),
-        )
-        frames.forEachIndexed { index, frame ->
-            val label = when (frame) {
-                is DraftFrame.Photo -> "사진"
-                is DraftFrame.Block -> "@${frame.keyword}"
-            }
-            Text(
-                text = label,
-                color = if (index == selected) Ink else Stone,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (index == selected) Chip else Field)
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-        }
-        Text(
-            text = "뒤",
-            color = Ink,
-            fontSize = 12.sp,
-            modifier = Modifier.clickable { onMove(1) }.padding(horizontal = 4.dp, vertical = 8.dp),
-        )
-    }
-}
-
-@Composable
-private fun ArticleCard(
-    sample: ComposerPage?,
-    title: String,
-    body: String,
-    links: List<Pair<String, String>>,
-    mode: WritingMode,
-    live: ClosedInlineBlock?,
-    onTitle: (String) -> Unit,
-    onBody: (String) -> Unit,
-    onOpenLink: (String) -> Unit,
-    onInline: () -> Unit,
-    onBlock: () -> Unit,
-    onField: (Int, String) -> Unit,
-    onCloseBlock: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .shadow(1.dp, Card)
-            .clip(Card)
-            .background(Powder.surfaceContainerLowest)
-            .border(1.dp, Line.copy(alpha = 0.5f), Card)
-            .padding(17.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Label("기록 본문", 11.sp, Stone, tracking = 0.55.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ModeChip("인라인", mode == WritingMode.Inline, onInline)
-                ModeChip("블록", mode == WritingMode.Block, onBlock)
-            }
-        }
-        PlainField(
-            value = title,
-            onValueChange = onTitle,
-            style = TextStyle(color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, letterSpacing = (-0.45).sp),
-        )
-        Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(1.dp).background(Line))
-        PlainField(
-            value = body,
-            onValueChange = onBody,
-            style = TextStyle(color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 22.75.sp),
-        )
-        if (links.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                links.forEach { (id, keyword) ->
-                    Text(
-                        text = "@$keyword",
-                        color = ChipInk,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Chip)
-                            .clickable { onOpenLink(id) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                else -> {
+                    ComposeScreen(
+                        uiState = uiState,
+                        onDispatch = onDispatch,
+                        onPickLink = onPickLink,
+                        onDismissLinkCandidates = onDismissLinkCandidates,
+                        onAddPhotos = ::pickPhotos,
+                        onRequestPublicBlocks = onRequestPublicBlocks,
+                        onLinkLine = onLinkLine,
+                        onLinkInsteadOfNew = onLinkInsteadOfNew,
+                        onSearchPlace = onSearchPlace,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
         }
-        if (live != null) {
-            LiveBlock(live, onField, onCloseBlock)
-        } else {
-            sample?.let { TastingBlock(it) }
-        }
+    }
+    if (showDiscardConfirm) {
+        DiscardConfirmDialog(onDiscard = onConfirmDiscard, onStay = onCancelDiscard)
     }
 }
 
 @Composable
-private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = if (selected) ChipInk else Stone,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Chip else Field)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
-private fun LiveBlock(
-    block: ClosedInlineBlock,
-    onField: (Int, String) -> Unit,
-    onClose: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(Card)
-            .background(Mist)
-            .border(1.dp, Line.copy(alpha = 0.6f), Card)
-            .padding(15.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "@${block.keyword}",
-                color = Powder.surfaceContainerLowest,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.background(Powder.primary, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-            Text(
-                text = "닫기",
-                color = Ink,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.clickable(onClick = onClose).padding(horizontal = 4.dp, vertical = 2.dp),
-            )
-        }
-        block.fields.forEachIndexed { index, field ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(text = "#${field.form.key}", color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    KindBadge(field.form.typeLabel, emphasized = true)
-                }
-                if (field.form.kind == FieldKind.List && field.value.isNotBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        field.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { chip ->
-                            Text(
-                                text = chip,
-                                color = ChipInk,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Chip)
-                                    .padding(horizontal = 10.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-                PlainField(
-                    value = field.value,
-                    onValueChange = { onField(index, it) },
-                    style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp),
-                    modifier = Modifier
-                        .clip(FieldShape)
-                        .background(Powder.surfaceContainerLowest)
-                        .border(1.dp, Line.copy(alpha = 0.6f), FieldShape)
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TastingBlock(page: ComposerPage) {
-    val block = page.block
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(Card)
-            .background(Mist)
-            .border(1.dp, Line.copy(alpha = 0.6f), Card)
-            .padding(15.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 9.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "@${block.keyword}", color = Powder.surfaceContainerLowest, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, modifier = Modifier.background(Powder.primary, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
-                Text(text = block.name, color = Stone, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ComposerIcon("composer_ic_block.svg", 9.75.dp, 9.75.dp, null)
-                Text(text = "블록 모드", color = Mute, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-        }
-        Text(text = "새 속성 추가", color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(FieldShape)
-                .background(Powder.surfaceContainerLowest)
-                .border(2.dp, Powder.primary.copy(alpha = 0.7f), FieldShape)
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = block.draftLabel, color = Powder.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            Box(Modifier.padding(horizontal = 8.dp).width(1.58.dp).height(14.dp).background(Powder.primary))
-            Text(text = block.draftValue, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, modifier = Modifier.weight(1f))
-            Row(
-                Modifier.clip(RoundedCornerShape(4.dp)).background(Chip).padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ComposerIcon("composer_ic_chip.svg", 11.25.dp, 11.25.dp, null)
-                Text(text = "타입", color = ChipInk, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-        }
-        TypePicker()
-        block.fields.forEach { field ->
-            when (field) {
-                is ComposerField.Text -> Property(field.label, field.type, field.value, field.emphasized, field.large)
-                is ComposerField.Affix -> AffixField(field.label, field.type, field.value, field.prefix, field.suffix)
-                is ComposerField.Tags -> TagProperty(field.label, field.type, field.tags)
-                is ComposerField.Table -> TableProperty(field.label, field.type, field.cells)
-            }
-        }
-    }
-    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        InlineRecipe(page.inline)
-        ArchiveSuggestions(page.archive)
-    }
-}
-
-@Composable
-private fun TypePicker() {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(Card)
-            .background(Powder.surfaceContainerLowest)
-            .border(1.dp, Line.copy(alpha = 0.8f), Card)
-            .padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ComposerIcon("composer_ic_menu.svg", 11.083.dp, 11.667.dp, null)
-                Text(text = "#속성 데이터 타입 선택", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-            Text(text = "단축키 : or /", color = Mute, fontSize = 10.sp, lineHeight = 22.sp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TypeOption("리스트", "다중 키워드 입력", "composer_ic_kind_list.svg", 13.333.dp, 10.05.dp, selected = true, modifier = Modifier.weight(1f))
-            TypeOption("화폐", "₩, $, €, ¥ 지원", "composer_ic_kind_money.svg", 14.667.dp, 10.667.dp, selected = false, modifier = Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TypeOption("숫자", "점수, 백분율, 수량", "composer_ic_kind_number.svg", 13.333.dp, 10.667.dp, selected = false, modifier = Modifier.weight(1f))
-            TypeOption("일반 텍스트", "서술형 문장 및 메모", "composer_ic_kind_text.svg", 12.dp, 8.dp, selected = false, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun TypeOption(
-    title: String,
-    caption: String,
-    icon: String,
-    iconWidth: Dp,
-    iconHeight: Dp,
-    selected: Boolean,
+fun ComposeScreen(
+    uiState: ComposeUiState,
+    onDispatch: (ComposerEvent) -> Unit,
+    onPickLink: (BlockSummary) -> Unit,
+    onDismissLinkCandidates: () -> Unit,
+    onAddPhotos: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestPublicBlocks: (keyword: String) -> Unit = {},
+    onLinkLine: (BlockSummary, line: Int) -> Unit = { _, _ -> },
+    onLinkInsteadOfNew: (BlockSummary) -> Unit = {},
+    onSearchPlace: suspend (String) -> com.arch.sns.core.domain.composer.PlaceSearchResult = {
+        com.arch.sns.core.domain.composer.PlaceSearchResult.Failed("place_no_key")
+    },
 ) {
-    Row(
-        modifier
-            .clip(FieldShape)
-            .background(if (selected) Chip.copy(alpha = 0.5f) else Color.Transparent)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ComposerIcon(icon, iconWidth, iconHeight, null)
-        Column {
-            Text(text = title, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            Text(text = caption, color = Stone, fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-        }
+    val state = uiState.composer
+    val forms = uiState.forms
+    var askDiscard by remember { mutableStateOf(false) }
+    // 장 자리에 보여 줄 장. 크게 보기(state.current)와 따로, 화면에서만 쓰는 값.
+    var selected by remember { mutableIntStateOf(0) }
+    val mode = when (state.mode) {
+        DomainWritingMode.Inline -> WritingMode.Inline
+        DomainWritingMode.Block -> WritingMode.Block
     }
-}
-
-@Composable
-private fun Property(label: String, kind: String, value: String, emphasized: Boolean = false, large: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = label, color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            KindBadge(kind, emphasized)
-        }
-        Text(
-            text = value,
-            color = Ink,
-            fontSize = if (large) 13.sp else 12.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 22.sp,
-            modifier = Modifier.fillMaxWidth().clip(FieldShape).background(Powder.surfaceContainerLowest).border(1.dp, Line.copy(alpha = 0.6f), FieldShape).padding(horizontal = 13.dp, vertical = 7.dp),
-        )
+    val blockEdit = state.editing?.toClosed(state.body)
+    // 치는 중인 `@조각`(마지막 줄, 띄어쓰기 없음)은 아직 블록이 아니다. 열린 블록으로 치면
+    // 새 블록 추가와 블록 버튼이 막힌다(2026-11-03 버그).
+    val bodyLines = state.body.split('\n')
+    val openKeyword = state.editing?.keyword
+        ?: Grammar.parse(state.body)
+            .filterIsInstance<Segment.Block>()
+            .firstOrNull { block ->
+                block.close == Close.Open &&
+                    !(block.startLine == bodyLines.lastIndex && bodyLines[block.startLine].none { it.isWhitespace() })
+            }
+            ?.keyword
+    val notice = state.pending as? Pending.Notice
+    // 블록이 장 줄에 들어가면 장 자리도 바로 그 장을 보여 준다.
+    LaunchedEffect(notice?.placedFrameId) {
+        val placed = notice?.placedFrameId ?: return@LaunchedEffect
+        val index = state.frames.indexOfFirst { it.id == placed }
+        if (index >= 0) selected = index
     }
-}
-
-@Composable
-private fun AffixField(label: String, kind: String, value: String, prefix: String? = null, suffix: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = label, color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            KindBadge(kind, emphasized = true)
+    val blockOpen = state.editing != null || openKeyword != null
+    val canAddPhoto = !state.locked && state.photoCount < com.arch.sns.core.domain.rules.Limits.PHOTOS_PER_POST
+    val canAddBlock = !state.locked && !blockOpen &&
+        state.blockCount < com.arch.sns.core.domain.rules.Limits.BLOCKS_PER_POST
+    val links = state.publishedLinkPairs()
+    val taken = state.frames.mapNotNull {
+        when (it) {
+            is com.arch.sns.core.domain.composer.DraftFrame.LinkedBlock -> it.blockId
+            is com.arch.sns.core.domain.composer.DraftFrame.PublishedBlock -> it.serverBlockId
+            else -> null
         }
-        Box(Modifier.fillMaxWidth()) {
-            Text(
-                text = value,
-                color = Ink,
-                fontSize = 12.sp,
-                lineHeight = 22.sp,
-                modifier = Modifier.fillMaxWidth().clip(FieldShape).background(Powder.surfaceContainerLowest).border(1.dp, Line.copy(alpha = 0.6f), FieldShape).padding(start = if (prefix != null) 29.dp else 13.dp, end = if (suffix != null) 33.dp else 13.dp, top = 7.dp, bottom = 7.dp),
+    }.toSet()
+    val linker = BlockLinker(
+        mine = uiState.existingBlocks,
+        public = uiState.publicBlocks,
+        taken = taken,
+        requestPublic = onRequestPublicBlocks,
+        onLinkLine = onLinkLine,
+        onInsteadOfNew = onLinkInsteadOfNew,
+        refKeys = forms.flatMap { form -> form.fields.filter { it.kind == com.arch.sns.core.model.FieldKind.BlockRef }.map { it.key } }.toSet(),
+        onPickRef = { block ->
+            onDispatch(
+                ComposerEvent.PickBlockRef(
+                    com.arch.sns.core.domain.model.FieldValue.BlockRef(
+                        label = block.refLabel(),
+                        blockId = block.id.value,
+                        keyword = block.keyword,
+                        title = block.title,
+                    ),
+                ),
             )
-            if (prefix != null) {
-                Text(text = prefix, color = Mute, fontSize = 12.sp, lineHeight = 22.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp))
-            }
-            if (suffix != null) {
-                Text(text = suffix, color = Mute, fontSize = 12.sp, lineHeight = 22.sp, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TagProperty(label: String, kind: String, tags: List<ComposerTag>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = label, color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            KindBadge(kind, emphasized = true)
-        }
-        Column(
-            Modifier.fillMaxWidth().clip(FieldShape).background(Powder.surfaceContainerLowest).border(1.dp, Line.copy(alpha = 0.6f), FieldShape).padding(9.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                tags.forEach { tag ->
-                    Text(
-                        text = tag.label,
-                        color = ChipInk,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 22.sp,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (tag.strong) Chip else Chip.copy(alpha = 0.5f))
-                            .border(if (tag.strong) 1.dp else 0.dp, ChipInk.copy(alpha = 0.2f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            Text(text = "#태그 추가...", color = Mute, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun TableProperty(label: String, kind: String, cells: List<ComposerCell>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = label, color = Stone, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            KindBadge(kind, emphasized = false)
-        }
-        Row(
-            Modifier.fillMaxWidth().clip(FieldShape).background(Powder.surfaceContainerLowest).border(1.dp, Line.copy(alpha = 0.6f), FieldShape).padding(vertical = 8.dp),
-        ) {
-            cells.forEach { cell ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = cell.label, color = Soft, fontSize = 9.sp, fontWeight = FontWeight.Medium, lineHeight = 13.5.sp)
-                    Text(text = cell.value, color = Powder.onSurface, fontSize = 11.sp, lineHeight = 16.5.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineRecipe(inline: ComposerInline) {
-    Column(
-        Modifier.fillMaxWidth().clip(FieldShape).background(Mist.copy(alpha = 0.4f)).border(1.dp, Line.copy(alpha = 0.6f), FieldShape).padding(15.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "@${inline.keyword}", color = ChipInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
-                Text(text = inline.title, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
-            }
-            Text(text = "인라인 모드", color = Mute, fontSize = 10.sp, lineHeight = 22.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Field).padding(horizontal = 8.dp, vertical = 2.dp))
-        }
-        inline.rows.forEach { row -> InlineRow(row.key, row.kind, row.value) }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp).clip(FieldShape).background(Powder.surfaceContainerLowest).border(2.dp, Powder.primary.copy(alpha = 0.7f), FieldShape).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(text = "@${inline.searchKeyword}", color = ChipInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            Text(text = inline.searchQuery, color = Powder.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            Box(Modifier.width(2.dp).height(14.dp).background(Powder.primary))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Text(text = "블록 검색 중...", color = ChipInk, fontSize = 10.sp, lineHeight = 22.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Chip.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun InlineRow(key: String, kind: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = key, color = ChipInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-        Text(text = kind, color = Mute, fontSize = 10.sp, lineHeight = 22.sp)
-        Text(text = value, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-    }
-}
-
-@Composable
-private fun ArchiveSuggestions(items: List<ComposerArchive>) {
-    Column(
-        Modifier.fillMaxWidth().clip(Card).background(Powder.surfaceContainerLowest).border(1.dp, Line.copy(alpha = 0.8f), Card).padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ComposerIcon("composer_ic_archive.svg", 11.667.dp, 5.833.dp, null)
-                Text(text = "이전 블록 연결 (최근 아카이브)", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-            Text(text = "단축키: @", color = Mute, fontSize = 10.sp, lineHeight = 22.sp)
-        }
-        items.forEach { item ->
-            ArchiveRow(item.mark, item.tag, item.title, item.caption, item.whenLabel, item.selected)
-        }
-    }
-}
-
-@Composable
-private fun ArchiveRow(mark: String, tag: String, title: String, caption: String, whenLabel: String, selected: Boolean) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(FieldShape)
-            .background(if (selected) Chip.copy(alpha = 0.6f) else Color.Transparent)
-            .border(if (selected) 1.dp else 0.dp, ChipInk.copy(alpha = 0.2f), FieldShape)
-            .padding(9.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            Text(text = mark, fontSize = 14.sp, lineHeight = 22.sp)
-            Column {
-                Text(text = "$tag $title", color = if (selected) ChipInk else Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-                Text(text = caption, color = Stone, fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
-            }
-        }
-        Text(text = whenLabel, color = Mute, fontSize = 10.sp, lineHeight = 22.sp)
-    }
-}
-
-@Composable
-private fun ArchiveSettings(published: Boolean, onToggle: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(Card).background(Field).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(text = "ARCHIVE SETTINGS", color = Stone, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, lineHeight = 14.sp)
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(LineStrong))
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ComposerIcon("composer_ic_privacy.svg", 16.667.dp, 16.667.dp, null)
-                Column {
-                    Text(text = "공개 범위 설정", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.16.sp, lineHeight = 24.sp)
-                    Text(text = if (published) "모든 큐레이터 공개" else "나만 보기", color = Stone, fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
-                }
-            }
-            Box(
-                Modifier.size(36.dp, 18.dp).clip(CircleShape).background(if (published) Powder.primary else LineStrong).clickable(onClick = onToggle).padding(2.dp),
-                contentAlignment = if (published) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                Box(Modifier.size(15.dp, 14.dp).clip(CircleShape).background(Powder.surfaceContainerLowest))
-            }
-        }
-    }
-}
-
-@Composable
-private fun KindBadge(kind: String, emphasized: Boolean) {
-    Text(
-        text = kind,
-        color = if (emphasized) ChipInk else Stone,
-        fontSize = 10.sp,
-        fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
-        lineHeight = 22.sp,
-        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (emphasized) Chip.copy(alpha = 0.7f) else Line).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun Slot(modifier: Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier.clip(Card).background(Mist).padding(horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) { content() }
-}
-
-@Composable
-private fun Dot(color: Color) {
-    Box(Modifier.size(8.dp).background(color, CircleShape))
-}
-
-@Composable
-private fun Label(text: String, size: androidx.compose.ui.unit.TextUnit, color: Color, tracking: androidx.compose.ui.unit.TextUnit = 0.sp, align: TextAlign = TextAlign.Start) {
-    Text(text = text, color = color, fontSize = size, fontWeight = FontWeight.Medium, letterSpacing = tracking, lineHeight = 16.sp, textAlign = align)
-}
-
-@Composable
-private fun PlainField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        textStyle = style,
-        cursorBrush = SolidColor(Ink),
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-    )
-}
-
-@Composable
-private fun ComposerIcon(name: String, width: Dp, height: Dp, description: String?) {
-    AssetIcon(name = name, width = width, height = height, contentDescription = description)
-}
-
-private data class DraftKey(
-    val key: String = "",
-    val kind: FieldKind = FieldKind.Text,
-    val scoreMax: String = "5",
-    val unit: String = "원",
-    val rows: String = "2",
-    val cols: String = "4",
-) {
-    fun toForm(): FieldForm? {
-        val name = key.trim()
-        if (name.isEmpty()) return null
-        return when (kind) {
-            FieldKind.Text, FieldKind.List, FieldKind.Percent, FieldKind.Number -> FieldForm(name, kind)
-            FieldKind.Score -> FieldForm(name, kind, scoreMax = scoreMax.toIntOrNull()?.coerceAtLeast(1) ?: 5)
-            FieldKind.Currency -> FieldForm(name, kind, unit = unit)
-            FieldKind.Table -> FieldForm(
-                name,
-                kind,
-                rows = rows.toIntOrNull()?.coerceAtLeast(1) ?: 2,
-                cols = cols.toIntOrNull()?.coerceAtLeast(1) ?: 4,
-            )
-            FieldKind.Link -> FieldForm(name, kind)
-        }
-    }
-}
-
-private val FormKinds = listOf(
-    FieldKind.Text to "텍스트",
-    FieldKind.List to "리스트",
-    FieldKind.Percent to "백분율",
-    FieldKind.Number to "숫자",
-    FieldKind.Score to "점수",
-    FieldKind.Currency to "통화",
-    FieldKind.Table to "테이블",
-)
-
-private val CurrencyUnits = listOf("원", "엔", "달러", "유로", "위안")
-
-@Composable
-private fun FormEditor(
-    keyword: String,
-    onDismiss: () -> Unit,
-    onSave: (List<FieldForm>) -> Unit,
-) {
-    var rows by remember(keyword) { mutableStateOf(listOf(DraftKey())) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = { onSave(rows.mapNotNull { it.toForm() }.distinctBy { it.key }) }) {
-                Text("저장", color = Ink)
-            }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("닫기", color = Stone) }
-        },
-        title = { Text("@$keyword 양식", color = Ink) },
-        text = {
+    )
+    // 장소 칸: 카카오 검색 후보와 고른 장소(명세 "장소 자료형")
+    val placePicker = PlacePicker(
+        search = onSearchPlace,
+        picked = state.places,
+        placeKeys = forms.flatMap { form -> form.fields.filter { it.kind == com.arch.sns.core.model.FieldKind.Place }.map { it.key } }.toSet(),
+        onPick = { place -> onDispatch(ComposerEvent.PickPlace(place)) },
+    )
+    androidx.compose.runtime.CompositionLocalProvider(LocalBlockLinker provides linker, LocalPlacePicker provides placePicker) {
+    ProvideEditorialImages {
+        Box(modifier = modifier.fillMaxSize()) {
             Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "키와 자료형을 적으면 다음 글에서 이 양식이 채워집니다.",
-                    color = Stone,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                )
-                rows.forEachIndexed { index, row ->
-                    DraftKeyRow(
-                        row = row,
-                        onChange = { next -> rows = rows.toMutableList().also { it[index] = next } },
-                    )
-                }
-                TextButton(onClick = { rows = rows + DraftKey() }) {
-                    Text("키 추가", color = ChipInk)
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun DraftKeyRow(row: DraftKey, onChange: (DraftKey) -> Unit) {
-    var kindOpen by remember { mutableStateOf(false) }
-    val kindLabel = FormKinds.first { it.first == row.kind }.second
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BasicTextField(
-                value = row.key,
-                onValueChange = { onChange(row.copy(key = it)) },
-                textStyle = TextStyle(color = Ink, fontSize = 13.sp),
-                cursorBrush = SolidColor(Ink),
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(FieldShape)
-                    .background(Powder.surfaceContainerLowest)
-                    .border(1.dp, Line, FieldShape)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                decorationBox = { inner ->
-                    if (row.key.isEmpty()) Text("키", color = Mute, fontSize = 13.sp)
-                    inner()
-                },
-            )
-            Box {
-                Text(
-                    text = kindLabel,
-                    color = ChipInk,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .clip(FieldShape)
-                        .background(Chip)
-                        .clickable { kindOpen = true }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-                DropdownMenu(expanded = kindOpen, onDismissRequest = { kindOpen = false }) {
-                    FormKinds.forEach { (kind, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                onChange(row.copy(kind = kind))
-                                kindOpen = false
-                            },
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(32.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // 장 자리의 고른 칸. 장 수와 같으면 마지막 더하기 칸.
+                    val selectedFrame = selected.coerceIn(0, state.frames.size)
+                    WritingStage(
+                        frames = state.frames,
+                        selected = selectedFrame,
+                        onSelect = { selected = it },
+                        // 내 블록 장을 누르면 바로 그 블록 편집으로(2026-11-05). 사진·남의 블록은 크게 보기.
+                        onOpen = { page ->
+                            val tapped = state.frames.getOrNull(page)
+                            if (tapped is DraftFrame.PublishedBlock && !state.locked) {
+                                onDispatch(ComposerEvent.ReopenPublished(tapped.id))
+                            } else {
+                                onDispatch(ComposerEvent.OpenFrameDetail(page))
+                            }
+                        },
+                        onAddPhoto = onAddPhotos,
+                        onAddBlock = { onDispatch(ComposerEvent.OpenBlankBlock) },
+                        photoEnabled = canAddPhoto,
+                        blockEnabled = canAddBlock,
+                    )
+                    // 사진 장을 보고 있으면 그 사진의 캡션 칸(선택, 40자). 피드·글 상세의 캡션 줄에 보인다.
+                    (state.frames.getOrNull(selectedFrame) as? com.arch.sns.core.domain.composer.DraftFrame.Photo)?.let { photo ->
+                        PhotoCaptionField(
+                            caption = photo.caption,
+                            onCaption = { onDispatch(ComposerEvent.SetPhotoCaption(photo.id, it)) },
                         )
                     }
-                }
-            }
-        }
-        when (row.kind) {
-            FieldKind.Score -> NumberSlot("만점", row.scoreMax) { onChange(row.copy(scoreMax = it)) }
-            FieldKind.Currency -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CurrencyUnits.forEach { unit ->
-                    Text(
-                        text = unit,
-                        color = if (unit == row.unit) ChipInk else Stone,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (unit == row.unit) Chip else Field)
-                            .clickable { onChange(row.copy(unit = unit)) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    WritingFrameRow(
+                        frames = state.frames,
+                        noticingId = notice?.placedFrameId,
+                        selected = selectedFrame,
+                        enabled = !state.locked,
+                        isPublic = state.visibility == com.arch.sns.core.domain.model.Visibility.Public,
+                        onSelect = { selected = it },
+                        onMove = { from, to ->
+                            onDispatch(ComposerEvent.MoveFrame(from, to))
+                            if (selected == from) selected = to
+                        },
+                        onRemove = { index ->
+                            onDispatch(ComposerEvent.RemoveFrameAt(index))
+                            if (selected > index) selected -= 1
+                        },
+                        onToggleVisibility = { onDispatch(ComposerEvent.ToggleVisibility) },
+                        onGoToAdd = { selected = state.frames.size },
+                    )
+                    ArticleCard(
+                        title = state.title,
+                        body = state.body,
+                        links = links,
+                        mode = mode,
+                        live = if (mode == WritingMode.Block) blockEdit else null,
+                        openKeyword = openKeyword,
+                        onTitle = { onDispatch(ComposerEvent.SetTitle(it)) },
+                        onToggleMode = {
+                            val next = if (state.mode == DomainWritingMode.Inline) {
+                                DomainWritingMode.Block
+                            } else {
+                                DomainWritingMode.Inline
+                            }
+                            onDispatch(ComposerEvent.SetMode(next))
+                        },
+                        onField = { index, value -> onDispatch(ComposerEvent.UpdateField(index, value)) },
+                        onCloseBlock = { onDispatch(ComposerEvent.CloseEditingBlock) },
+                        onRemoveField = { index -> onDispatch(ComposerEvent.RemoveField(index)) },
+                        onAddField = { key, typeLabel, raw -> onDispatch(ComposerEvent.AddField(key, typeLabel, raw)) },
+                        onBlockTitle = { onDispatch(ComposerEvent.SetBlockTitle(it)) },
+                        keywordSuggestions = forms.map { it.keyword },
+                        onBlockKeyword = { onDispatch(ComposerEvent.SetBlockKeyword(it)) },
+                        onDiscardBlock = {
+                            val filled = state.editing?.let { e -> e.title.isNotBlank() || e.fields.any { it.raw.isNotBlank() } }
+                                ?: true
+                            if (filled) askDiscard = true else onDispatch(ComposerEvent.DiscardOpenBlock)
+                        },
+                        onBody = { next -> onDispatch(ComposerEvent.EditBody(next)) },
+                        onOpenLink = { id -> onDispatch(ComposerEvent.ReopenPublished(id)) },
+                        problemLines = problemLineIndexes(state.body, state.problems),
+                        problemKeys = problemKeys(state.problems),
+                        keyProblems = keyNameProblemKeys(state.problems),
+                        // 블록 모드: 칸 오류 글은 그 칸 아래에(아래 목록에는 칸 밖 오류만)
+                        fieldMessages = if (state.mode == DomainWritingMode.Block) {
+                            state.problems.mapNotNull { p -> problemFieldKey(p)?.let { key -> blockProblemText(p)?.let { key to it.removePrefix("$key: ") } } }.toMap()
+                        } else {
+                            emptyMap()
+                        },
+                        titleProblem = hasTitleProblem(state.problems),
+                        keywordProblem = state.problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.Keyword },
+                        titleMessage = titleProblemText(state.problems),
+                        // 블록이 열려 있으면 `@`로 새 블록을 열지 않는다(그때 `@` 줄은 기존 블록 링크만).
+                        onStartBlock = if (!blockOpen && !state.locked) {
+                            { keyword, line ->
+                                onDispatch(ComposerEvent.StartNewBlock("block-${state.frames.size}-$keyword", keyword, atLine = line))
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
+                // 블록을 만들 수 없는 이유를 칸마다 적는다. 타이틀·키워드는 그 자리에 따로 보인다.
+                state.problems
+                    .filter { state.mode != DomainWritingMode.Block || problemFieldKey(it) == null }
+                    .mapNotNull(::blockProblemText).distinct().forEach { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                    )
+                }
+                state.postProblems.forEach { problem ->
+                    Text(
+                        text = postProblemText(problem),
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                    )
+                }
+                uiState.errorMessage?.let { message ->
+                    Text(text = message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
             }
-            FieldKind.Table -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberSlot("행", row.rows) { onChange(row.copy(rows = it)) }
-                NumberSlot("열", row.cols) { onChange(row.copy(cols = it)) }
-            }
-            else -> Unit
-        }
-    }
-}
-
-@Composable
-private fun NumberSlot(label: String, value: String, onValue: (String) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = label, color = Stone, fontSize = 12.sp)
-        BasicTextField(
-            value = value,
-            onValueChange = { onValue(it.filter { char -> char.isDigit() }) },
-            textStyle = TextStyle(color = Ink, fontSize = 13.sp),
-            cursorBrush = SolidColor(Ink),
-            modifier = Modifier
-                .width(56.dp)
-                .clip(FieldShape)
-                .background(Powder.surfaceContainerLowest)
-                .border(1.dp, Line, FieldShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-    }
-}
-
-private data class PickerBlock(
-    val id: String,
-    val keyword: String,
-    val fields: List<FilledField>,
-    val caption: String,
-)
-
-private fun existingBlocks(): List<PickerBlock> {
-    val fromNotes = LocalCatalog.notes()
-        .filter { it.visibility == Visibility.Public || it.authorId == SampleSocial.ME }
-        .flatMap { note ->
-            note.blocks.map { block ->
-                PickerBlock(
-                    id = block.id,
-                    keyword = block.keyword,
-                    fields = block.fields,
-                    caption = block.fields.firstOrNull { it.value.isNotBlank() }?.value.orEmpty(),
+            if (state.locked && notice != null) {
+                // 안내 중에도 본문은 쓸 수 있어서 화면을 덮지 않는다.
+                PublishNotice(
+                    keyword = notice.block.keyword,
+                    key = notice.placedFrameId ?: notice,
+                    onUndo = { onDispatch(ComposerEvent.UndoNotice) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
                 )
             }
         }
-    val links = LocalCatalog.linkBlocks().map { link ->
-        PickerBlock(
-            id = link.id,
-            keyword = link.keyword,
-            fields = listOf(FilledField(FieldForm("이름", FieldKind.Text), link.name)),
-            caption = link.name,
-        )
+        if (askDiscard) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { askDiscard = false },
+                text = { Text("이 블록을 버릴까요? 쓴 내용은 남지 않습니다.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        askDiscard = false
+                        onDispatch(ComposerEvent.DiscardOpenBlock)
+                    }) { Text("버리기") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { askDiscard = false }) { Text("계속 쓰기") }
+                },
+            )
+        }
+        if (uiState.linkCandidates.isNotEmpty()) {
+            LinkPickDialog(
+                candidates = uiState.linkCandidates,
+                onPick = onPickLink,
+                onDismiss = onDismissLinkCandidates,
+            )
+        }
+        uiState.askDuplicate?.let { dup ->
+            DuplicatePromptDialog(
+                keyword = dup.keyword,
+                title = dup.title,
+                onLink = { onDispatch(ComposerEvent.ResolveDuplicateLink) },
+                onRename = { onDispatch(ComposerEvent.ResolveDuplicateRename) },
+            )
+        }
     }
-    return (links + fromNotes).distinctBy { it.id }
+    }
 }
 
-private fun linkFrame(ref: LinkRef): DraftFrame.Block {
-    val known = LocalCatalog.linkBlocks().find { block ->
-        block.keyword == ref.keyword && (ref.name.isBlank() || block.name == ref.name)
+/** 칸 문제를 사람이 읽는 말로. 타이틀·키워드 문제는 그 자리에 따로 보이므로 null. */
+/** 칸 하나에 걸린 오류면 그 키. */
+private fun problemFieldKey(problem: com.arch.sns.core.domain.rules.BlockProblem): String? = when (problem) {
+    is com.arch.sns.core.domain.rules.BlockProblem.Key -> problem.key
+    is com.arch.sns.core.domain.rules.BlockProblem.UnknownType -> problem.key
+    is com.arch.sns.core.domain.rules.BlockProblem.Value -> problem.key
+    else -> null
+}
+
+private fun blockProblemText(problem: com.arch.sns.core.domain.rules.BlockProblem): String? = when (problem) {
+    is com.arch.sns.core.domain.rules.BlockProblem.UnknownType ->
+        "${problem.key}: '${problem.label}'은 없는 자료형입니다. 블록을 만들 수 없습니다"
+    is com.arch.sns.core.domain.rules.BlockProblem.Value -> when (problem.error) {
+        com.arch.sns.core.domain.rules.ValueError.OutOfRange -> "${problem.key}: 범위를 벗어났습니다(백분율은 0~100)"
+        com.arch.sns.core.domain.rules.ValueError.NotANumber -> "${problem.key}: 숫자를 적어 주세요"
+        else -> "${problem.key}: 값이 자료형에 맞지 않습니다"
     }
-    return DraftFrame.Block(
-        id = known?.id ?: "link-${ref.keyword}-${ref.name}",
-        keyword = ref.keyword,
-        fields = listOf(FilledField(FieldForm("이름", FieldKind.Text), known?.name ?: ref.name)),
-    )
+    is com.arch.sns.core.domain.rules.BlockProblem.Key -> "${problem.key}: 키 이름으로 쓸 수 없습니다"
+    com.arch.sns.core.domain.rules.BlockProblem.TooManyKeys -> "칸은 30개까지입니다"
+    else -> null
+}
+
+/** 타이틀 자리에 빨간 글씨로 보일 말. 묻는 창은 띄우지 않는다. */
+private fun titleProblemText(problems: List<com.arch.sns.core.domain.rules.BlockProblem>): String? = when {
+    problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleTaken } ->
+        "같은 이름의 블록이 있습니다. 타이틀을 바꿔 주세요"
+    problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleTooLong } -> "타이틀은 40자까지입니다"
+    problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleMissing } -> "타이틀을 적어 주세요"
+    else -> null
+}
+
+private fun postProblemText(problem: PostProblem): String = when (problem) {
+    PostProblem.Empty -> "제목, 본문, 사진, 블록 중 하나는 있어야 합니다"
+    PostProblem.TitleTooLong -> "제목은 60자까지입니다"
+    PostProblem.BodyTooLong -> "본문이 너무 깁니다"
+    PostProblem.TooManyPhotos -> "사진은 10장까지입니다"
+    PostProblem.TooManyBlocks -> "블록은 20개까지입니다"
+}
+
+/** 사진 장 캡션 칸. 한 줄, 40자. 흐린 "캡션(선택)" 예시. */
+@Composable
+private fun PhotoCaptionField(caption: String, onCaption: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+    ) {
+        if (caption.isEmpty()) {
+            Text("캡션(선택) — 이 사진을 한 줄로", color = colors.onSurface.copy(alpha = 0.38f), fontSize = 13.sp)
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            value = caption,
+            onValueChange = { onCaption(it.replace("\n", " ").take(com.arch.sns.core.domain.rules.Limits.PHOTO_CAPTION)) },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = colors.onSurface, fontSize = 13.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.onSurface),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

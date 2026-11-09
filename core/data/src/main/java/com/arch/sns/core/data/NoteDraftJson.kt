@@ -7,14 +7,30 @@ import com.arch.sns.core.model.FilledField
 import com.arch.sns.core.model.NoteDraft
 import com.arch.sns.core.model.Visibility
 
-internal data class StoredNote(
+data class StoredNote(
     val draft: NoteDraft,
     val links: List<Pair<String, String>>,
+    val mode: String = "Inline",
+    val source: String = "draft",
 )
 
-internal object NoteDraftJson {
-    fun encode(draft: NoteDraft, links: List<Pair<String, String>>): String = buildString {
+/**
+ * `composer_draft.state` / SavedStateHandle 공용 직렬화.
+ * schemaVersion은 테이블 칼럼과 맞추고, JSON에도 남겨 읽기 검증에 쓴다.
+ */
+object NoteDraftJson {
+    const val SCHEMA_VERSION = 1
+
+    fun encode(
+        draft: NoteDraft,
+        links: List<Pair<String, String>>,
+        mode: String = "Inline",
+        source: String = "draft",
+    ): String = buildString {
         append('{')
+        append("\"schemaVersion\":$SCHEMA_VERSION,")
+        append("\"mode\":${mode.quoted()},")
+        append("\"source\":${source.quoted()},")
         append("\"title\":${draft.title.quoted()},")
         append("\"body\":${draft.body.quoted()},")
         append("\"visibility\":${draft.visibility.name.quoted()},")
@@ -28,6 +44,15 @@ internal object NoteDraftJson {
             if (index > 0) append(',')
             append("{\"id\":${link.first.quoted()},\"keyword\":${link.second.quoted()}}")
         }
+        append("],\"places\":[")
+        draft.places.forEachIndexed { index, p ->
+            if (index > 0) append(',')
+            append("{\"name\":${p.name.quoted()},\"kakaoId\":${p.kakaoId.quoted()},\"address\":${p.address.quoted()},")
+            append("\"area\":${p.area.quoted()},\"category\":${p.category.quoted()}")
+            p.x?.let { append(",\"x\":$it") }
+            p.y?.let { append(",\"y\":$it") }
+            append('}')
+        }
         append("]}")
     }
 
@@ -40,18 +65,37 @@ internal object NoteDraftJson {
                 body = root.str("body"),
                 visibility = Visibility.valueOf(root.str("visibility")),
                 frames = root.objects("frames").map { it.frame() },
+                places = if ("places" in root) {
+                    root.objects("places").mapNotNull { p ->
+                        val name = p.optStr("name") ?: return@mapNotNull null
+                        val id = p.optStr("kakaoId") ?: return@mapNotNull null
+                        com.arch.sns.core.model.PlaceRef(
+                            name = name,
+                            kakaoId = id,
+                            address = p.optStr("address").orEmpty(),
+                            area = p.optStr("area").orEmpty(),
+                            x = (p["x"] as? Number)?.toDouble(),
+                            y = (p["y"] as? Number)?.toDouble(),
+                            category = p.optStr("category").orEmpty(),
+                        )
+                    }
+                } else {
+                    emptyList()
+                },
             ),
             links = root.objects("links").map { it.str("id") to it.str("keyword") },
+            mode = root.optStr("mode") ?: "Inline",
+            source = root.optStr("source") ?: "draft",
         )
     }.getOrNull()
 }
 
 private fun DraftFrame.encoded(): String = when (this) {
     is DraftFrame.Photo ->
-        "{\"type\":\"photo\",\"id\":${id.quoted()},\"photoKey\":${photoKey.quoted()}}"
+        "{\"type\":\"photo\",\"id\":${id.quoted()},\"photoKey\":${photoKey.quoted()},\"caption\":${caption.quoted()}}"
     is DraftFrame.Block -> buildString {
         append("{\"type\":\"block\",\"id\":${id.quoted()},\"keyword\":${keyword.quoted()},")
-        append("\"linked\":$linked,\"fields\":[")
+        append("\"title\":${title.quoted()},\"linked\":$linked,\"fields\":[")
         fields.forEachIndexed { index, field ->
             if (index > 0) append(',')
             append(field.encoded())
@@ -70,11 +114,12 @@ private fun FilledField.encoded(): String = buildString {
 }
 
 private fun JsonMap.frame(): DraftFrame = when (str("type")) {
-    "photo" -> DraftFrame.Photo(id = str("id"), photoKey = str("photoKey"))
+    "photo" -> DraftFrame.Photo(id = str("id"), photoKey = str("photoKey"), caption = optStr("caption").orEmpty())
     "block" -> DraftFrame.Block(
         id = str("id"),
         keyword = str("keyword"),
         fields = objects("fields").map { it.field() },
+        title = optStr("title").orEmpty(),
         linked = this["linked"] as Boolean? ?: false,
     )
     else -> error(this["type"].toString())

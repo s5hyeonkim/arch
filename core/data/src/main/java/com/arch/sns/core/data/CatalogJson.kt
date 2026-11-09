@@ -171,6 +171,7 @@ private fun Obj.block() = NoteBlock(
         FilledField(field.fieldForm(), field.optStr("value").orEmpty())
     },
     visibility = visibility(),
+    title = optStr("title").orEmpty(),
 )
 
 private fun Obj.fieldForm() = FieldForm(
@@ -180,9 +181,11 @@ private fun Obj.fieldForm() = FieldForm(
     rows = optInt("rows"),
     cols = optInt("cols"),
     unit = optStr("unit"),
+    tableKeys = if (this["tableKeys"] is List<*>) strings("tableKeys") else emptyList(),
 )
 
-private fun Obj.visibility(): Visibility = Visibility.valueOf(optStr("visibility") ?: "Public")
+private fun Obj.visibility(): Visibility =
+    Visibility.entries.find { it.name.equals(optStr("visibility"), ignoreCase = true) } ?: Visibility.Public
 
 private fun String.from(now: Instant): Instant {
     val amount = dropLast(1).toLong()

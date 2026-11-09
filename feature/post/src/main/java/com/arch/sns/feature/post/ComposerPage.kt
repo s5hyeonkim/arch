@@ -37,10 +37,10 @@ sealed interface ComposerField {
         val suffix: String?,
     ) : ComposerField
 
-    data class Tags(
+    data class Items(
         val label: String,
         val type: String,
-        val tags: List<ComposerTag>,
+        val items: List<ComposerChip>,
     ) : ComposerField
 
     data class Table(
@@ -50,7 +50,7 @@ sealed interface ComposerField {
     ) : ComposerField
 }
 
-data class ComposerTag(
+data class ComposerChip(
     val label: String,
     val strong: Boolean,
 )
@@ -108,11 +108,11 @@ object ComposerJson {
                             prefix = field.optionalString("prefix"),
                             suffix = field.optionalString("suffix"),
                         )
-                        "tags" -> ComposerField.Tags(
+                        "items" -> ComposerField.Items(
                             label = field.getString("label"),
                             type = field.getString("type"),
-                            tags = field.getJSONArray("tags").objects { tag ->
-                                ComposerTag(tag.getString("label"), tag.optBoolean("strong"))
+                            items = field.getJSONArray("items").objects { chip ->
+                                ComposerChip(chip.getString("label"), chip.optBoolean("strong"))
                             },
                         )
                         "table" -> ComposerField.Table(

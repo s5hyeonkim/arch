@@ -15,11 +15,131 @@
       ]
     },
     {
-      "keyword": "테이스팅",
+      "keyword": "와인",
       "fields": [
-        {"key": "바틀명", "kind": "Text"},
-        {"key": "노즈", "kind": "List"},
-        {"key": "도수", "kind": "Percent"},
+        {"key": "이름", "kind": "Text"},
+        {"key": "생산자", "kind": "Text"},
+        {"key": "빈티지", "kind": "Number"},
+        {"key": "품종", "kind": "List"},
+        {"key": "향", "kind": "List"},
+        {"key": "가격", "kind": "Currency", "unit": "원"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "커피",
+      "fields": [
+        {"key": "원두", "kind": "Text"},
+        {"key": "로스터리", "kind": "Text"},
+        {"key": "추출", "kind": "Text"},
+        {"key": "노트", "kind": "List"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "차",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "산지", "kind": "Text"},
+        {"key": "우린시간", "kind": "Number"},
+        {"key": "향", "kind": "List"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "요리",
+      "fields": [
+        {"key": "요리명", "kind": "Text"},
+        {"key": "재료", "kind": "List"},
+        {"key": "인분", "kind": "Number"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "맛집",
+      "fields": [
+        {"key": "가게", "kind": "Place"},
+        {"key": "메뉴", "kind": "List"},
+        {"key": "가격", "kind": "Currency", "unit": "원"},
+        {"key": "웨이팅", "kind": "Number"},
+        {"key": "재방문", "kind": "Text"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "방문",
+      "fields": [
+        {"key": "장소", "kind": "Place"},
+        {"key": "주문", "kind": "List"},
+        {"key": "가격", "kind": "Currency", "unit": "원"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "여행",
+      "fields": [
+        {"key": "도시", "kind": "Text"},
+        {"key": "기간", "kind": "Text"},
+        {"key": "간곳", "kind": "List"},
+        {"key": "경비", "kind": "Currency", "unit": "원"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "숙소",
+      "fields": [
+        {"key": "이름", "kind": "Place"},
+        {"key": "박수", "kind": "Number"},
+        {"key": "1박", "kind": "Currency", "unit": "원"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "전시",
+      "fields": [
+        {"key": "전시명", "kind": "Text"},
+        {"key": "장소", "kind": "Text"},
+        {"key": "작가", "kind": "List"},
+        {"key": "기억할작품", "kind": "Text"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "공연",
+      "fields": [
+        {"key": "공연명", "kind": "Text"},
+        {"key": "장소", "kind": "Text"},
+        {"key": "출연", "kind": "List"},
+        {"key": "티켓", "kind": "Currency", "unit": "원"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "영화",
+      "fields": [
+        {"key": "제목", "kind": "Text"},
+        {"key": "감독", "kind": "Text"},
+        {"key": "개봉연도", "kind": "Number"},
+        {"key": "한줄평", "kind": "Text"},
+        {"key": "점수", "kind": "Score", "scoreMax": 10}
+      ]
+    },
+    {
+      "keyword": "음반",
+      "fields": [
+        {"key": "앨범", "kind": "Text"},
+        {"key": "아티스트", "kind": "Text"},
+        {"key": "좋은곡", "kind": "List"},
+        {"key": "발매연도", "kind": "Number"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "책",
+      "fields": [
+        {"key": "제목", "kind": "Text"},
+        {"key": "저자", "kind": "Text"},
+        {"key": "밑줄", "kind": "Text"},
         {"key": "점수", "kind": "Score", "scoreMax": 5}
       ]
     },
@@ -28,7 +148,68 @@
       "fields": [
         {"key": "이름", "kind": "Text"},
         {"key": "재료", "kind": "Text"},
-        {"key": "정보", "kind": "Table", "rows": 2, "cols": 4}
+        {"key": "정보", "kind": "Table", "rows": 2, "cols": 4, "tableKeys": ["크기", "무게", "연도", "작가"]}
+      ]
+    },
+    {
+      "keyword": "향수",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "브랜드", "kind": "Text"},
+        {"key": "탑노트", "kind": "List"},
+        {"key": "베이스노트", "kind": "List"},
+        {"key": "지속시간", "kind": "Number"},
+        {"key": "점수", "kind": "Score", "scoreMax": 5}
+      ]
+    },
+    {
+      "keyword": "옷",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "브랜드", "kind": "Text"},
+        {"key": "소재", "kind": "Text"},
+        {"key": "사이즈", "kind": "Text"},
+        {"key": "가격", "kind": "Currency", "unit": "원"}
+      ]
+    },
+    {
+      "keyword": "식물",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "학명", "kind": "Text"},
+        {"key": "빛", "kind": "Text"},
+        {"key": "물주기", "kind": "Number"},
+        {"key": "상태", "kind": "Text"}
+      ]
+    },
+    {
+      "keyword": "운동",
+      "fields": [
+        {"key": "종목", "kind": "Text"},
+        {"key": "시간", "kind": "Number"},
+        {"key": "거리", "kind": "Number"},
+        {"key": "강도", "kind": "Percent"},
+        {"key": "메모", "kind": "Text"}
+      ]
+    },
+    {
+      "keyword": "공간",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "건축가", "kind": "Text"},
+        {"key": "위치", "kind": "Place"},
+        {"key": "정보", "kind": "Table", "rows": 2, "cols": 2, "tableKeys": ["준공", "용도"]},
+        {"key": "링크", "kind": "Link"}
+      ]
+    },
+    {
+      "keyword": "레시피",
+      "fields": [
+        {"key": "이름", "kind": "Text"},
+        {"key": "재료", "kind": "List"},
+        {"key": "순서", "kind": "Text"},
+        {"key": "시간", "kind": "Table", "rows": 2, "cols": 2, "tableKeys": ["준비", "조리"]},
+        {"key": "인분", "kind": "Number"}
       ]
     }
   ],

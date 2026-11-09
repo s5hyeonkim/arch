@@ -34,11 +34,15 @@ class NoteDraftJsonTest {
         )
         val links = listOf("inline-시음-1" to "시음")
 
-        val stored = NoteDraftJson.decode(NoteDraftJson.encode(draft, links))
+        val stored = NoteDraftJson.decode(
+            NoteDraftJson.encode(draft, links, mode = "Block", source = "draft"),
+        )
 
         requireNotNull(stored)
         assertEquals(draft, stored.draft)
         assertEquals(links, stored.links)
+        assertEquals("Block", stored.mode)
+        assertEquals("draft", stored.source)
     }
 
     @Test

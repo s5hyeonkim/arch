@@ -42,20 +42,20 @@
         "emphasized": true
       },
       {
-        "kind": "tags",
+        "kind": "items",
         "label": "노즈",
         "type": "리스트",
-        "tags": [
+        "items": [
           { "label": "#살구", "strong": false },
           { "label": "#야생플로럴", "strong": true },
           { "label": "#복숭아꽃", "strong": false }
         ]
       },
       {
-        "kind": "tags",
+        "kind": "items",
         "label": "팔레트",
         "type": "리스트",
-        "tags": [
+        "items": [
           { "label": "#살구", "strong": false },
           { "label": "#야생플로럴", "strong": true },
           { "label": "#복숭아꽃", "strong": false }

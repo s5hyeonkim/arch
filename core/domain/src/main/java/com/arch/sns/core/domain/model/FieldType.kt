@@ -13,7 +13,7 @@ enum class CurrencyCode(val label: String, val minorDigits: Int) {
     }
 }
 
-/** 칸의 자료형. 괄호 안의 크기까지 타입에 담는다. 명세의 "링크"는 자료형이 아니므로 없다. */
+/** 칸의 자료형. 괄호 안의 크기까지 타입에 담는다. `#키:URL`은 주소다. */
 sealed interface FieldType {
     /** 화면과 문법에 쓰는 이름. 예: 점수(5), 통화(원), 테이블(2*4) */
     val label: String
@@ -24,6 +24,11 @@ sealed interface FieldType {
     data object Text : FieldType {
         override val label = "텍스트"
         override val indexTag = "text"
+    }
+
+    data object Link : FieldType {
+        override val label = "URL"
+        override val indexTag = "url"
     }
 
     data object Items : FieldType {
@@ -64,17 +69,33 @@ sealed interface FieldType {
         override val indexTag = "pairs"
     }
 
+    /** 지도 위의 한 곳. 카카오 장소 검색에서 고르면 확인된 장소(명세 "장소 자료형", 2026-11-05). */
+    data object Place : FieldType {
+        override val label = "장소"
+        override val indexTag = "place"
+    }
+
+    /** 다른 블록 하나를 가리킴(명세 "블록 자료형", 2026-11-06). */
+    data object BlockRef : FieldType {
+        override val label = "블록"
+        override val indexTag = "block"
+    }
+
     companion object {
         private val sized = Regex("""^(점수|통화|테이블)\((.+)\)$""")
         private val grid = Regex("""^(\d+)\s*\*\s*(\d+)$""")
 
         /** 문법의 자료형 이름을 읽는다. 모르는 이름이거나 크기가 틀리면 null. */
         fun parse(label: String): FieldType? {
-            when (label.trim()) {
+            val name = label.trim()
+            if (name.equals("URL", ignoreCase = true) || name == "링크") return Link
+            when (name) {
                 "텍스트" -> return Text
                 "리스트" -> return Items
                 "백분율" -> return Percent
                 "숫자" -> return Number
+                "장소" -> return Place
+                "블록" -> return BlockRef
             }
             val match = sized.matchEntire(label.trim()) ?: return null
             val (kind, size) = match.destructured

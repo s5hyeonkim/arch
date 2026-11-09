@@ -2,7 +2,25 @@ import { initializeApp } from "firebase-admin/app";
 
 initializeApp();
 
-// 5단계에서 구조 설계 문서의 "Cloud Functions 범위" 표대로 채운다.
-// publishPost, republishBlock, setBlockVisibility, deleteBlock, deletePost,
-// updateProfile, requestAccountDeletion, 반응·팔로우 집계, 차단 처리,
-// 검색 동기화, 신고 판단, 매일 정리.
+export { createProfile } from "./profile.js";
+export { publishPost } from "./publishPost.js";
+export { deletePost } from "./deletePost.js";
+export { createBlock, republishBlock, setBlockVisibility, deleteBlock } from "./blockOps.js";
+export { updateProfile, requestAccountDeletion, restoreAccount } from "./account.js";
+export { dailyCleanup } from "./cleanup.js";
+export { blockUser, unblockUser } from "./blockUser.js";
+export { notifyFollow, notifyUnfollow, notifyLike, notifyUnlike, notifyComment } from "./notify.js";
+export { judgeReport, appealReport } from "./report.js";
+export {
+  countLike,
+  uncountLike,
+  countComment,
+  uncountComment,
+  countBookmark,
+  uncountBookmark,
+  countFollow,
+  uncountFollow,
+} from "./counts.js";
+export { syncPostSearch, syncBlockSearch, syncLinkSearch } from "./searchSync.js";
+export { refreshExploreHot } from "./hot.js";
+export { searchPlace } from "./place.js";

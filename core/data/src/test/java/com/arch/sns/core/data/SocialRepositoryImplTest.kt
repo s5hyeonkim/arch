@@ -1,7 +1,9 @@
 package com.arch.sns.core.data
 
-import com.arch.sns.core.data.PublishPostUseCase
+import com.arch.sns.core.model.NoteDraft
 import com.arch.sns.core.model.Visibility
+import com.arch.sns.core.model.parseQuery
+import com.arch.sns.core.model.searchPosts
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -14,7 +16,9 @@ class SocialRepositoryImplTest {
     fun publishLandsOnTopOfFeedAndLikeToggles() = runTest {
         val repository = SocialRepositoryImpl(InMemorySocialStore())
 
-        PublishPostUseCase(repository).invoke("첫 글")
+        PublishPostUseCase(repository).publish(
+            NoteDraft(title = "", body = "첫 글", visibility = Visibility.Public, frames = emptyList()),
+        )
 
         val published = repository.observeFeed().first().first()
         assertEquals("첫 글", published.body)
@@ -59,25 +63,20 @@ class SocialRepositoryImplTest {
     fun blankPostIsRejected() = runTest {
         val repository = SocialRepositoryImpl(InMemorySocialStore())
         val before = repository.observeFeed().first().size
-        val result = PublishPostUseCase(repository).invoke("   ")
+        val result = PublishPostUseCase(repository).publish(
+            NoteDraft(title = "  ", body = "   ", visibility = Visibility.Public, frames = emptyList()),
+        )
         assertTrue(result.isFailure)
         assertEquals(before, repository.observeFeed().first().size)
     }
 
     @Test
-    fun searchReturnsPostsThatHaveEveryTag() = runTest {
-        val repository = SocialRepositoryImpl(InMemorySocialStore())
-        val search = SearchPostsUseCase(repository)
-
-        assertEquals(listOf("post-mina-1"), search(listOf("커피")).first().map { it.id })
-        assertEquals(listOf("post-haeun-1"), search(listOf("#요리")).first().map { it.id })
-        assertTrue(search(listOf("커피", "요리")).first().isEmpty())
-    }
-
-    @Test
     fun privateNoteStaysOnMyProfileAndOutOfSearch() = runTest {
         val repository = SocialRepositoryImpl(InMemorySocialStore())
-        val found = repository.search(listOf("시음")).first().map { it.id }
+        val found = searchPosts(
+            posts = repository.observeFeed().first(),
+            query = parseQuery("시음"),
+        ).map { it.post.id }
 
         assertTrue(found.contains("post-julie-wine"))
         assertFalse(found.contains("post-me-private"))

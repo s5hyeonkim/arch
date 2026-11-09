@@ -54,4 +54,10 @@ data class Template(
 data class TemplateField(
     val key: String,
     val type: FieldType,
-)
+    /** 테이블이면 표 안의 키(가장 최근 블록 것). 양식을 부를 때 `키=()`로 채운다(2026-11-05). */
+    val tableKeys: List<String> = emptyList(),
+) {
+    /** 양식을 부를 때 이 칸의 처음 값. 테이블이면 `크기=(), 무게=()`, 아니면 빈칸. */
+    val startRaw: String
+        get() = if (type is FieldType.Table && tableKeys.isNotEmpty()) tableKeys.joinToString(", ") { "$it=()" } else ""
+}

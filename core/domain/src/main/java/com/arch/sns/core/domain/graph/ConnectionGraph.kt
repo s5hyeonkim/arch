@@ -1,0 +1,252 @@
+package com.arch.sns.core.domain.graph
+
+/**
+ * 연결 화면의 데이터(명세 "연결과 흐름", 2026-11-09).
+ *
+ * 블록 사이의 관계는 두 가지뿐이다.
+ * - 상위: 상위 자료형 칸(`#여행:상위 @여행 스코틀랜드`). 부모 하나.
+ * - 링크: 블록 자료형 칸(`#페어링:블록 @요리 봉골레`). 한 칸에 10개까지.
+ * 글(장)과 복사는 다루지 않는다. 남의 블록은 아직 다루지 않는다(내 블록끼리의 연결만).
+ */
+data class GraphBlock(
+    val id: String,
+    val keyword: String,
+    val title: String,
+    val archiveNo: Int? = null,
+    /** 상위 블록 id(확인된 것만). */
+    val parentId: String? = null,
+    /** 상위 칸의 키 이름(관계 이름). */
+    val parentKey: String? = null,
+    /** 블록 자료형 칸. 확인된 블록 id만. */
+    val links: List<GraphLink> = emptyList(),
+    /** 링크가 아닌 칸(텍스트로). 원자 보기의 전자와 찾기에 쓴다. */
+    val fields: List<GraphField> = emptyList(),
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    /** 저장된 칸 원본(서버 모양 {key, type, value}). 편집할 때 고치지 않은 칸을 그대로 돌려보낸다. */
+    val wire: List<Map<String, Any?>> = emptyList(),
+    val mine: Boolean = true,
+)
+
+/** 블록 자료형 칸 하나. 한 칸이 여러 블록을 가리킬 수 있다. */
+data class GraphLink(val key: String, val targetIds: List<String>, val label: String = "")
+
+/** 링크가 아닌 칸 하나(값은 보여 줄 글자). */
+data class GraphField(val key: String, val text: String)
+
+/** 은하 하나. [isField]면 링크가 하나도 없는 블록들의 들판. */
+data class Galaxy(
+    val index: Int,
+    val isField: Boolean,
+    val clouds: List<Cloud>,
+) {
+    val blocks: List<GraphBlock> get() = clouds.flatMap { it.ordered }
+    val size: Int get() = clouds.sumOf { it.ordered.size }
+}
+
+/** 은하 안의 키워드 구름. [shells]는 보어 껍질(안쪽부터), [overflow]는 280개를 넘친 먼지. */
+data class Cloud(
+    val keyword: String,
+    val shells: List<List<GraphBlock>>,
+    val overflow: List<GraphBlock>,
+) {
+    val ordered: List<GraphBlock> get() = shells.flatten() + overflow
+}
+
+/** 보어 껍질. n번째 껍질의 정원은 2n², 7번째까지(합 280). */
+object Bohr {
+    const val MAX_SHELLS = 7
+    fun capacity(n: Int): Int = 2 * n * n
+    val total: Int = (1..MAX_SHELLS).sumOf { capacity(it) }
+
+    /** 순서대로 안쪽 껍질부터 채운다. 넘친 것은 두 번째 값. */
+    fun <T> fill(items: List<T>): Pair<List<List<T>>, List<T>> {
+        val shells = mutableListOf<List<T>>()
+        var start = 0
+        var n = 1
+        while (start < items.size && n <= MAX_SHELLS) {
+            val end = minOf(items.size, start + capacity(n))
+            shells += items.subList(start, end)
+            start = end
+            n++
+        }
+        return shells to items.drop(start)
+    }
+}
+
+/** 찾기 결과 한 블록과 단어가 나온 곳들(`타이틀` 또는 `#키`). */
+data class SearchHit(val block: GraphBlock, val places: List<String>)
+
+/** 찾기 묶음 한 개(키워드 묶음이나 키 묶음). */
+data class SearchGroup(val name: String, val blocks: List<GraphBlock>)
+
+class ConnectionGraph(blocks: List<GraphBlock>) {
+
+    val blocks: List<GraphBlock> = blocks
+    val byId: Map<String, GraphBlock> = blocks.associateBy { it.id }
+
+    /** 부모 id → 자식들(내 블록 안에 부모가 있을 때만). 만든 순. */
+    val children: Map<String, List<GraphBlock>> =
+        blocks.filter { it.parentId != null && it.parentId != it.id && byId.containsKey(it.parentId) }
+            .groupBy { it.parentId!! }
+            .mapValues { (_, v) -> v.sortedBy { it.createdAt } }
+
+    /** 가리켜진 블록 id → (가리킨 블록, 칸 키). */
+    val linkedFrom: Map<String, List<Pair<GraphBlock, String>>> = buildMap<String, MutableList<Pair<GraphBlock, String>>> {
+        for (b in blocks) for (l in b.links) for (t in l.targetIds) {
+            if (t != b.id && byId.containsKey(t)) getOrPut(t) { mutableListOf() } += b to l.key
+        }
+    }
+
+    fun parentOf(block: GraphBlock): GraphBlock? = block.parentId?.let { byId[it] }?.takeIf { it.id != block.id }
+
+    /** 이 블록이 링크한 내 블록들(칸 순서, 겹치면 한 번). */
+    fun linkTargets(block: GraphBlock): List<Pair<GraphBlock, String>> {
+        val seen = HashSet<String>()
+        val out = mutableListOf<Pair<GraphBlock, String>>()
+        for (l in block.links) for (t in l.targetIds) {
+            val target = byId[t] ?: continue
+            if (target.id != block.id && seen.add(target.id)) out += target to l.key
+        }
+        return out
+    }
+
+    /** 링크 수: 상위, 하위, 내가 링크한 블록, 나를 링크한 블록. 껍질 순서에 쓴다(가중치 없음). */
+    fun linkCount(block: GraphBlock): Int =
+        (if (parentOf(block) != null) 1 else 0) +
+            (children[block.id]?.size ?: 0) +
+            linkTargets(block).size +
+            (linkedFrom[block.id]?.size ?: 0)
+
+    /** 위로 올라가는 상위들(가까운 것부터). 순환이 있어도 멈춘다. */
+    fun ancestors(block: GraphBlock, max: Int = 50): List<GraphBlock> {
+        val out = mutableListOf<GraphBlock>()
+        val seen = hashSetOf(block.id)
+        var cur = parentOf(block)
+        while (cur != null && out.size < max && seen.add(cur.id)) {
+            out += cur
+            cur = parentOf(cur)
+        }
+        return out
+    }
+
+    /** 아래의 모든 블록 수(손자까지). */
+    fun descendantCount(block: GraphBlock): Int {
+        val seen = hashSetOf(block.id)
+        val stack = ArrayDeque(children[block.id].orEmpty())
+        var count = 0
+        while (stack.isNotEmpty()) {
+            val b = stack.removeLast()
+            if (!seen.add(b.id)) continue
+            count++
+            stack.addAll(children[b.id].orEmpty())
+        }
+        return count
+    }
+
+    /** 같은 기록: 키워드와 정규화한 타이틀이 같은 블록들(오래된 것부터). 둘 이상일 때만, 아니면 빈 목록. */
+    fun sameRecords(block: GraphBlock): List<GraphBlock> =
+        flows[flowKey(block)]?.takeIf { it.size > 1 }.orEmpty()
+
+    private val flows: Map<String, List<GraphBlock>> =
+        blocks.filter { normalize(it.title).isNotEmpty() }
+            .groupBy { flowKey(it) }
+            .mapValues { (_, v) -> v.sortedWith(compareBy({ it.createdAt }, { it.archiveNo ?: 0 })) }
+
+    private fun flowKey(b: GraphBlock) = normalize(b.keyword) + "\u0000" + normalize(b.title)
+
+    /** 은하들(크기 큰 순)과 마지막에 들판(링크 없는 블록이 있을 때만). */
+    val galaxies: List<Galaxy> by lazy { buildGalaxies() }
+
+    private fun buildGalaxies(): List<Galaxy> {
+        // 상위와 링크로 이어진 덩어리(연결 요소).
+        val parent = HashMap<String, String>()
+        fun find(x: String): String {
+            var r = x
+            while (parent[r] != null && parent[r] != r) r = parent[r]!!
+            var c = x
+            while (parent[c] != null && parent[c] != r) { val n = parent[c]!!; parent[c] = r; c = n }
+            return r
+        }
+        fun union(a: String, b: String) {
+            val ra = find(a); val rb = find(b)
+            if (ra != rb) parent[ra] = rb
+        }
+        val linked = HashSet<String>()
+        for (b in blocks) parent[b.id] = b.id
+        for (b in blocks) {
+            parentOf(b)?.let { union(b.id, it.id); linked += b.id; linked += it.id }
+            for ((t, _) in linkTargets(b)) { union(b.id, t.id); linked += b.id; linked += t.id }
+        }
+        val groups = blocks.filter { it.id in linked }.groupBy { find(it.id) }.values
+        val ordered = groups.sortedWith(
+            compareByDescending<List<GraphBlock>> { it.size }
+                .thenByDescending { g -> g.maxOf { it.updatedAt } }
+                .thenBy { g -> g.minOf { it.id } },
+        )
+        val out = ordered.mapIndexed { i, g -> Galaxy(i, false, clouds(g)) }.toMutableList()
+        val loose = blocks.filter { it.id !in linked }
+        if (loose.isNotEmpty()) out += Galaxy(out.size, true, clouds(loose))
+        return out
+    }
+
+    /** 키워드 구름. 안쪽 껍질은 링크 많은 순(같으면 최근에 고친 순), 같은 기록은 이웃하게. */
+    private fun clouds(group: List<GraphBlock>): List<Cloud> =
+        group.groupBy { it.keyword }
+            .map { (keyword, list) ->
+                val sorted = list.sortedWith(
+                    compareByDescending<GraphBlock> { linkCount(it) }
+                        .thenByDescending { it.updatedAt }
+                        .thenBy { it.id },
+                )
+                val seen = HashSet<String>()
+                val arranged = mutableListOf<GraphBlock>()
+                for (b in sorted) {
+                    if (b.id in seen) continue
+                    val flow = sameRecords(b).filter { it.keyword == keyword && list.contains(it) }
+                    if (flow.isEmpty()) { arranged += b; seen += b.id } else for (m in flow) if (seen.add(m.id)) arranged += m
+                }
+                val (shells, overflow) = Bohr.fill(arranged)
+                Cloud(keyword, shells, overflow)
+            }
+            .sortedWith(compareByDescending<Cloud> { it.ordered.size }.thenBy { it.keyword })
+
+    /**
+     * 찾기(보기 전용, 단어만). 타이틀이나 링크가 아닌 칸 값, 링크 칸의 글자에 단어가 들어 있는 블록.
+     * 띄어쓰기와 영문 대소문자는 무시한다. 조건(`#키=값`)은 받지 않는다.
+     */
+    fun search(word: String): List<SearchHit> {
+        val w = normalize(word)
+        if (w.isEmpty()) return emptyList()
+        return blocks.mapNotNull { b ->
+            val places = mutableListOf<String>()
+            if (normalize(b.title).contains(w)) places += TITLE
+            for (f in b.fields) if (normalize(f.text).contains(w)) places += "#" + f.key
+            for (l in b.links) {
+                val text = l.label + " " + l.targetIds.mapNotNull { byId[it] }.joinToString(" ") { it.keyword + " " + it.title }
+                if (normalize(text).contains(w)) places += "#" + l.key
+            }
+            places.distinct().takeIf { it.isNotEmpty() }?.let { SearchHit(b, it) }
+        }
+    }
+
+    companion object {
+        const val TITLE = "타이틀"
+
+        fun normalize(s: String): String = s.filterNot { it.isWhitespace() }.lowercase()
+
+        /** 1단계 묶음: 블록 키워드별(블록 수 많은 순, 같으면 이름순). */
+        fun groupByKeyword(hits: List<SearchHit>): List<SearchGroup> =
+            hits.groupBy { it.block.keyword }
+                .map { (k, v) -> SearchGroup("@$k", v.map { it.block }) }
+                .sortedWith(compareByDescending<SearchGroup> { it.blocks.size }.thenBy { it.name })
+
+        /** 2단계 묶음: 한 키워드 안에서 단어가 나온 곳(`#키` 또는 타이틀)별. 한 블록이 여러 묶음에 들 수 있다. */
+        fun groupByPlace(hits: List<SearchHit>, keyword: String): List<SearchGroup> =
+            hits.filter { it.block.keyword == keyword }
+                .flatMap { h -> h.places.map { it to h.block } }
+                .groupBy({ it.first }, { it.second })
+                .map { (k, v) -> SearchGroup(k, v.sortedByDescending { it.updatedAt }) }
+                .sortedWith(compareByDescending<SearchGroup> { it.blocks.size }.thenBy { it.name })
+    }
+}

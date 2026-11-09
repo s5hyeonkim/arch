@@ -35,4 +35,27 @@ class CuratorFormsTest {
 
         assertEquals(listOf("품종"), forms.all().single().fields.map { it.key })
     }
+
+    @Test
+    fun renameChangesKeywordWhenFree() {
+        val forms = CuratorForms(
+            "me",
+            listOf(CuratorForm("me", "시음", listOf(FieldForm("바틀명", FieldKind.Text)))),
+        )
+
+        assertEquals(true, forms.rename("시음", "테이스팅"))
+        assertEquals("테이스팅", forms.all().single().keyword)
+        assertEquals(false, forms.rename("테이스팅", "테이스팅"))
+    }
+
+    @Test
+    fun removeDropsKeyword() {
+        val forms = CuratorForms(
+            "me",
+            listOf(CuratorForm("me", "시음", listOf(FieldForm("바틀명", FieldKind.Text)))),
+        )
+
+        forms.remove("시음")
+        assertEquals(emptyList<CuratorForm>(), forms.all())
+    }
 }

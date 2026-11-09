@@ -26,16 +26,6 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 
-val EditorialInk = Powder.onSurface
-val EditorialInkSoft = Powder.onSurfaceVariant
-val EditorialMute = Powder.outline
-val EditorialPaper = Powder.background
-val EditorialMist = Powder.surfaceContainerLow
-val EditorialLine = Powder.surfaceContainerHigh
-val EditorialLineSoft = Powder.outlineVariant.copy(alpha = 0.6f)
-val EditorialTerracotta = Powder.primary
-val EditorialHeader = Powder.background.copy(alpha = 0.8f)
-
 data class PhotoFrame(
     val widthScale: Float = 1f,
     val heightScale: Float = 1f,

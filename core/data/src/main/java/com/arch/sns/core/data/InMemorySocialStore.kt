@@ -2,6 +2,11 @@ package com.arch.sns.core.data
 
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
+import com.arch.sns.core.model.NotificationKind
+import com.arch.sns.core.model.ReportReason
+import com.arch.sns.core.model.ReportSeverity
+import com.arch.sns.core.model.ReportStatus
+import com.arch.sns.core.model.ReportTargetKind
 import com.arch.sns.core.model.User
 import com.arch.sns.core.model.Visibility
 import java.time.Instant
@@ -47,7 +52,39 @@ data class SocialSnapshot(
     val posts: List<StoredPost>,
     val comments: List<StoredComment>,
     val likes: Set<Pair<String, String>>,
+    val bookmarks: Set<Pair<String, String>> = emptySet(),
     val follows: Set<Pair<String, String>>,
+    /** (차단한 사람, 차단당한 사람). 보기는 양쪽 다 가린다. */
+    val blockings: Set<Pair<String, String>> = emptySet(),
+    val notifications: List<StoredNotification> = emptyList(),
+    val reports: List<StoredReport> = emptyList(),
+)
+
+data class StoredNotification(
+    val id: String,
+    val recipientId: String,
+    val kind: NotificationKind,
+    val createdAt: Instant,
+    val read: Boolean = false,
+    val postId: String? = null,
+    val actorIds: List<String> = emptyList(),
+    val detail: String = "",
+    val userId: String? = null,
+)
+
+data class StoredReport(
+    val id: String,
+    val reporterId: String,
+    val targetKind: ReportTargetKind,
+    val targetId: String,
+    val ownerId: String,
+    val reason: ReportReason,
+    val note: String,
+    val severity: ReportSeverity,
+    val evidence: String,
+    val status: ReportStatus,
+    val createdAt: Instant,
+    val appeal: String? = null,
 )
 
 class InMemorySocialStore(

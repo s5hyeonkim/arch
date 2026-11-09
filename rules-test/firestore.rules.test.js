@@ -90,6 +90,13 @@ describe("좋아요와 댓글", () => {
     await assertFails(setDoc(doc(db, "posts/public1/likes/alice"), { uid: ALICE, createdAt: serverTimestamp() }));
   });
 
+  test("내 좋아요는 지운다", async () => {
+    const db = as(BOB);
+    await assertSucceeds(setDoc(doc(db, "posts/public1/likes/bob"), { uid: BOB, createdAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(as(ALICE), "posts/public1/likes/bob")));
+    await assertSucceeds(deleteDoc(doc(db, "posts/public1/likes/bob")));
+  });
+
   test("남의 비공개 글에는 좋아요를 못 누른다", async () => {
     await assertFails(setDoc(doc(as(BOB), "posts/private1/likes/bob"), { uid: BOB, createdAt: serverTimestamp() }));
   });
@@ -150,6 +157,13 @@ describe("내 데이터", () => {
     await assertSucceeds(setDoc(mine, { keyword: "시음", fields: [{ key: "노즈", type: { kind: "items" } }], updatedAt: serverTimestamp() }));
     await assertFails(setDoc(doc(as(BOB), "users/alice/templates/시음"), { keyword: "시음", fields: [], updatedAt: serverTimestamp() }));
     await assertFails(setDoc(mine, { keyword: "시음", fields: Array(31).fill({}), updatedAt: serverTimestamp() }));
+  });
+
+  test("아카이브 번호 카운터는 함수만 쓴다(앱은 내 것 읽기만)", async () => {
+    const mine = doc(as(ALICE), "users/alice/archive/시음");
+    await assertFails(setDoc(mine, { keyword: "시음", lastArchiveNo: 1, updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(mine));
+    await assertFails(getDoc(doc(as(BOB), "users/alice/archive/시음")));
   });
 
   test("담기는 볼 수 있는 글만, 작성자 id가 맞아야 한다", async () => {

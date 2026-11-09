@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.library)
 }
@@ -8,12 +10,21 @@ android {
 
     defaultConfig {
         minSdk = 26
-        // 저장소 선택: memory(기본, 예시 데이터) | firebase(실제 프로젝트) | emulator(로컬 에뮬레이터)
+        // 저장소 선택: memory(기본, 예시 데이터, 끄면 사라짐) | local(기기 안 Room에 저장, 서버 없음)
+        //            | firebase(실제 프로젝트) | emulator(로컬 에뮬레이터)
         // 예) gradle.properties 또는 ~/.gradle/gradle.properties 에 arch.backend=firebase
         val backend = providers.gradleProperty("arch.backend").orNull ?: "memory"
-        require(backend in setOf("memory", "firebase", "emulator")) { "arch.backend=$backend 는 지원하지 않습니다" }
+        require(backend in setOf("memory", "local", "firebase", "emulator")) { "arch.backend=$backend 는 지원하지 않습니다" }
         buildConfigField("String", "BACKEND", "\"$backend\"")
         buildConfigField("String", "EMULATOR_HOST", "\"10.0.2.2\"")
+        // 장소 검색 개발용 카카오 REST 키(local 모드만 앱이 직접 부름). local.properties의 kakao.restKey.
+        // 서버 모드에서는 쓰지 않는다(함수 비밀값 KAKAO_REST_KEY). 배포 빌드에 넣지 않는다.
+        val localProps = Properties().apply {
+            val file = rootProject.file("local.properties")
+            if (file.exists()) file.inputStream().use { load(it) }
+        }
+        val kakaoKey = if (backend == "local") localProps.getProperty("kakao.restKey").orEmpty() else ""
+        buildConfigField("String", "KAKAO_REST_KEY", "\"$kakaoKey\"")
     }
     buildFeatures {
         buildConfig = true
@@ -30,6 +41,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.auth)
+    implementation(libs.firebase.functions)
+    implementation(libs.firebase.storage)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
 }

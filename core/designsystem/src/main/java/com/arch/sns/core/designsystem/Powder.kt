@@ -39,6 +39,27 @@ object Powder {
     val onTertiary = Color(0xFFFFFFFF)
     val tertiaryContainer = Color(0xFF261819)
     val onTertiaryContainer = Color(0xFF957E80)
+
+    // 디자인 시스템 Foundations(2026-11-04): 바탕은 Cloud Dancer, 글자·선은 Deep Charcoal.
+    val ground = Color(0xFFF0EEEB)
+    val milk = Color(0xFFF8F7F5)
+    val ink = Color(0xFF18181B)
+    val iceMelt = Color(0xFFCCE2EE)
+    val raindropsOnRoses = Color(0xFFF2D7D9)
+
+    // 확장 파스텔(키워드·태그 구분). Nimbus Cloud는 구분용이 아니라 고스트 외곽선·빈 자리용.
+    val lemonIcing = Color(0xFFF8F1C8)
+    val peachDust = Color(0xFFF5D8C6)
+    val almostAqua = Color(0xFFC8DCC8)
+    val orchidTint = Color(0xFFDED7E2)
+    val nimbusCloud = Color(0xFFD6D8DB)
+
+    /** 키워드 색 차례. 같은 키워드는 늘 같은 색([keywordTint]). */
+    val keywordTints = listOf(iceMelt, raindropsOnRoses, lemonIcing, peachDust, almostAqua, orchidTint)
+
+    /** 좋아요·담기를 누른 상태의 색(2026-11-04): 하트는 빨강, 담기는 초록. */
+    val liked = Color(0xFFE5383B)
+    val saved = Color(0xFF1F8A4C)
     val error = Color(0xFFBA1A1A)
     val onError = Color(0xFFFFFFFF)
     val errorContainer = Color(0xFFFFDAD6)
@@ -151,6 +172,18 @@ val PowderTypography = Typography(
     ),
 )
 
+/**
+ * 키워드마다 고정된 파스텔. 이름의 대소문자·앞뒤 공백·앞의 `@`는 무시한다.
+ * 위에 얹는 글자는 [Powder.ink]로(테마와 상관없이 파스텔 위는 늘 먹색).
+ */
+fun keywordTint(keyword: String): Color {
+    val key = keyword.trim().removePrefix("@").lowercase()
+    if (key.isEmpty()) return Powder.nimbusCloud
+    var h = 0
+    key.forEach { h = 31 * h + it.code }
+    return Powder.keywordTints[Math.floorMod(h, Powder.keywordTints.size)]
+}
+
 internal val PowderLight = lightColorScheme(
     primary = Powder.primary,
     onPrimary = Powder.onPrimary,
@@ -169,10 +202,11 @@ internal val PowderLight = lightColorScheme(
     onError = Powder.onError,
     errorContainer = Powder.errorContainer,
     onErrorContainer = Powder.onErrorContainer,
+    // 앱 바탕은 #FBF9F6(2026-11-04: #F0EEEB는 너무 어두워 되돌림). 글자는 먹색.
     background = Powder.background,
-    onBackground = Powder.onBackground,
+    onBackground = Powder.ink,
     surface = Powder.surface,
-    onSurface = Powder.onSurface,
+    onSurface = Powder.ink,
     surfaceVariant = Powder.surfaceContainerHighest,
     onSurfaceVariant = Powder.onSurfaceVariant,
     inverseSurface = Powder.inverseSurface,
@@ -187,6 +221,18 @@ internal val PowderLight = lightColorScheme(
     surfaceContainer = Powder.surfaceContainer,
     surfaceContainerHigh = Powder.surfaceContainerHigh,
     surfaceContainerHighest = Powder.surfaceContainerHighest,
+    primaryFixed = Powder.primaryFixed,
+    primaryFixedDim = Powder.primaryFixedDim,
+    onPrimaryFixed = Powder.onPrimaryFixed,
+    onPrimaryFixedVariant = Powder.onPrimaryFixedVariant,
+    secondaryFixed = Powder.secondaryFixed,
+    secondaryFixedDim = Powder.secondaryFixedDim,
+    onSecondaryFixed = Powder.onSecondaryFixed,
+    onSecondaryFixedVariant = Powder.onSecondaryFixedVariant,
+    tertiaryFixed = Powder.tertiaryFixed,
+    tertiaryFixedDim = Powder.tertiaryFixedDim,
+    onTertiaryFixed = Powder.onTertiaryFixed,
+    onTertiaryFixedVariant = Powder.onTertiaryFixedVariant,
 )
 
 internal val PowderDark = darkColorScheme(

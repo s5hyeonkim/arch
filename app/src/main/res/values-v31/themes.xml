@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: 앱을 열 때 바탕(#FBF9F6) 가운데에 아치 로고 -->
+    <style name="Theme.Arch" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/arch_ground</item>
+        <item name="android:windowSplashScreenBackground">@color/arch_ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+    </style>
+</resources>

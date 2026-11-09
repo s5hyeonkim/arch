@@ -28,11 +28,13 @@ sealed interface ProfileEvent {
 
     data class Like(val postId: String) : ProfileEvent
 
-    data class OpenPost(val postId: String) : ProfileEvent
+    data class OpenPost(val postId: String, val frame: Int = 0) : ProfileEvent
 
     data class OpenAuthor(val userId: String) : ProfileEvent
 
     data object Back : ProfileEvent
+
+    data object Block : ProfileEvent
 }
 
 class ProfileViewModel(
@@ -52,7 +54,7 @@ class ProfileViewModel(
         when (event) {
             ProfileEvent.ToggleFollow -> viewModelScope.launch { runCatching { toggleFollow(userId) } }
             is ProfileEvent.Like -> viewModelScope.launch { runCatching { toggleLike(event.postId) } }
-            ProfileEvent.Back, is ProfileEvent.OpenPost, is ProfileEvent.OpenAuthor -> Unit
+            ProfileEvent.Back, ProfileEvent.Block, is ProfileEvent.OpenPost, is ProfileEvent.OpenAuthor -> Unit
         }
     }
 }

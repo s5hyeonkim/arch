@@ -10,17 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.arch.sns.core.model.User
-
-private val AvatarColors = listOf(
-    Powder.secondaryContainer,
-    Powder.tertiaryFixed,
-    Powder.secondaryFixed,
-    Powder.primaryFixed,
-    Powder.surfaceContainerHigh,
-)
+import java.io.File
 
 @Composable
 fun UserAvatar(
@@ -28,7 +24,24 @@ fun UserAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
-    val color = AvatarColors[user.id.hashCode().mod(AvatarColors.size).let { if (it < 0) it + AvatarColors.size else it }]
+    val colors = MaterialTheme.colorScheme
+    val palette = listOf(
+        colors.secondaryContainer,
+        colors.tertiaryContainer,
+        colors.primaryContainer,
+        colors.surfaceContainerHigh,
+        colors.secondary,
+    )
+    val color = palette[user.id.hashCode().mod(palette.size).let { if (it < 0) it + palette.size else it }]
+    val photo = user.photoPath
+    if (!photo.isNullOrBlank()) {
+        UserPhoto(
+            path = photo,
+            name = user.displayName,
+            modifier = modifier.size(size),
+        )
+        return
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -38,7 +51,7 @@ fun UserAvatar(
     ) {
         Text(
             text = user.displayName.take(1),
-            color = Powder.onSurface,
+            color = colors.onSurface,
             style = if (size >= 64.dp) {
                 MaterialTheme.typography.headlineSmall
             } else {
@@ -46,4 +59,19 @@ fun UserAvatar(
             },
         )
     }
+}
+
+@Composable
+fun UserPhoto(
+    path: String,
+    name: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+) {
+    AsyncImage(
+        model = if (path.startsWith("content:") || path.startsWith("file:")) path else File(path),
+        contentDescription = name,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(shape),
+    )
 }

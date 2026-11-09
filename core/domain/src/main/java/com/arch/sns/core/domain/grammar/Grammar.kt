@@ -6,9 +6,11 @@ import com.arch.sns.core.domain.rules.RawField
 /**
  * 본문 안의 인라인 문법을 읽는다. 명세의 "문법"과 "블록을 닫을 때".
  *
- * - `@키워드 타이틀` 줄이 블록을 연다. 이어지는 `#키:자료형 값`(또는 `#키 값`) 줄이 그 블록의 칸이다.
- * - 블록은 빈 줄 두 번, 새 `@` 줄, `#`으로 시작하지 않는 일반 문장 줄에서 닫힌다. 일반 문장 줄은 본문으로 남는다.
- * - `@키워드:링크 타이틀` 줄은 기존 블록을 이 글에 링크한다. 블록 안에 머물지 않는다.
+ * - 열린 블록이 없을 때 `@키워드 타이틀` 줄이 블록을 연다. 이어지는 `#키:자료형 값`(또는 `#키 값`) 줄이 그 블록의 칸이다.
+ * - 줄 규칙은 엔터를 친 줄에만 적용한다. 마지막 `\n` 뒤의 줄은 아직 쓰는 중이라 닫지도, 링크하지도 않는다.
+ * - 블록은 빈 줄 두 번(칸 줄 끝에서 엔터 두 번)이나 `#`·`@`로 시작하지 않는 문장 줄에서 닫힌다. 문장 줄은 본문으로 남는다.
+ * - 블록이 열려 있는 동안의 `@키워드 타이틀` 줄은 블록을 닫지 않고 링크가 된다([Segment.Block.links]).
+ * - 발행으로 닫는 것은 문법이 아니라 작성 상태가 맡는다.
  * - `@`나 `#` 바로 뒤가 글자가 아니면 문법이 아니다. `\@`, `\#`는 글자 그대로다.
  * - 닫히지 않은 채 본문 끝까지 간 블록은 열린 블록이다(작성 중).
  */
@@ -28,18 +30,15 @@ object Grammar {
         var i = 0
         while (i < lines.size) {
             when (val head = atLine(lines[i])) {
-                is AtLine.Link -> {
-                    flushText()
-                    segments += Segment.Link(head.keyword, head.title, line = i)
-                    i++
-                }
-                is AtLine.Open -> {
+                is AtLine -> {
                     flushText()
                     val start = i
                     val fields = mutableListOf<RawField>()
+                    val links = mutableListOf<Segment.Link>()
                     var blanks = 0
                     var close: Close = Close.Open
                     var end = lines.size
+                    var typingTail = false
                     i++
                     while (i < lines.size) {
                         val line = lines[i]
@@ -61,19 +60,38 @@ object Grammar {
                             i++
                             continue
                         }
+                        if (i == lines.lastIndex) {
+                            // 아직 엔터를 치지 않은 줄. 블록은 열린 채로 두고, 그 줄(과 앞의 빈 줄)은 블록 밖에 둔다.
+                            // 엔터를 치면 문장 줄은 닫기, @ 줄은 링크로 판단한다.
+                            end = i - blanks
+                            i -= blanks
+                            typingTail = true
+                            break
+                        }
+                        val link = atLine(line)
+                        if (link != null) {
+                            // 열린 블록 안의 @ 줄은 링크. 블록은 닫지 않는다.
+                            blanks = 0
+                            links += Segment.Link(link.keyword, link.title, line = i)
+                            i++
+                            continue
+                        }
                         // 블록 끝. 빈 줄 하나가 앞에 있었다면 그 빈 줄은 본문 쪽으로 돌려준다.
-                        close = if (atLine(line) != null) Close.NextAt else Close.PlainLine
+                        close = Close.PlainLine
                         end = i - blanks
                         i -= blanks
                         break
                     }
-                    if (close == Close.Open) {
+                    if (close == Close.Open && i >= lines.size) {
                         // 끝까지 닫히지 않았다. 끝에 붙은 빈 줄 하나는 블록에 넣지 않는다.
                         end = lines.size - blanks
                     }
-                    segments += Segment.Block(head.keyword, head.title, fields, close, startLine = start, endLine = end)
-                    // Open/NextAt/PlainLine이면 i가 다음에 읽을 줄을 가리킨다.
-                    if (close == Close.Open) i = lines.size
+                    segments += Segment.Block(head.keyword, head.title, fields, links, close, startLine = start, endLine = end)
+                    if (typingTail) {
+                        // 쓰는 중인 줄은 새 블록을 열지 않는다. 남은 줄은 그대로 본문.
+                        while (i < lines.size) text += lines[i++]
+                    }
+                    // 그 밖에는 i가 다음에 읽을 줄(블록 밖)을 가리킨다.
                 }
                 null -> {
                     text += lines[i]
@@ -87,7 +105,12 @@ object Grammar {
 
     /** 양식을 부를 때 `@키워드 타이틀` 줄 아래에 넣을 줄들. 값 자리는 비운다. */
     fun templateLines(fields: List<TemplateField>): List<String> =
-        fields.map { "#${it.key}:${it.type.label} " }
+        fields.map { "#${it.key}:${it.type.label} " + it.startRaw }
+
+    /** 테이블 값 `크기=(32cm), 무게=()`의 키들. 모양이 틀린 조각은 건너뛴다. */
+    fun tableKeysOf(raw: String): List<String> =
+        Regex("""([^,=()\s][^,=()]*?)\s*=\s*\(""").findAll(raw).map { it.groupValues[1].trim() }
+            .filter { it.isNotEmpty() }.distinct().toList()
 
     /** 블록을 다시 문법 문장으로 펼친다. 값은 Values.format으로 만든 글자. */
     fun render(keyword: String, title: String, fields: List<RawField>): String = buildString {
@@ -100,15 +123,26 @@ object Grammar {
         }
     }
 
+    /**
+     * 보여 줄 본문. 작성 때의 `#키:자료형 값`에서 자료형을 빼고 키와 값만 남긴다.
+     */
+    fun display(body: String): String =
+        body.split('\n').joinToString("\n") { line ->
+            val field = fieldLine(line)
+            if (field == null) unescape(line)
+            else buildString {
+                append('#').append(field.key)
+                if (field.raw.isNotEmpty()) append(' ').append(field.raw)
+            }
+        }
+
     /** 본문을 보여 줄 때 `\@`, `\#`의 역슬래시를 뗀다. */
     fun unescape(text: String): String = text.replace("\\@", "@").replace("\\#", "#")
 
     // ---------- 줄 읽기 ----------
 
-    private sealed interface AtLine {
-        data class Open(val keyword: String, val title: String) : AtLine
-        data class Link(val keyword: String, val title: String) : AtLine
-    }
+    /** `@키워드 타이틀` 줄. 열린 블록이 없으면 블록을 열고, 있으면 링크가 된다. */
+    private data class AtLine(val keyword: String, val title: String)
 
     private fun atLine(line: String): AtLine? {
         val s = line.trim()
@@ -117,12 +151,8 @@ object Grammar {
         while (end < s.length && !s[end].isWhitespace() && s[end] != ':') end++
         val keyword = s.substring(1, end)
         val rest = s.substring(end)
-        return when {
-            rest.startsWith(":링크") && (rest.length == 3 || rest[3].isWhitespace()) ->
-                AtLine.Link(keyword, rest.substring(3).trim())
-            rest.startsWith(":") -> null
-            else -> AtLine.Open(keyword, rest.trim())
-        }
+        if (rest.startsWith(":")) return null
+        return AtLine(keyword, rest.trim())
     }
 
     /**
@@ -162,13 +192,16 @@ sealed interface Segment {
         val keyword: String,
         val title: String,
         val fields: List<RawField>,
+        /** 이 블록이 열려 있는 동안 엔터를 친 `@` 줄. 줄 번호는 블록 범위 안에 있다. */
+        val links: List<Link>,
         val close: Close,
         val startLine: Int,
         val endLine: Int,
     ) : Segment
 
-    data class Link(val keyword: String, val title: String, val line: Int) : Segment
+    /** 열린 블록 안의 링크 줄. 최상위 조각이 아니라 [Block.links]에만 들어간다. */
+    data class Link(val keyword: String, val title: String, val line: Int)
 }
 
-/** 블록이 무엇으로 닫혔는가. Open은 아직 작성 중. */
-enum class Close { BlankLines, NextAt, PlainLine, Open }
+/** 블록이 무엇으로 닫혔는가. Open은 아직 작성 중. 발행으로 닫는 것은 여기에 없다. */
+enum class Close { BlankLines, PlainLine, Open }
