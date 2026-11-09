@@ -114,6 +114,12 @@ service cloud.firestore {
         allow create, delete: if false;
       }
 
+      // 아카이브 번호 카운터. publishPost만 쓴다. 양식과 달리 지울 수 없어 번호가 겹치지 않는다.
+      match /archive/{keyword} {
+        allow read: if isMe(uid);
+        allow write: if false;
+      }
+
       match /templates/{keyword} {
         allow read, delete: if isMe(uid);
         allow create, update: if isMe(uid)
