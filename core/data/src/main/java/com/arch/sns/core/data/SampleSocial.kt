@@ -26,13 +26,20 @@ object SampleSocial {
             )
         } + file.posts.map { it.at(now) }
 
+        val myBookmarks = posts
+            .filter { it.authorId != ME }
+            .take(2)
+            .map { ME to it.id }
+            .toSet()
+
         return SocialSnapshot(
             currentUserId = ME,
             users = users,
             posts = posts,
             comments = file.comments.map { it.at(now) },
             likes = file.likes,
+            bookmarks = myBookmarks,
             follows = file.follows,
-        )
+        ).seedNotices(now)
     }
 }

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Arch" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Android 11 이하는 앱을 열 때 창 바탕만 보인다. 같은 바탕색으로 맞춘다. -->
+    <style name="Theme.Arch" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/arch_ground</item>
+    </style>
 </resources>

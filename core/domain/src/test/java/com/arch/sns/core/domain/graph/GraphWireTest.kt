@@ -1,0 +1,67 @@
+package com.arch.sns.core.domain.graph
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GraphWireTest {
+
+    private fun f(key: String, kind: String, value: Any?, extra: Map<String, Any?> = emptyMap()) =
+        mapOf("key" to key, "type" to (mapOf("kind" to kind) + extra), "value" to value)
+
+    @Test
+    fun readsParentLinksAndFields() {
+        val data = mapOf(
+            "keyword" to "시음",
+            "title" to "라프로익 10",
+            "archiveNo" to 3L,
+            "fields" to listOf(
+                f("위스키", "parent", mapOf("label" to "@위스키 라프로익 10", "blockId" to "w")),
+                f("페어링", "block", listOf(mapOf("label" to "@요리 봉골레", "blockId" to "v"), mapOf("label" to "@요리 라구"))),
+                f("방문", "block", mapOf("label" to "@방문 증류소", "blockId" to "s")),
+                f("노즈", "items", listOf("피트", "바다")),
+                f("도수", "percent", 40.0),
+                f("점수", "score", 4.5, mapOf("max" to 5L)),
+                f("가격", "money", 68000L, mapOf("code" to "KRW")),
+                f("곳", "place", mapOf("name" to "성수 바", "kakaoId" to "1")),
+            ),
+        )
+        val b = GraphWire.block("t1", data, 10L, 20L)
+        assertEquals("w", b.parentId)
+        assertEquals("위스키", b.parentKey)
+        assertEquals(listOf("v"), b.links[0].targetIds)
+        assertEquals("@요리 봉골레, @요리 라구", b.links[0].label)
+        assertEquals(listOf("s"), b.links[1].targetIds)
+        assertEquals(
+            listOf("피트, 바다", "40%", "4.5 / 5", "68,000원", "성수 바"),
+            b.fields.map { it.text },
+        )
+        assertEquals(3, b.archiveNo)
+        assertEquals(8, b.wire.size)
+    }
+
+    @Test
+    fun parentIdFieldWinsOverValue() {
+        val b = GraphWire.block("a", mapOf("parentId" to "p", "fields" to listOf(f("x", "parent", mapOf("label" to "@x", "blockId" to "q")))), 0, 0)
+        assertEquals("p", b.parentId)
+    }
+
+    @Test
+    fun writesLinkFields() {
+        val v = GraphBlock("v", "요리", "봉골레")
+        val r = GraphBlock("r", "요리", "라구")
+        assertEquals(mapOf("label" to "@요리 봉골레", "blockId" to "v"), GraphWire.linkField("페어링", listOf(v))["value"])
+        assertEquals(2, (GraphWire.linkField("페어링", listOf(v, r))["value"] as List<*>).size)
+        assertEquals(null, GraphWire.linkField("페어링", emptyList())["value"])
+        assertEquals(mapOf("label" to "@요리 x"), GraphWire.linkField("페어링", emptyList(), "@요리 x")["value"])
+        assertEquals("parent", (GraphWire.parentField("여행", v)["type"] as Map<*, *>)["kind"])
+    }
+
+    @Test
+    fun editableValues() {
+        assertEquals(listOf("복숭아", "꿀"), GraphWire.valueFromText("items", "복숭아, 꿀, "))
+        assertEquals(40.0, GraphWire.valueFromText("percent", "40%"))
+        assertEquals(null, GraphWire.valueFromText("number", "많이"))
+        assertTrue("text" in GraphWire.editableKinds)
+    }
+}

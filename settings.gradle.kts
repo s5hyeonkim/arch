@@ -32,8 +32,11 @@ include(
     ":core:database",
     ":core:network",
     ":core:designsystem",
+    ":core:ui",
     ":feature:feed",
     ":feature:post",
     ":feature:profile",
     ":feature:search",
+    ":feature:graph",
+    ":feature:notifications",
 )

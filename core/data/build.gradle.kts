@@ -18,6 +18,7 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:domain"))
     implementation(project(":core:database"))
     implementation(project(":core:network"))
     implementation(libs.kotlinx.coroutines.android)
@@ -25,6 +26,9 @@ dependencies {
     implementation(libs.androidx.paging.common)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.functions)
+    implementation(libs.firebase.storage)
     implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)

@@ -1,11 +1,16 @@
 package com.arch.sns.core.data
 
 import androidx.paging.PagingData
+import com.arch.sns.core.model.AppNotification
 import com.arch.sns.core.model.Comment
+import com.arch.sns.core.model.CuratorCard
+import com.arch.sns.core.model.HotItem
+import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteDraft
 import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.PostRules
 import com.arch.sns.core.model.Profile
+import com.arch.sns.core.model.User
 import kotlinx.coroutines.flow.Flow
 
 class LoadFeedUseCase(
@@ -18,6 +23,12 @@ class ObserveFeedUseCase(
     private val repository: SocialRepository,
 ) {
     operator fun invoke(): Flow<List<Post>> = repository.observeFeed()
+}
+
+class ObserveSearchCorpusUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<Post>> = repository.observeSearchCorpus()
 }
 
 class ObservePostUseCase(
@@ -38,10 +49,75 @@ class ObserveProfileUseCase(
     operator fun invoke(userId: String): Flow<Profile?> = repository.observeProfile(userId)
 }
 
+class ObserveBookmarksUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<Post>> = repository.observeBookmarks()
+}
+
+class ObserveFollowersUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(userId: String): Flow<List<FollowListEntry>> = repository.observeFollowers(userId)
+}
+
+class ObserveFollowingUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(userId: String): Flow<List<FollowListEntry>> = repository.observeFollowing(userId)
+}
+
+class ObserveNotificationsUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<AppNotification>> = repository.observeNotifications()
+}
+
+class MarkNotificationReadUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(id: String) = repository.markNotificationRead(id)
+}
+
+class ReportUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(
+        kind: com.arch.sns.core.model.ReportTargetKind,
+        targetId: String,
+        reason: com.arch.sns.core.model.ReportReason,
+        note: String,
+        postId: String? = null,
+    ): ReportResult = repository.report(kind, targetId, reason, note, postId)
+}
+
+class AppealUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(
+        kind: com.arch.sns.core.model.ReportTargetKind,
+        targetId: String,
+        text: String,
+        postId: String? = null,
+    ): ReportResult = repository.appeal(kind, targetId, text, postId)
+}
+
+class ObserveFollowingIdsUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<Set<String>> = repository.observeFollowingIds()
+}
+
 class ToggleLikeUseCase(
     private val repository: SocialRepository,
 ) {
     suspend operator fun invoke(postId: String) = repository.toggleLike(postId)
+}
+
+class ToggleBookmarkUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(postId: String) = repository.toggleBookmark(postId)
 }
 
 class ToggleFollowUseCase(
@@ -50,21 +126,27 @@ class ToggleFollowUseCase(
     suspend operator fun invoke(userId: String) = repository.toggleFollow(userId)
 }
 
+class ObserveBlockedUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<User>> = repository.observeBlocked()
+}
+
+class BlockUserUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(userId: String) = repository.block(userId)
+}
+
+class UnblockUserUseCase(
+    private val repository: SocialRepository,
+) {
+    suspend operator fun invoke(userId: String) = repository.unblock(userId)
+}
+
 class PublishPostUseCase(
     private val repository: SocialRepository,
 ) {
-    suspend operator fun invoke(body: String, tags: List<String> = emptyList()): Result<Unit> {
-        val trimmed = body.trim()
-        if (trimmed.isEmpty()) {
-            return Result.failure(IllegalArgumentException("내용을 입력해 주세요."))
-        }
-        if (trimmed.length > PostRules.MAX_LENGTH) {
-            return Result.failure(IllegalArgumentException("${PostRules.MAX_LENGTH}자까지 쓸 수 있어요."))
-        }
-        repository.publishPost(trimmed, tags.map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() })
-        return Result.success(Unit)
-    }
-
     suspend fun publish(draft: NoteDraft): Result<Unit> {
         if (!draft.hasContent) {
             return Result.failure(IllegalArgumentException("내용을 입력해 주세요."))
@@ -74,31 +156,21 @@ class PublishPostUseCase(
     }
 }
 
-class SearchPostsUseCase(
-    private val repository: SocialRepository,
-) {
-    operator fun invoke(tags: List<String>): Flow<List<Post>> {
-        val wanted = tags.map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }
-        return repository.search(wanted)
-    }
-}
-
 class ObserveDraftUseCase(
     private val local: LocalRepository,
 ) {
     operator fun invoke(): Flow<Draft> = local.observeDraft()
 }
 
-class SaveDraftUseCase(
-    private val local: LocalRepository,
-) {
-    suspend operator fun invoke(body: String, tags: List<String>) = local.saveDraft(body, tags)
-}
-
 class SaveNoteDraftUseCase(
     private val local: LocalRepository,
 ) {
-    suspend operator fun invoke(draft: NoteDraft, links: List<Pair<String, String>>) = local.saveNote(draft, links)
+    suspend operator fun invoke(
+        draft: NoteDraft,
+        links: List<Pair<String, String>>,
+        mode: String = "Inline",
+        source: String = "draft",
+    ) = local.saveNote(draft, links, mode, source)
 }
 
 class ClearDraftUseCase(
@@ -108,15 +180,42 @@ class ClearDraftUseCase(
 }
 
 class ObserveSearchHistoryUseCase(
-    private val local: LocalRepository,
+    private val recent: RecentSearchStore,
 ) {
-    operator fun invoke(): Flow<List<String>> = local.observeSearchHistory()
+    operator fun invoke(): Flow<List<String>> = recent.observe()
 }
 
 class RememberSearchUseCase(
-    private val local: LocalRepository,
+    private val recent: RecentSearchStore,
 ) {
-    suspend operator fun invoke(tags: List<String>) = local.rememberSearch(tags)
+    suspend operator fun invoke(query: String) = recent.rememberQuery(query)
+
+    suspend fun person(uid: String, handle: String, photoPath: String?) =
+        recent.rememberUser(uid, handle, photoPath)
+}
+
+class ForgetSearchUseCase(
+    private val recent: RecentSearchStore,
+) {
+    suspend operator fun invoke(query: String) = recent.forget(query)
+}
+
+class ClearSearchHistoryUseCase(
+    private val recent: RecentSearchStore,
+) {
+    suspend operator fun invoke() = recent.clear()
+}
+
+class ObserveCuratorsUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<CuratorCard>> = repository.observeCurators()
+}
+
+class ObserveHotUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<HotItem>> = repository.observeHot()
 }
 
 class AddCommentUseCase(

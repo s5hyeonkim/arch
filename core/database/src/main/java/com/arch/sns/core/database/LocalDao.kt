@@ -8,18 +8,27 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LocalDao {
-    @Query("SELECT * FROM drafts WHERE id = 0")
-    fun observeDraft(): Flow<DraftEntity?>
+    @Query("SELECT * FROM composer_draft WHERE id = 0")
+    fun observeComposerDraft(): Flow<ComposerDraftEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDraft(draft: DraftEntity)
+    suspend fun upsertComposerDraft(draft: ComposerDraftEntity)
 
-    @Query("DELETE FROM drafts")
-    suspend fun clearDraft()
+    @Query("DELETE FROM composer_draft")
+    suspend fun clearComposerDraft()
 
-    @Query("SELECT * FROM search_history ORDER BY searchedAtEpochMilli DESC LIMIT 20")
-    fun observeSearchHistory(): Flow<List<SearchHistoryEntity>>
+    @Query("SELECT * FROM local_social WHERE id = 0")
+    suspend fun loadLocalSocial(): LocalSocialEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertSearch(entry: SearchHistoryEntity)
+    suspend fun saveLocalSocial(entity: LocalSocialEntity)
+
+    @Query("DELETE FROM local_social")
+    suspend fun clearLocalSocial()
+
+    @Query("SELECT * FROM curator_forms WHERE ownerId = :ownerId")
+    suspend fun loadCuratorForms(ownerId: String): CuratorFormsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveCuratorForms(entity: CuratorFormsEntity)
 }

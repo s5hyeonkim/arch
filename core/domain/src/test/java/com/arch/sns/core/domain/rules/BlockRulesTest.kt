@@ -23,7 +23,7 @@ class BlockRulesTest {
             title = "글렌그란트 15년",
             fields = listOf(
                 RawField("바틀명", "텍스트", "글렌그란트 15년"),
-                RawField("노즈", "리스트", "[복숭아], [자두], [사과]"),
+                RawField("노즈", "리스트", "[복숭아, 자두, 사과]"),
                 RawField("도수", "백분율", "40%"),
                 RawField("점수", "점수(5)", "4.5"),
             ),
@@ -71,6 +71,7 @@ class BlockRulesTest {
     fun `글은 넷 중 하나라도 있어야 발행된다`() {
         assertEquals(listOf(PostProblem.Empty), PostRules.check(" ", "", 0, 0))
         assertTrue(PostRules.check("제목만", "", 0, 0).isEmpty())
-        assertEquals(listOf(PostProblem.TooManyPhotos), PostRules.check("", "", 6, 0))
+        assertTrue(PostRules.check("", "", 10, 0).isEmpty())
+        assertEquals(listOf(PostProblem.TooManyPhotos), PostRules.check("", "", 11, 0))
     }
 }

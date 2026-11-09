@@ -1,126 +1,349 @@
 package com.arch.sns.feature.main
 
+import com.arch.sns.core.data.toTemplateFields
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.arch.sns.core.designsystem.EditorialPaper
 import com.arch.sns.core.data.SocialGraph
-import com.arch.sns.feature.post.ComposePostRoute
-import com.arch.sns.feature.feed.EditorialFeedScreen
+import com.arch.sns.core.designsystem.ProvideEditorialImages
 import com.arch.sns.feature.feed.FeedRoute
+import com.arch.sns.feature.notifications.NotificationsRoute
+import com.arch.sns.feature.post.ComposePostRoute
 import com.arch.sns.feature.post.PostDetailRoute
-import com.arch.sns.feature.profile.EditorialProfileScreen
+import com.arch.sns.feature.profile.BlockEditRoute
+import com.arch.sns.feature.profile.BlockListRoute
+import com.arch.sns.feature.profile.FollowListRoute
+import com.arch.sns.feature.profile.FollowListTab
+import com.arch.sns.feature.profile.MyBlocksRoute
+import com.arch.sns.feature.profile.MyProfileRoute
+import com.arch.sns.feature.profile.MyTemplatesScreen
 import com.arch.sns.feature.profile.ProfileRoute
+import com.arch.sns.feature.profile.DeleteAccountRoute
+import com.arch.sns.feature.profile.EditProfileRoute
+import com.arch.sns.feature.profile.SettingsScreen
 import com.arch.sns.feature.search.SearchRoute
 
 private object Destinations {
-    const val Feed = "feed"
-    const val Me = "me"
-    const val Compose = "compose"
-    const val Search = "search"
-    const val Timeline = "timeline"
-    const val Post = "post/{postId}"
+    /** 연결 화면. 앱의 첫 화면(2026-11-09). 하단 바 없음, 상단 바는 화면이 직접(블록 만들기 · 워드마크 · 피드). */
+    const val Graph = "graph"
+    const val Post = "post/{postId}?frame={frame}&saveBlock={saveBlock}"
     const val Profile = "profile/{userId}"
+    const val Compose = "compose"
+    const val ComposeEdit = "compose/{postId}"
+    const val Settings = "settings"
+    const val EditProfile = "me/edit"
+    const val DeleteAccount = "settings/delete"
+    const val Blocked = "settings/blocked"
+    const val MyTemplates = "settings/templates"
+    const val MyBlocks = "me/blocks"
+    const val BlockEdit = "me/blocks/{blockId}"
+    const val Followers = "me/followers"
+    const val Following = "me/following"
+    const val Notifications = "notifications"
 
-    fun post(postId: String) = "post/$postId"
+    fun post(postId: String, frame: Int = 0, saveBlock: Boolean = false) = "post/$postId?frame=$frame&saveBlock=$saveBlock"
 
     fun profile(userId: String) = "profile/$userId"
+
+    fun composeEdit(postId: String) = "compose/$postId"
+
+    fun blockEdit(blockId: String) = "me/blocks/$blockId"
 }
 
 @Composable
 fun MainScreen(
     graph: SocialGraph,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val tab = AppTab.entries.find { it.route == route }
     val screenInsets = Modifier.statusBarsPadding().navigationBarsPadding()
-
-    Scaffold(
-        modifier = modifier,
-        containerColor = EditorialPaper,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = Destinations.Feed,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Destinations.Feed) {
-                EditorialFeedScreen(
-                    onCompose = { navController.navigate(Destinations.Compose) },
-                    onSearch = { navController.navigate(Destinations.Search) },
-                    onProfile = { navController.navigate(Destinations.Me) },
-                    onOpenTimeline = { navController.navigate(Destinations.Timeline) },
-                )
+    // 안 읽은 알림이 하나라도 있으면 상단바 종에 점. 읽기에 실패하면 점 없이.
+    val hasUnread by remember(graph) {
+        graph.observeNotifications()
+            .map { list -> list.any { !it.read } }
+            .distinctUntilChanged()
+            .catch { emit(false) }
+    }.collectAsState(initial = false)
+    fun openTab(next: AppTab) {
+        navController.navigate(next.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    ProvideEditorialImages {
+        Scaffold(
+            modifier = modifier,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                if (tab != null && tab != AppTab.Search) {
+                    AppTopBar(
+                        onCompose = { navController.navigate(Destinations.Compose) },
+                        onNotifications = { navController.navigate(Destinations.Notifications) },
+                        hasUnread = hasUnread,
+                    )
+                }
+            },
+            bottomBar = {
+                if (tab != null) {
+                    AppBottomBar(
+                        selected = tab,
+                        onSelect = ::openTab,
+                    )
+                }
+            },
+        ) { padding ->
+            // 블록 자료형 칩을 누르면 가리킨 블록을 시트로(명세 "블록 자료형", 2026-11-06). 모든 화면이 같이 쓴다.
+            com.arch.sns.core.ui.BlockRefSheetHost(
+                load = { blockId ->
+                    val id = com.arch.sns.core.domain.model.BlockId(blockId)
+                    graph.blocks.getForCopy(id)?.let { detail ->
+                        com.arch.sns.core.ui.BlockRefSheetData(
+                            blockId = blockId,
+                            keyword = detail.keyword,
+                            title = detail.title,
+                            fields = detail.fields.map { f ->
+                                com.arch.sns.core.domain.model.Field(
+                                    f.key,
+                                    f.type,
+                                    f.value as? com.arch.sns.core.domain.model.FieldValue
+                                        ?: com.arch.sns.core.domain.model.FieldValue.Empty,
+                                )
+                            },
+                            archive = detail.archiveNo?.let { "ARCHIVE - No.%03d".format(it) },
+                            author = detail.ownerHandle,
+                            postId = runCatching { graph.blocks.findPostWithBlock(id) }.getOrNull(),
+                        )
+                    }
+                },
+                onOpenPost = { postId -> navController.navigate(Destinations.post(postId)) },
+                // 양식 저장: 키와 자료형을 내 양식으로. 같은 키워드 양식이 있으면 한 번 더 물은 뒤 바꾼다.
+                onSaveTemplate = { data, overwrite ->
+                    val store = com.arch.sns.core.data.CuratorFormStore.get(graph.currentUserId)
+                    if (!overwrite && store.all().any { it.keyword == data.keyword }) {
+                        com.arch.sns.core.ui.TemplateSaveResult.Exists
+                    } else {
+                        val detail = graph.blocks.getForCopy(com.arch.sns.core.domain.model.BlockId(data.blockId))
+                        if (detail != null) store.save(data.keyword, detail.toTemplateFields())
+                        com.arch.sns.core.ui.TemplateSaveResult.Saved
+                    }
+                },
+            ) {
+            NavHost(
+                navController = navController,
+                startDestination = Destinations.Graph,
+                modifier = Modifier.padding(padding),
+            ) {
+                composable(Destinations.Graph) {
+                    val me by remember(graph) { graph.observeProfile(graph.currentUserId) }.collectAsState(initial = null)
+                    com.arch.sns.feature.graph.GraphRoute(
+                        repository = graph.graph,
+                        author = me?.user?.handle.orEmpty(),
+                        topBar = { onNewBlock ->
+                            AppTopBar(
+                                onCompose = onNewBlock,
+                                onNotifications = {},
+                                onFeed = { openTab(AppTab.Feed) },
+                                composeLabel = "블록 만들기",
+                            )
+                        },
+                    )
+                }
+                composable(AppTab.Feed.route) {
+                    FeedRoute(
+                        graph = graph,
+                        onCompose = { navController.navigate(Destinations.Compose) },
+                        onOpenPost = { navController.navigate(Destinations.post(it)) },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        onSaveTemplate = { id, frame -> navController.navigate(Destinations.post(id, frame, saveBlock = true)) },
+                    )
+                }
+                composable(Destinations.Notifications) {
+                    NotificationsRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onOpenPost = { navController.navigate(Destinations.post(it)) },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(AppTab.Me.route) {
+                    MyProfileRoute(
+                        graph = graph,
+                        onOpenSettings = { navController.navigate(Destinations.Settings) },
+                        onOpenEdit = { navController.navigate(Destinations.EditProfile) },
+                        onOpenBlocks = { navController.navigate(Destinations.MyBlocks) },
+                        onOpenPost = { id, frame -> navController.navigate(Destinations.post(id, frame)) },
+                        onOpenBlock = { navController.navigate(Destinations.blockEdit(it)) },
+                        onOpenFollowers = { navController.navigate(Destinations.Followers) },
+                        onOpenFollowing = { navController.navigate(Destinations.Following) },
+                    )
+                }
+                composable(Destinations.Followers) {
+                    FollowListRoute(
+                        graph = graph,
+                        initialTab = FollowListTab.Followers,
+                        onBack = { navController.popBackStack() },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.Following) {
+                    FollowListRoute(
+                        graph = graph,
+                        initialTab = FollowListTab.Following,
+                        onBack = { navController.popBackStack() },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.Settings) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenTemplates = { navController.navigate(Destinations.MyTemplates) },
+                        onOpenBlocked = { navController.navigate(Destinations.Blocked) },
+                        onDeleteAccount = { navController.navigate(Destinations.DeleteAccount) },
+                        onSignOut = onSignOut,
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.EditProfile) {
+                    EditProfileRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.DeleteAccount) {
+                    DeleteAccountRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onSignedOut = onSignOut,
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.Blocked) {
+                    BlockListRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.MyTemplates) {
+                    MyTemplatesScreen(
+                        onBack = { navController.popBackStack() },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.MyBlocks) {
+                    MyBlocksRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onOpenBlock = { navController.navigate(Destinations.blockEdit(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(
+                    route = Destinations.BlockEdit,
+                    arguments = listOf(navArgument("blockId") { type = NavType.StringType }),
+                ) { entry ->
+                    BlockEditRoute(
+                        blockId = entry.arguments?.getString("blockId").orEmpty(),
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onOpenPost = { navController.navigate(Destinations.post(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(
+                    route = Destinations.Profile,
+                    arguments = listOf(navArgument("userId") { type = NavType.StringType }),
+                ) { entry ->
+                    ProfileRoute(
+                        userId = entry.arguments?.getString("userId").orEmpty(),
+                        showBack = true,
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onOpenPost = { id, frame -> navController.navigate(Destinations.post(id, frame)) },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(
+                    route = Destinations.Post,
+                    arguments = listOf(
+                        navArgument("postId") { type = NavType.StringType },
+                        navArgument("frame") {
+                            type = NavType.IntType
+                            defaultValue = 0
+                        },
+                        navArgument("saveBlock") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                    ),
+                ) { entry ->
+                    PostDetailRoute(
+                        postId = entry.arguments?.getString("postId").orEmpty(),
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        onEdit = { navController.navigate(Destinations.composeEdit(it)) },
+                        initialFrame = entry.arguments?.getInt("frame") ?: 0,
+                        openSaveTemplate = entry.arguments?.getBoolean("saveBlock") ?: false,
+                        modifier = screenInsets,
+                    )
+                }
+                composable(AppTab.Search.route) {
+                    SearchRoute(
+                        graph = graph,
+                        onOpenPost = { id, frame -> navController.navigate(Destinations.post(id, frame)) },
+                        onOpenProfile = { navController.navigate(Destinations.profile(it)) },
+                        modifier = Modifier.statusBarsPadding(),
+                    )
+                }
+                composable(Destinations.Compose) {
+                    ComposePostRoute(
+                        graph = graph,
+                        onBack = { navController.popBackStack() },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(
+                    route = Destinations.ComposeEdit,
+                    arguments = listOf(navArgument("postId") { type = NavType.StringType }),
+                ) { entry ->
+                    ComposePostRoute(
+                        graph = graph,
+                        editPostId = entry.arguments?.getString("postId"),
+                        onBack = { navController.popBackStack() },
+                        modifier = screenInsets,
+                    )
+                }
             }
-            composable(Destinations.Timeline) {
-                FeedRoute(
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
-                    onOpenPost = { navController.navigate(Destinations.post(it)) },
-                    onOpenProfile = { navController.navigate(Destinations.profile(it)) },
-                    onCompose = { navController.navigate(Destinations.Compose) },
-                    modifier = screenInsets,
-                )
-            }
-            composable(Destinations.Me) {
-                EditorialProfileScreen(
-                    onCompose = { navController.navigate(Destinations.Compose) },
-                    onFeed = { navController.popBackStack() },
-                    onExplore = { navController.navigate(Destinations.Search) },
-                    onNotifications = { navController.navigate(Destinations.Timeline) },
-                )
-            }
-            composable(
-                route = Destinations.Profile,
-                arguments = listOf(navArgument("userId") { type = NavType.StringType }),
-            ) { entry ->
-                ProfileRoute(
-                    userId = entry.arguments?.getString("userId").orEmpty(),
-                    showBack = true,
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
-                    onOpenPost = { navController.navigate(Destinations.post(it)) },
-                    onOpenProfile = { navController.navigate(Destinations.profile(it)) },
-                    modifier = screenInsets,
-                )
-            }
-            composable(
-                route = Destinations.Post,
-                arguments = listOf(navArgument("postId") { type = NavType.StringType }),
-            ) { entry ->
-                PostDetailRoute(
-                    postId = entry.arguments?.getString("postId").orEmpty(),
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
-                    onOpenProfile = { navController.navigate(Destinations.profile(it)) },
-                    modifier = screenInsets,
-                )
-            }
-            composable(Destinations.Search) {
-                SearchRoute(
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
-                    onOpenPost = { navController.navigate(Destinations.post(it)) },
-                    onOpenProfile = { navController.navigate(Destinations.profile(it)) },
-                    modifier = screenInsets,
-                )
-            }
-            composable(Destinations.Compose) {
-                ComposePostRoute(
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
-                    modifier = screenInsets,
-                )
             }
         }
     }

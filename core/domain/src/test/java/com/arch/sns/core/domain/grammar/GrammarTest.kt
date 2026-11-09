@@ -17,23 +17,46 @@ class GrammarTest {
     private fun blocks(body: String) = Grammar.parse(body).filterIsInstance<Segment.Block>()
 
     @Test
-    fun `명세 예시를 시음 블록과 방문 링크로 읽는다`() {
+    fun `명세 예시를 시음 블록과 그 안의 방문 링크로 읽는다`() {
         val body = """
             @시음 글렌그란트 15년
             #바틀명:텍스트 글렌그란트 15년
-            #노즈:리스트 [복숭아], [자두], [사과]
+            #노즈:리스트 [복숭아, 자두, 사과]
+            @방문 메이저바
             #도수:백분율 40%
             #점수:점수(5) 4.5
-            @방문:링크 메이저바
-        """.trimIndent()
+        """.trimIndent() + "\n"
         val segments = Grammar.parse(body)
-        val block = segments[0] as Segment.Block
+        val block = segments.single() as Segment.Block
         assertEquals("시음", block.keyword)
         assertEquals("글렌그란트 15년", block.title)
         assertEquals(4, block.fields.size)
         assertEquals(RawField("점수", "점수(5)", "4.5"), block.fields[3])
-        assertEquals(Close.NextAt, block.close)
-        assertEquals(Segment.Link("방문", "메이저바", line = 5), segments[1])
+        assertEquals(Close.Open, block.close)
+        assertEquals(listOf(Segment.Link("방문", "메이저바", line = 3)), block.links)
+    }
+
+    @Test
+    fun `엔터를 치기 전의 @ 줄은 링크가 아니다`() {
+        val segments = Grammar.parse("@시음 글렌\n#a 1\n@방문 메이저")
+        val block = segments[0] as Segment.Block
+        assertEquals(Close.Open, block.close)
+        assertTrue(block.links.isEmpty())
+        // 쓰는 중인 @ 줄은 새 블록도 열지 않는다
+        assertEquals(Segment.Text("@방문 메이저"), segments[1])
+        assertEquals(2, segments.size)
+    }
+
+    @Test
+    fun `콜론 링크 문법은 없다`() {
+        assertTrue(Grammar.parse("@시음:링크 글렌\n").all { it is Segment.Text })
+    }
+
+    @Test
+    fun `닫힌 블록 다음의 @ 줄은 새 블록을 연다`() {
+        val two = blocks("@시음 글렌\n#a 1\n\n\n@방문 X\n")
+        assertEquals(listOf(Close.BlankLines, Close.Open), two.map { it.close })
+        assertEquals(listOf("시음", "방문"), two.map { it.keyword })
     }
 
     @Test
@@ -47,18 +70,29 @@ class GrammarTest {
     }
 
     @Test
-    fun `일반 문장 줄이 오면 닫히고 그 줄은 본문으로 남는다`() {
-        val segments = Grammar.parse("첫 문단\n@시음 글렌\n#도수 40\n오늘은 비가 왔다")
+    fun `일반 문장 줄에서 엔터를 치면 닫히고 그 줄은 본문으로 남는다`() {
+        val segments = Grammar.parse("첫 문단\n@시음 글렌\n#도수 40\n오늘은 비가 왔다\n")
         assertEquals(Segment.Text("첫 문단"), segments[0])
         assertEquals(Close.PlainLine, (segments[1] as Segment.Block).close)
-        assertEquals(Segment.Text("오늘은 비가 왔다"), segments[2])
+        assertEquals(Segment.Text("오늘은 비가 왔다\n"), segments[2])
     }
 
     @Test
-    fun `새 @ 줄이 오면 앞 블록이 닫힌다`() {
-        val two = blocks("@시음 글렌\n#도수 40\n@요리 파스타\n#시간:숫자 20")
-        assertEquals(listOf(Close.NextAt, Close.Open), two.map { it.close })
-        assertEquals(listOf("시음", "요리"), two.map { it.keyword })
+    fun `일반 문장 줄을 치는 중에는 닫히지 않는다`() {
+        val segments = Grammar.parse("@시음 글렌\n#도수 40\n오늘은 비가")
+        val b = segments[0] as Segment.Block
+        assertEquals(Close.Open, b.close)
+        assertEquals(1, b.fields.size)
+        assertEquals(2, b.endLine)
+        assertEquals(Segment.Text("오늘은 비가"), segments[1])
+    }
+
+    @Test
+    fun `열린 블록 안의 새 @ 줄은 앞 블록을 닫지 않고 링크가 된다`() {
+        val b = blocks("@시음 글렌\n#도수 40\n@요리 파스타\n#시간:숫자 20").single()
+        assertEquals(Close.Open, b.close)
+        assertEquals(listOf("도수", "시간"), b.fields.map { it.key })
+        assertEquals(listOf(Segment.Link("요리", "파스타", line = 2)), b.links)
     }
 
     @Test
@@ -70,7 +104,7 @@ class GrammarTest {
 
     @Test
     fun `블록 안에서 # 뒤가 숫자면 칸이 아니라 일반 문장이라 블록이 닫힌다`() {
-        val b = blocks("@시음 글렌\n#도수 40\n#1 추천")
+        val b = blocks("@시음 글렌\n#도수 40\n#1 추천\n")
         assertEquals(Close.PlainLine, b.single().close)
     }
 
@@ -105,9 +139,30 @@ class GrammarTest {
     }
 
     @Test
+    fun `보여 줄 본문에서는 자료형을 뺀다`() {
+        val body = """
+            메모
+            #가격:통화(원) 85,000
+            #노즈:리스트 [복숭아, 자두]
+            #메모 남긴 말
+            \@그냥
+        """.trimIndent()
+        assertEquals(
+            """
+                메모
+                #가격 85,000
+                #노즈 [복숭아, 자두]
+                #메모 남긴 말
+                @그냥
+            """.trimIndent(),
+            Grammar.display(body),
+        )
+    }
+
+    @Test
     fun `값을 글자로 되돌리면 다시 같은 값으로 읽힌다`() {
         val cases = listOf(
-            FieldType.Items to "[복숭아, 잼], [자두]",
+            FieldType.Items to "[복숭아, 잼, 자두]",
             FieldType.Percent to "46.3%",
             FieldType.Score(5) to "4.5",
             FieldType.Currency(com.arch.sns.core.domain.model.CurrencyCode.USD) to "12.50",

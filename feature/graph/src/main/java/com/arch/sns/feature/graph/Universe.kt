@@ -1,0 +1,261 @@
+package com.arch.sns.feature.graph
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import com.arch.sns.core.domain.graph.ConnectionGraph
+import com.arch.sns.core.domain.graph.GraphLayout
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sin
+
+/** 화면 카메라. 세계 좌표 (x, y)가 화면 가운데, s는 세계 1 단위의 px. */
+@Stable
+class Camera {
+    var x by mutableFloatStateOf(0f)
+    var y by mutableFloatStateOf(0f)
+    var s by mutableFloatStateOf(1f)
+
+    fun toScreen(wx: Float, wy: Float, w: Float, h: Float) = Offset((wx - x) * s + w / 2, (wy - y) * s + h / 2)
+
+    fun zoomAt(factor: Float, sx: Float, sy: Float, w: Float, h: Float) {
+        val wx = (sx - w / 2) / s + x
+        val wy = (sy - h / 2) / s + y
+        s = (s * factor).coerceIn(0.02f, 8f)
+        x = wx - (sx - w / 2) / s
+        y = wy - (sy - h / 2) / s
+    }
+}
+
+enum class Level { Far, Galaxy, Close }
+
+/** 확대 단계: 껍질 간격이 화면에서 몇 px인가. */
+fun levelOf(layout: GraphLayout, cam: Camera): Level {
+    val gap = layout.shellGap * cam.s
+    return when {
+        gap < 5f -> Level.Far
+        gap < 20f -> Level.Galaxy
+        else -> Level.Close
+    }
+}
+
+/** 찾은 곳 둘레에 화면 블록 수가 count개쯤 들어오는 배율(위치 보기). */
+fun scaleFor(layout: GraphLayout, id: String, t: Float, w: Float, h: Float, count: Int = 19): Float {
+    val (bx, by) = layout.position(id, t) ?: return 1f
+    val th = layout.blocks.keys.filter { it != id }.mapNotNull { other ->
+        val (x, y) = layout.position(other, t) ?: return@mapNotNull null
+        min(w * 0.5f / maxOf(1e-3f, abs(x - bx)), h * 0.5f / maxOf(1e-3f, abs(y - by)))
+    }.sortedDescending()
+    return (th.getOrNull(minOf(count - 1, th.lastIndex)) ?: 1f).times(0.999f).coerceIn(0.05f, 6f)
+}
+
+/**
+ * 전체 화면(명세 "우주 보기"). Canvas 하나에 그린다: 은하·들판, 키워드 구름, 껍질, 상위·링크 곡선과 흐르는 점, 블록, 이름.
+ * [simT]는 회전 시간, [flowT]는 흐르는 점 시간(초). 블록을 누르면 [onTap].
+ */
+@Composable
+fun Universe(
+    graph: ConnectionGraph,
+    layout: GraphLayout,
+    camera: Camera,
+    simT: State<Float>,
+    flowT: State<Float>,
+    motion: Boolean,
+    highlight: String?,
+    onTap: (String?) -> Unit,
+    onCounts: (Int, Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    val nameStyle = TextStyle(color = GraphColors.label.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val tapHandler by rememberUpdatedState(onTap)
+    val countsHandler by rememberUpdatedState(onCounts)
+    var frame = 0
+
+    Canvas(
+        modifier
+            .pointerInput(layout) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    camera.x -= pan.x / camera.s
+                    camera.y -= pan.y / camera.s
+                    if (zoom != 1f) camera.zoomAt(zoom, centroid.x, centroid.y, size.width.toFloat(), size.height.toFloat())
+                }
+            }
+            .pointerInput(layout, graph) {
+                detectTapGestures { p ->
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    var best: String? = null
+                    var bd = 24f * density
+                    for (id in layout.blocks.keys) {
+                        val (x, y) = layout.position(id, simT.value) ?: continue
+                        val o = camera.toScreen(x, y, w, h)
+                        val d = hypot(o.x - p.x, o.y - p.y)
+                        if (d < bd) { bd = d; best = id }
+                    }
+                    if (best == null && levelOf(layout, camera) == Level.Far) {
+                        // 멀리서 은하를 누르면 그 은하로 확대
+                        layout.galaxies.firstOrNull { g ->
+                            val o = camera.toScreen(g.x, g.y, w, h)
+                            hypot(o.x - p.x, o.y - p.y) < g.radius * camera.s
+                        }?.let { g ->
+                            camera.x = g.x; camera.y = g.y; camera.s = min(w, h) * 0.46f / g.radius
+                            return@detectTapGestures
+                        }
+                    }
+                    tapHandler(best)
+                }
+            },
+    ) {
+        val t = simT.value
+        val ft = flowT.value
+        val w = size.width
+        val h = size.height
+        drawRect(
+            Brush.radialGradient(
+                listOf(GraphColors.canvasGlow, GraphColors.canvasEdge),
+                center = Offset(w / 2, h * 0.45f),
+                radius = maxOf(w, h) * 0.8f,
+            ),
+        )
+        val level = levelOf(layout, camera)
+        val s = camera.s
+        val visible = layout.galaxies.filter { g ->
+            val o = camera.toScreen(g.x, g.y, w, h)
+            val r = g.radius * s
+            o.x + r > -40 && o.x - r < w + 40 && o.y + r > -40 && o.y - r < h + 40
+        }
+        // 구름과 껍질
+        for (g in visible) {
+            if (g.isField) {
+                val o = camera.toScreen(g.x, g.y, w, h)
+                drawCircle(GraphColors.muted.copy(alpha = 0.25f), g.radius * s, o, style = Stroke(1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 10f))))
+            }
+            layout.clouds[g.index].forEachIndexed { ci, c ->
+                val (cx, cy) = layout.cloudCenter(g.index, ci, t)
+                val o = camera.toScreen(cx, cy, w, h)
+                val r = c.radius * s
+                if (r < 1f) return@forEachIndexed
+                val col = GraphColors.keyword(c.keyword)
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.26f), col.copy(alpha = 0.10f), col.copy(alpha = 0f)), center = o, radius = r), r, o)
+                if (level != Level.Far) {
+                    for (n in 1..minOf(c.shellCount, 7)) drawCircle(col.copy(alpha = 0.10f), layout.shellGap * n * s, o, style = Stroke(1f))
+                }
+            }
+        }
+        // 화면 자리
+        val pos = HashMap<String, Offset>()
+        val visibleIdx = visible.map { it.index }.toSet()
+        for ((id, p) in layout.blocks) {
+            if (p.galaxy !in visibleIdx) continue
+            val (x, y) = layout.position(id, t) ?: continue
+            pos[id] = camera.toScreen(x, y, w, h)
+        }
+        // 상위·링크 곡선과 흐르는 점(제공한 블록 → 요청한 블록)
+        if (level != Level.Far) {
+            var i = 0
+            for (b in graph.blocks) {
+                val to = pos[b.id] ?: continue
+                val parent = graph.parentOf(b)
+                if (parent != null) pos[parent.id]?.let { from -> curve(from, to, 0.16f, b.id == highlight || parent.id == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                for ((target, _) in graph.linkTargets(b)) {
+                    val from = pos[target.id] ?: continue
+                    curve(from, to, -0.28f, b.id == highlight || target.id == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
+                }
+            }
+        }
+        // 블록
+        val sz = kotlin.math.sqrt(s).coerceIn(0.6f, 1.6f)
+        var shown = 0
+        for ((id, o) in pos) {
+            if (o.x < -10 || o.x > w + 10 || o.y < -10 || o.y > h + 10) continue
+            val b = graph.byId[id] ?: continue
+            shown++
+            val links = graph.linkCount(b)
+            val dust = layout.blocks[id]?.dust == true
+            val r = (if (dust) 1f else 1.6f + minOf(links, 8) * 0.45f) * sz * (if (level == Level.Far) 0.7f else 1f) * density
+            val col = GraphColors.keyword(b.keyword)
+            if (id == highlight) drawCircle(GraphColors.label, r + 4 * density, o, style = Stroke(1.5f * density))
+            if (level != Level.Far && links >= 3) {
+                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = o, radius = r * 3), r * 3, o)
+            }
+            drawCircle(col, r, o)
+            if (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight))) {
+                val text = measurer.measure(b.title.take(24), labelStyle)
+                drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density))
+            }
+        }
+        // 멀리서는 은하 이름
+        if (level == Level.Far) {
+            for (g in visible) {
+                if (g.isField || g.radius * s < 26 || g.name.isBlank()) continue
+                val o = camera.toScreen(g.x, g.y, w, h)
+                val text = measurer.measure(g.name.take(20), nameStyle)
+                drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + g.radius * s + 4 * density))
+            }
+        }
+        if (frame++ % 15 == 0) {
+            var links = 0
+            for (b in graph.blocks) {
+                if (b.id !in pos) continue
+                graph.parentOf(b)?.let { if (it.id in pos) links++ }
+                links += graph.linkTargets(b).count { it.first.id in pos }
+            }
+            val galaxies = visible.count { g -> !g.isField && layout.blocks.values.any { it.galaxy == g.index && it.id in pos } }
+            countsHandler(shown, galaxies, links)
+        }
+    }
+}
+
+/** 두 점 사이 2차 곡선과, 그 위를 지나가는 점(3초에 한 번, 시작 시점은 곡선마다 다르게). */
+internal fun DrawScope.curve(
+    from: Offset,
+    to: Offset,
+    bend: Float,
+    hot: Boolean,
+    color: androidx.compose.ui.graphics.Color,
+    flowT: Float,
+    seed: Int,
+    motion: Boolean,
+    alpha: Float,
+) {
+    val mx = (from.x + to.x) / 2
+    val my = (from.y + to.y) / 2
+    val c = Offset(mx - (to.y - from.y) * bend, my + (to.x - from.x) * bend)
+    val path = Path().apply { moveTo(from.x, from.y); quadraticTo(c.x, c.y, to.x, to.y) }
+    drawPath(path, if (hot) color.copy(alpha = 0.9f) else GraphColors.edge.copy(alpha = alpha), style = Stroke(if (hot) 1.6f * density else 1f * density))
+    if (!motion) return
+    val phase = ((seed * 0.6180339f) % 1f)
+    val u = ((flowT / 3f + phase) % 1f)
+    val p = quadPoint(from, c, to, u)
+    val fade = sin(PI.toFloat() * u)
+    drawCircle(color.copy(alpha = (if (hot) 1f else 0.75f) * fade), (if (hot) 2.6f else 1.8f) * density, p)
+}
+
+internal fun quadPoint(a: Offset, c: Offset, b: Offset, t: Float): Offset {
+    val u = 1 - t
+    return Offset(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y)
+}

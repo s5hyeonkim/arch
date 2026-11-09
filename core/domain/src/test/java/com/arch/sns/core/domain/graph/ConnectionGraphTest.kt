@@ -1,0 +1,142 @@
+package com.arch.sns.core.domain.graph
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConnectionGraphTest {
+
+    private fun b(
+        id: String,
+        kw: String,
+        title: String = id,
+        parent: String? = null,
+        links: List<String> = emptyList(),
+        fields: List<GraphField> = emptyList(),
+        created: Long = 0L,
+        updated: Long = 0L,
+    ) = GraphBlock(
+        id = id, keyword = kw, title = title, parentId = parent, parentKey = parent?.let { "상위" },
+        links = if (links.isEmpty()) emptyList() else listOf(GraphLink("페어링", links)),
+        fields = fields, createdAt = created, updatedAt = updated,
+    )
+
+    private val laphroaig = listOf(
+        b("d", "증류소", "라프로익"),
+        b("w", "위스키", "라프로익 10", parent = "d"),
+        b("t1", "시음", "라프로익 10", parent = "w", created = 1, fields = listOf(GraphField("노즈", "피트, 바다"))),
+        b("t2", "시음", "라프로익10", parent = "w", created = 2, fields = listOf(GraphField("노즈", "복숭아"))),
+        b("p", "구매", "라프로익 10", parent = "w"),
+        b("v", "요리", "봉골레", links = listOf("t1")),
+        b("e1", "전시", "모네"),
+        b("e2", "전시", "후기 인상파", links = listOf("e1")),
+        b("x", "시음", "글렌피딕 12"),
+    )
+
+    @Test
+    fun galaxiesAreLinkedGroupsAndFieldHoldsLooseBlocks() {
+        val g = ConnectionGraph(laphroaig)
+        assertEquals(3, g.galaxies.size)
+        assertEquals(setOf("d", "w", "t1", "t2", "p", "v"), g.galaxies[0].blocks.map { it.id }.toSet())
+        assertEquals(setOf("e1", "e2"), g.galaxies[1].blocks.map { it.id }.toSet())
+        assertTrue(g.galaxies[2].isField)
+        assertEquals(listOf("x"), g.galaxies[2].blocks.map { it.id })
+    }
+
+    @Test
+    fun cloudsAreKeywordsInsideAGalaxy() {
+        val g = ConnectionGraph(laphroaig)
+        val clouds = g.galaxies[0].clouds
+        assertEquals("시음", clouds.first().keyword) // 블록 수가 가장 많은 구름
+        assertEquals(setOf("증류소", "위스키", "시음", "구매", "요리"), clouds.map { it.keyword }.toSet())
+    }
+
+    @Test
+    fun bohrShellsFillTwoEightEighteen() {
+        val (shells, overflow) = Bohr.fill((1..30).toList())
+        assertEquals(listOf(2, 8, 18, 2), shells.map { it.size })
+        assertTrue(overflow.isEmpty())
+        val (_, rest) = Bohr.fill((1..285).toList())
+        assertEquals(5, rest.size)
+        assertEquals(280, Bohr.total)
+    }
+
+    @Test
+    fun innerShellHoldsTheMostLinkedBlock() {
+        val many = listOf(b("hub", "시음")) + (1..12).map { b("n$it", "시음", links = if (it <= 3) listOf("hub") else emptyList(), updated = it.toLong()) } +
+            listOf(b("o", "요리", links = listOf("hub")))
+        val g = ConnectionGraph(many)
+        val cloud = g.galaxies[0].clouds.first { it.keyword == "시음" }
+        assertEquals("hub", cloud.shells[0][0].id)
+    }
+
+    @Test
+    fun sameRecordsMatchKeywordAndTitleIgnoringSpaces() {
+        val g = ConnectionGraph(laphroaig)
+        assertEquals(listOf("t1", "t2"), g.sameRecords(g.byId.getValue("t2")).map { it.id })
+        assertTrue(g.sameRecords(g.byId.getValue("p")).isEmpty()) // 키워드가 다르면 다른 기록
+        assertTrue(g.sameRecords(g.byId.getValue("x")).isEmpty()) // 하나뿐
+    }
+
+    @Test
+    fun ancestorsAndDescendants() {
+        val g = ConnectionGraph(laphroaig)
+        assertEquals(listOf("w", "d"), g.ancestors(g.byId.getValue("t1")).map { it.id })
+        assertEquals(4, g.descendantCount(g.byId.getValue("d")))
+        assertEquals(3, g.descendantCount(g.byId.getValue("w")))
+    }
+
+    @Test
+    fun linkCountAndLinkedFrom() {
+        val g = ConnectionGraph(laphroaig)
+        val t1 = g.byId.getValue("t1")
+        assertEquals(2, g.linkCount(t1)) // 상위 1 + 나를 링크한 봉골레 1
+        assertEquals(listOf("v"), g.linkedFrom["t1"]!!.map { it.first.id })
+    }
+
+    @Test
+    fun cycleDoesNotHang() {
+        val g = ConnectionGraph(listOf(b("a", "k", parent = "b"), b("b", "k", parent = "a")))
+        assertEquals(listOf("b"), g.ancestors(g.byId.getValue("a")).map { it.id })
+        assertEquals(1, g.descendantCount(g.byId.getValue("a")))
+    }
+
+    @Test
+    fun searchGroupsByKeywordThenPlace() {
+        val g = ConnectionGraph(laphroaig)
+        val hits = g.search("라프 로익")
+        val byKw = ConnectionGraph.groupByKeyword(hits)
+        assertEquals("@시음", byKw.first().name)
+        val places = ConnectionGraph.groupByPlace(hits, "시음")
+        assertEquals(listOf(ConnectionGraph.TITLE), places.map { it.name })
+        val peach = ConnectionGraph.groupByPlace(g.search("복숭아"), "시음")
+        assertEquals(listOf("#노즈"), peach.map { it.name })
+        assertTrue(g.search("  ").isEmpty())
+        // 링크 칸의 글자(가리킨 블록 이름)로도 찾는다
+        assertEquals(listOf("v"), g.search("라프로익10").filter { it.block.keyword == "요리" }.map { it.block.id })
+    }
+
+    @Test
+    fun layoutIsStableAndRotates() {
+        val g = ConnectionGraph(laphroaig)
+        val a = GraphLayout(g)
+        val b2 = GraphLayout(ConnectionGraph(laphroaig))
+        assertEquals(a.position("t1", 0f), b2.position("t1", 0f))
+        assertTrue(a.position("t1", 0f) != a.position("t1", 10f))
+        assertEquals(a.blocks.keys, laphroaig.map { it.id }.toSet())
+        // 은하는 서로 겹치지 않는다
+        val gs = a.galaxies
+        for (i in gs.indices) for (j in i + 1 until gs.size) {
+            val d = kotlin.math.hypot(gs[i].x - gs[j].x, gs[i].y - gs[j].y)
+            assertTrue(d >= gs[i].radius + gs[j].radius)
+        }
+    }
+
+    @Test
+    fun emptyGraph() {
+        val g = ConnectionGraph(emptyList())
+        assertTrue(g.galaxies.isEmpty())
+        val l = GraphLayout(g)
+        assertEquals(4, l.bounds().size)
+    }
+}

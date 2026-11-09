@@ -33,21 +33,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arch.sns.feature.feed.R
 import com.arch.sns.core.designsystem.AssetIcon
-import com.arch.sns.core.designsystem.EditorialInk
-import com.arch.sns.core.designsystem.EditorialInkSoft
-import com.arch.sns.core.designsystem.EditorialLine
-import com.arch.sns.core.designsystem.EditorialLineSoft
-import com.arch.sns.core.designsystem.EditorialMist
-import com.arch.sns.core.designsystem.EditorialMute
-import com.arch.sns.core.designsystem.EditorialPaper
-import com.arch.sns.core.designsystem.EditorialTerracotta
-import com.arch.sns.core.designsystem.Powder
 import com.arch.sns.core.designsystem.FramedImage
-import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.PhotoFrame
+import com.arch.sns.core.designsystem.ReactionIcon
+import com.arch.sns.core.designsystem.ReactionKind
+import com.arch.sns.core.designsystem.SerifFamily
+import com.arch.sns.core.ui.BlockCard
+import androidx.compose.material3.MaterialTheme
 
 private val CardShape = RoundedCornerShape(2.dp)
-private val Hairline = Powder.outlineVariant.copy(alpha = 0.2f)
 
 @Composable
 fun AuthorHeader(
@@ -71,7 +65,7 @@ fun AuthorHeader(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .border(1.dp, EditorialLine, CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                     .padding(2.5.dp)
                     .clip(CircleShape),
             ) {
@@ -88,7 +82,7 @@ fun AuthorHeader(
                 ) {
                     Text(
                         text = author.handle,
-                        color = EditorialInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
@@ -97,14 +91,14 @@ fun AuthorHeader(
                     )
                     Text(
                         text = author.time,
-                        color = EditorialMute,
+                        color = MaterialTheme.colorScheme.outline,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                     )
                 }
                 Text(
                     text = author.role,
-                    color = EditorialInkSoft,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 16.5.sp,
                 )
@@ -134,7 +128,7 @@ fun AuthorHeader(
         Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(EditorialLineSoft),
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     )
 }
 
@@ -142,12 +136,12 @@ fun AuthorHeader(
 private fun FollowChip(following: Boolean, onClick: () -> Unit) {
     Text(
         text = if (following) "팔로잉" else "팔로우+",
-        color = if (following) EditorialInkSoft else EditorialInk,
+        color = if (following) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         fontWeight = if (following) FontWeight.Medium else FontWeight.Normal,
         fontSize = 11.sp,
         lineHeight = 16.5.sp,
         modifier = Modifier
-            .border(1.dp, if (following) EditorialLine else EditorialInk, CircleShape)
+            .border(1.dp, if (following) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.onSurface, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 5.dp),
     )
@@ -158,7 +152,7 @@ fun ArticleTitle(title: String, deck: String, titleSize: Int = 26) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium,
             fontSize = titleSize.sp,
             lineHeight = if (titleSize >= 26) 33.8.sp else 32.5.sp,
@@ -166,7 +160,7 @@ fun ArticleTitle(title: String, deck: String, titleSize: Int = 26) {
         )
         Text(
             text = deck,
-            color = EditorialInkSoft,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
             lineHeight = 22.75.sp,
@@ -186,9 +180,9 @@ fun MagazinePhoto(
             .fillMaxWidth()
             .aspectRatio(4f / 5f)
             .shadow(1.dp, CardShape)
-            .border(1.dp, EditorialLineSoft, CardShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CardShape)
             .clip(CardShape)
-            .background(EditorialMist),
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         FramedImage(
             resId = resId,
@@ -219,12 +213,12 @@ fun ActionBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            CountAction("ic_like.svg", 16.667.dp, 15.292.dp, counts.likes, "좋아요", onLike, if (liked) EditorialTerracotta else null)
+            CountAction("ic_like.svg", 16.667.dp, 15.292.dp, counts.likes, "좋아요", onLike, reaction = ReactionKind.Like to liked)
             CountAction("ic_comment.svg", 16.667.dp, 16.667.dp, counts.comments, "댓글", onComment)
             CountAction("ic_share.svg", 15.dp, 16.667.dp, counts.shares, "공유", onShare)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconHit("ic_bookmark.svg", 11.667.dp, 15.dp, "보관", onBookmark, if (saved) EditorialInk else null)
+            IconHit("ic_bookmark.svg", 11.667.dp, 15.dp, "저장", onBookmark, reaction = ReactionKind.Save to saved)
             IconHit("ic_collect.svg", 15.dp, 16.667.dp, "전달", onCollect)
         }
     }
@@ -239,14 +233,19 @@ private fun CountAction(
     description: String,
     onClick: () -> Unit,
     tint: Color? = null,
+    reaction: Pair<ReactionKind, Boolean>? = null,
 ) {
     Row(
         modifier = Modifier.clickable(onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AssetIcon(icon, width, height, description, tint = tint)
-        Text(text = count.toString(), color = EditorialInk, fontSize = 13.sp, lineHeight = 19.5.sp)
+        if (reaction != null) {
+            ReactionIcon(reaction.first, reaction.second, description, Modifier.size(width, height))
+        } else {
+            AssetIcon(icon, width, height, description, tint = tint)
+        }
+        Text(text = count.toString(), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, lineHeight = 19.5.sp)
     }
 }
 
@@ -258,6 +257,7 @@ private fun IconHit(
     description: String,
     onClick: () -> Unit,
     tint: Color? = null,
+    reaction: Pair<ReactionKind, Boolean>? = null,
 ) {
     Box(
         modifier = Modifier
@@ -265,7 +265,11 @@ private fun IconHit(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        AssetIcon(icon, width, height, description, tint = tint)
+        if (reaction != null) {
+            ReactionIcon(reaction.first, reaction.second, description, Modifier.size(width, height))
+        } else {
+            AssetIcon(icon, width, height, description, tint = tint)
+        }
     }
 }
 
@@ -277,11 +281,12 @@ fun SocialFooter(proof: ProofLine, comment: CommentSnippet, onMore: () -> Unit) 
             .padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text = proofText(proof), fontSize = 11.sp, lineHeight = 16.5.sp)
-        Text(text = commentText(comment), fontSize = 12.sp, lineHeight = 19.5.sp)
+        val colors = MaterialTheme.colorScheme
+        Text(text = proofText(proof, colors), fontSize = 11.sp, lineHeight = 16.5.sp)
+        Text(text = commentText(comment, colors), fontSize = 12.sp, lineHeight = 19.5.sp)
         Text(
             text = comment.more,
-            color = EditorialMute,
+            color = MaterialTheme.colorScheme.outline,
             fontSize = 11.sp,
             lineHeight = 16.5.sp,
             modifier = Modifier.clickable(onClick = onMore),
@@ -289,17 +294,20 @@ fun SocialFooter(proof: ProofLine, comment: CommentSnippet, onMore: () -> Unit) 
     }
 }
 
-private fun proofText(proof: ProofLine): androidx.compose.ui.text.AnnotatedString {
+private fun proofText(
+    proof: ProofLine,
+    colors: androidx.compose.material3.ColorScheme,
+): androidx.compose.ui.text.AnnotatedString {
     return androidx.compose.ui.text.buildAnnotatedString {
         proof.handles.forEachIndexed { index, handle ->
             if (index > 0) {
-                pushStyle(androidx.compose.ui.text.SpanStyle(color = EditorialInkSoft, fontWeight = FontWeight.Normal))
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Normal))
                 append(", ")
                 pop()
             }
             pushStyle(
                 androidx.compose.ui.text.SpanStyle(
-                    color = EditorialInk,
+                    color = colors.onSurface,
                     fontFamily = SerifFamily,
                     fontWeight = FontWeight.Medium,
                     fontStyle = FontStyle.Italic,
@@ -308,23 +316,26 @@ private fun proofText(proof: ProofLine): androidx.compose.ui.text.AnnotatedStrin
             append(handle)
             pop()
         }
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = EditorialInkSoft, fontWeight = FontWeight.Medium))
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Medium))
         append(proof.middle)
         pop()
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = EditorialInk, fontWeight = FontWeight.Medium))
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurface, fontWeight = FontWeight.Medium))
         append(proof.count)
         pop()
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = EditorialInkSoft, fontWeight = FontWeight.Medium))
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Medium))
         append(proof.ending)
         pop()
     }
 }
 
-private fun commentText(comment: CommentSnippet): androidx.compose.ui.text.AnnotatedString {
+private fun commentText(
+    comment: CommentSnippet,
+    colors: androidx.compose.material3.ColorScheme,
+): androidx.compose.ui.text.AnnotatedString {
     return androidx.compose.ui.text.buildAnnotatedString {
         pushStyle(
             androidx.compose.ui.text.SpanStyle(
-                color = EditorialInk,
+                color = colors.onSurface,
                 fontFamily = SerifFamily,
                 fontWeight = FontWeight.Medium,
                 fontStyle = FontStyle.Italic,
@@ -333,7 +344,7 @@ private fun commentText(comment: CommentSnippet): androidx.compose.ui.text.Annot
         append(comment.handle)
         append("  ")
         pop()
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = EditorialInkSoft, fontWeight = FontWeight.Medium))
+        pushStyle(androidx.compose.ui.text.SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Medium))
         append(comment.body)
         pop()
     }
@@ -354,7 +365,7 @@ fun WineArticle(copy: WineCopy) {
         ) {
             Text(
                 text = copy.palette,
-                color = EditorialInkSoft,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontFamily = SerifFamily,
                 fontStyle = FontStyle.Italic,
                 fontSize = 10.sp,
@@ -362,80 +373,48 @@ fun WineArticle(copy: WineCopy) {
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(12.dp)
-                    .background(Powder.surfaceContainerLowest.copy(alpha = 0.9f), CircleShape)
-                    .border(1.dp, Powder.surfaceContainerHigh.copy(alpha = 0.7f), CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.9f), CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f), CircleShape)
                     .padding(horizontal = 13.dp, vertical = 7.dp),
             )
         }
         Text(
             text = copy.text,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium,
             fontSize = 13.5.sp,
             lineHeight = 24.3.sp,
         )
-        Sheet(color = Powder.surfaceContainerLowest) {
-            ArchiveLabel(copy.keyword, copy.archive)
+        BlockCard(
+            keyword = copy.keyword.asKeyword(),
+            title = copy.bottle,
+            fields = copy.toBlockFields(),
+            archive = copy.archive,
+        )
+        Row(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AssetIcon("ic_chip.svg", 10.dp, 5.dp, contentDescription = null)
             Text(
-                text = copy.bottle,
-                color = EditorialInk,
-                fontWeight = FontWeight.Medium,
-                fontSize = 18.sp,
-                lineHeight = 24.75.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
+                text = copy.pairing,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                lineHeight = 16.5.sp,
             )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(EditorialLineSoft))
-            copy.rows.forEachIndexed { index, row ->
-                SpecRow(row.label) {
-                    SpecValue(
-                        text = row.value,
-                        weight = if (row.emphasis) FontWeight.Medium else FontWeight.Normal,
-                        size = if (index == 0 && !row.emphasis) 13 else 12,
-                    )
-                }
-            }
-            SpecRow("점수") {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = copy.score,
-                        color = EditorialInk,
-                        fontFamily = SerifFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 18.sp,
-                        lineHeight = 27.sp,
-                    )
-                    ScoreChip(copy.scoreNote)
-                }
-            }
-            copy.senses.forEach { sense -> SenseRow(sense.label, sense.tags) }
-            Row(
-                modifier = Modifier
-                    .background(EditorialMist, CircleShape)
-                    .border(1.dp, EditorialLine, CircleShape)
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AssetIcon("ic_chip.svg", 10.dp, 5.dp, contentDescription = null)
-                Text(
-                    text = copy.pairing,
-                    color = EditorialTerracotta,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    lineHeight = 16.5.sp,
-                )
-            }
         }
-        Sheet(color = Powder.surfaceContainerLow.copy(alpha = 0.7f)) {
+        Sheet(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f)) {
             ArchiveLabel(copy.recipeLabel, copy.recipeArchive)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = copy.recipeTitle,
-                        color = EditorialInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Medium,
                         fontSize = 17.sp,
                         lineHeight = 24.75.sp,
@@ -447,7 +426,7 @@ fun WineArticle(copy: WineCopy) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = copy.recipeScore,
-                        color = EditorialInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
@@ -457,16 +436,16 @@ fun WineArticle(copy: WineCopy) {
                     ScoreChip(copy.recipeScoreNote)
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(EditorialLineSoft))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
             Text(
                 text = copy.recipeText,
-                color = EditorialInkSoft,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 19.5.sp,
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = copy.ingredientsLabel, color = EditorialMute, fontSize = 11.sp, lineHeight = 16.5.sp)
+                Text(text = copy.ingredientsLabel, color = MaterialTheme.colorScheme.outline, fontSize = 11.sp, lineHeight = 16.5.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     copy.ingredients.forEach { ingredient ->
                         MetaChip(ingredient, emphasis = true)
@@ -496,7 +475,7 @@ fun ObjectArticle(copy: ObjectCopy) {
                     .align(Alignment.BottomCenter)
                     .padding(12.dp)
                     .fillMaxWidth()
-                    .border(1.dp, Powder.surfaceContainerHigh.copy(alpha = 0.8f), CardShape)
+                    .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f), CardShape)
                     .padding(13.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -504,7 +483,7 @@ fun ObjectArticle(copy: ObjectCopy) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = copy.captionTitle,
-                        color = EditorialInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = SerifFamily,
                         fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
@@ -512,14 +491,14 @@ fun ObjectArticle(copy: ObjectCopy) {
                     )
                     Text(
                         text = copy.captionMeta,
-                        color = EditorialInkSoft,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                     )
                 }
                 Text(
                     text = copy.price,
-                    color = EditorialInk,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -528,44 +507,17 @@ fun ObjectArticle(copy: ObjectCopy) {
         }
         Text(
             text = copy.text,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium,
             fontSize = 13.5.sp,
             lineHeight = 24.3.sp,
         )
-        Sheet(color = Powder.surfaceContainerLowest) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = copy.keyword, color = EditorialInkSoft, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp)
-                    Text(text = copy.name, color = Powder.onSurface, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp)
-                }
-                Text(text = copy.archive, color = EditorialInkSoft, fontSize = 11.sp, lineHeight = 16.5.sp)
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Powder.surfaceContainerHigh.copy(alpha = 0.6f)))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                copy.cards.forEachIndexed { index, card ->
-                    SpecCard(
-                        Modifier.weight(1f),
-                        card.label,
-                        card.value,
-                        card.detail,
-                        valueSerif = index == 1,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(text = copy.materialLabel, color = EditorialMute, fontSize = 11.sp, lineHeight = 16.5.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    copy.tags.forEach { tag ->
-                        TagChip(tag)
-                    }
-                }
-            }
-        }
+        BlockCard(
+            keyword = copy.keyword.asKeyword(),
+            title = copy.name,
+            fields = copy.toBlockFields(),
+            archive = copy.archive,
+        )
     }
 }
 
@@ -588,7 +540,7 @@ fun RitualArticle(copy: RitualCopy) {
                     .align(Alignment.BottomCenter)
                     .padding(12.dp)
                     .fillMaxWidth()
-                    .border(1.dp, Powder.surfaceContainerHigh.copy(alpha = 0.8f), CardShape)
+                    .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f), CardShape)
                     .padding(13.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -596,7 +548,7 @@ fun RitualArticle(copy: RitualCopy) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .background(EditorialInk, CircleShape),
+                        .background(MaterialTheme.colorScheme.onSurface, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     AssetIcon("ic_play.svg", 8.708.dp, 11.083.dp, contentDescription = "음악 듣기")
@@ -604,7 +556,7 @@ fun RitualArticle(copy: RitualCopy) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = copy.track,
-                        color = EditorialInk,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontFamily = SerifFamily,
                         fontWeight = FontWeight.Medium,
                         fontStyle = FontStyle.Italic,
@@ -613,7 +565,7 @@ fun RitualArticle(copy: RitualCopy) {
                     )
                     Text(
                         text = copy.trackMeta,
-                        color = EditorialInkSoft,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                     )
@@ -628,7 +580,7 @@ fun RitualArticle(copy: RitualCopy) {
                             Modifier
                                 .width(2.dp)
                                 .height(bar.dp)
-                                .background(EditorialInkSoft, CircleShape),
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
                         )
                     }
                 }
@@ -636,47 +588,18 @@ fun RitualArticle(copy: RitualCopy) {
         }
         Text(
             text = copy.text,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium,
             fontSize = 13.5.sp,
             lineHeight = 24.3.sp,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-        Sheet(color = Powder.surfaceContainerLowest) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = copy.keyword, color = EditorialInkSoft, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp)
-                    Text(text = copy.name, color = Powder.onSurface, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp)
-                }
-                Text(text = copy.archive, color = EditorialInkSoft, fontSize = 11.sp, lineHeight = 16.5.sp)
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Powder.surfaceContainerHigh.copy(alpha = 0.6f)))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(text = copy.sensesLabel, color = EditorialMute, fontSize = 11.sp, lineHeight = 16.5.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    copy.tags.forEach { tag -> TagChip(tag) }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(width = 1.dp, color = Hairline)
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                copy.metrics.forEachIndexed { index, metric ->
-                    Metric(
-                        metric.label,
-                        metric.value,
-                        drawEnd = index < copy.metrics.lastIndex,
-                    )
-                }
-            }
-        }
+        BlockCard(
+            keyword = copy.keyword.asKeyword(),
+            title = copy.name,
+            fields = copy.toBlockFields(),
+            archive = copy.archive,
+        )
     }
 }
 
@@ -686,7 +609,7 @@ private fun Sheet(color: Color, content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .shadow(1.dp, CardShape)
-            .border(1.dp, EditorialLine, CardShape)
+            .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CardShape)
             .background(color, CardShape)
             .padding(21.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -699,12 +622,12 @@ private fun ArchiveLabel(leading: String, archive: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
             text = leading,
-            color = EditorialInkSoft,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             lineHeight = 15.sp,
             letterSpacing = 1.sp,
         )
-        Text(text = archive, color = EditorialInkSoft, fontSize = 11.sp, lineHeight = 16.5.sp)
+        Text(text = archive, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.5.sp)
     }
 }
 
@@ -715,7 +638,7 @@ private fun SpecRow(label: String, value: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, color = EditorialInkSoft, fontSize = 13.sp, lineHeight = 17.88.sp)
+        Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.88.sp)
         value()
     }
 }
@@ -724,7 +647,7 @@ private fun SpecRow(label: String, value: @Composable () -> Unit) {
 private fun SpecValue(text: String, weight: FontWeight = FontWeight.Normal, size: Int = 13) {
     Text(
         text = text,
-        color = EditorialInkSoft,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = weight,
         fontSize = size.sp,
         lineHeight = if (size == 13) 17.88.sp else 18.sp,
@@ -736,12 +659,12 @@ private fun SpecValue(text: String, weight: FontWeight = FontWeight.Normal, size
 private fun ScoreChip(text: String) {
     Text(
         text = text,
-        color = EditorialInkSoft,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 11.sp,
         lineHeight = 16.5.sp,
         modifier = Modifier
-            .background(EditorialMist, CardShape)
-            .border(1.dp, EditorialLineSoft, CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, CardShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CardShape)
             .padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
@@ -757,7 +680,7 @@ private fun SenseRow(label: String, tags: List<String>) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, color = EditorialInkSoft, fontSize = 13.sp, lineHeight = 17.9.sp)
+        Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.9.sp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -765,20 +688,20 @@ private fun SenseRow(label: String, tags: List<String>) {
             tags.forEach { TagChip(it) }
         }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)))
 }
 
 @Composable
 private fun TagChip(text: String) {
     Text(
         text = text,
-        color = EditorialInk,
+        color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.5.sp,
         modifier = Modifier
-            .background(EditorialMist, CardShape)
-            .border(1.dp, EditorialLine, CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, CardShape)
+            .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CardShape)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
@@ -787,13 +710,13 @@ private fun TagChip(text: String) {
 private fun MetaChip(text: String, emphasis: Boolean = false) {
     Text(
         text = text,
-        color = if (emphasis) EditorialInk else EditorialInkSoft,
+        color = if (emphasis) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = if (emphasis) FontWeight.Medium else FontWeight.Normal,
         fontSize = 11.sp,
         lineHeight = 16.5.sp,
         modifier = Modifier
-            .background(Powder.surfaceContainerLowest, CardShape)
-            .border(1.dp, if (emphasis) EditorialLineSoft else EditorialLine, CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest, CardShape)
+            .border(1.dp, if (emphasis) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh, CardShape)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
@@ -808,15 +731,15 @@ private fun SpecCard(
 ) {
     Column(
         modifier = modifier
-            .background(EditorialMist, CardShape)
-            .border(1.dp, Hairline, CardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, CardShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f), CardShape)
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(text = kicker, color = EditorialMute, fontSize = 10.sp, lineHeight = 15.sp)
+        Text(text = kicker, color = MaterialTheme.colorScheme.outline, fontSize = 10.sp, lineHeight = 15.sp)
         Text(
             text = value,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = if (valueSerif) FontWeight.Normal else FontWeight.Medium,
             fontFamily = if (valueSerif) SerifFamily else null,
             fontStyle = if (valueSerif) FontStyle.Italic else FontStyle.Normal,
@@ -825,7 +748,7 @@ private fun SpecCard(
         )
         Text(
             text = caption,
-            color = EditorialInkSoft,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = if (valueSerif) FontWeight.Medium else FontWeight.Normal,
             fontSize = 11.sp,
             lineHeight = 16.5.sp,
@@ -842,7 +765,7 @@ private fun Metric(label: String, value: String, drawEnd: Boolean) {
         ) {
             Text(
                 text = label,
-                color = EditorialMute,
+                color = MaterialTheme.colorScheme.outline,
                 fontWeight = FontWeight.Medium,
                 fontSize = 9.sp,
                 lineHeight = 13.5.sp,
@@ -850,7 +773,7 @@ private fun Metric(label: String, value: String, drawEnd: Boolean) {
             )
             Text(
                 text = value,
-                color = EditorialInk,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 11.sp,
                 lineHeight = 16.5.sp,
                 textAlign = TextAlign.Center,
@@ -862,7 +785,7 @@ private fun Metric(label: String, value: String, drawEnd: Boolean) {
                     .padding(start = 12.dp)
                     .width(1.dp)
                     .height(47.dp)
-                    .background(Hairline),
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
             )
         }
     }

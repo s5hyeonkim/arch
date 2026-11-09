@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,34 +31,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Image
 import com.arch.sns.feature.feed.R
 import com.arch.sns.core.designsystem.AssetIcon
-import com.arch.sns.core.designsystem.Powder
-import com.arch.sns.core.designsystem.EditorialHeader
-import com.arch.sns.core.designsystem.EditorialInk
-import com.arch.sns.core.designsystem.EditorialInkSoft
-import com.arch.sns.core.designsystem.EditorialLine
-import com.arch.sns.core.designsystem.EditorialLineSoft
-import com.arch.sns.core.designsystem.EditorialMute
-import com.arch.sns.core.designsystem.EditorialPaper
-import com.arch.sns.core.designsystem.EditorialTerracotta
 import com.arch.sns.core.designsystem.FramedImage
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.ProvideEditorialImages
-
-private enum class MagazineTab(val label: String) {
-    Feed("피드"),
-    Search("검색"),
-    Mine("마이"),
-}
+import androidx.compose.material3.MaterialTheme
 
 private data class ArticleActions(
     val id: String,
@@ -74,16 +55,13 @@ private data class ArticleActions(
 @Composable
 fun EditorialFeedScreen(
     onCompose: () -> Unit,
-    onSearch: () -> Unit,
-    onProfile: () -> Unit,
-    onOpenTimeline: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val page = remember { runCatching { FeedJson.load(context.assets) }.getOrNull() }
     if (page == null) {
-        Box(modifier.fillMaxSize().background(EditorialPaper), contentAlignment = Alignment.Center) {
-            Text("피드를 불러오지 못했어요.", color = EditorialInk)
+        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+            Text("피드를 불러오지 못했어요.", color = MaterialTheme.colorScheme.onSurface)
         }
         return
     }
@@ -97,9 +75,8 @@ fun EditorialFeedScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(EditorialPaper),
+                .background(MaterialTheme.colorScheme.background),
         ) {
-            Masthead(onCompose = onCompose, onOpenTimeline = onOpenTimeline)
             Box(Modifier.weight(1f)) {
                 FeedColumn(
                         page = page,
@@ -132,65 +109,8 @@ fun EditorialFeedScreen(
                     CommentSheet(snippet = snippet, onDismiss = { commentFor = null })
                 }
             }
-            MagazineBar(
-                selected = MagazineTab.Feed,
-                onSelect = { next ->
-                    when (next) {
-                        MagazineTab.Search -> onSearch()
-                        MagazineTab.Mine -> onProfile()
-                        MagazineTab.Feed -> Unit
-                    }
-                },
-                onCompose = onCompose,
-            )
         }
     }
-}
-
-@Composable
-private fun Masthead(onCompose: () -> Unit, onOpenTimeline: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(EditorialHeader)
-            .statusBarsPadding()
-            .height(64.dp)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        HeaderButton(onClick = onCompose, description = "새 기록") {
-            AssetIcon("ic_add.svg", 12.833.dp, 12.833.dp, contentDescription = null)
-        }
-        Image(
-            painter = painterResource(R.drawable.logo_mark),
-            contentDescription = "로고",
-            modifier = Modifier.size(64.dp),
-        )
-        HeaderButton(onClick = onOpenTimeline, description = "글 목록") {
-            AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null)
-        }
-    }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Powder.surfaceContainerHigh.copy(alpha = 0.7f)))
-}
-
-@Composable
-private fun HeaderButton(
-    onClick: () -> Unit,
-    description: String,
-    icon: @Composable () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        icon()
-    }
-    // description is announced through the icon's own content description when present.
-    if (description.isEmpty()) return
 }
 
 @Composable
@@ -257,7 +177,7 @@ private fun StoryStrip(label: String, stories: List<FeedStory>, onCompose: () ->
     ) {
         Text(
             text = label,
-            color = EditorialInkSoft,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium,
             fontSize = 12.sp,
             lineHeight = 15.sp,
@@ -269,7 +189,7 @@ private fun StoryStrip(label: String, stories: List<FeedStory>, onCompose: () ->
             }
         }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(EditorialLineSoft))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
 }
 
 @Composable
@@ -287,12 +207,12 @@ private fun StoryItem(story: StoryArchive, onClick: () -> Unit) {
                     .size(56.dp)
                     .border(
                         width = if (story.mine) 2.dp else 1.dp,
-                        color = if (story.mine) EditorialTerracotta else EditorialLine,
+                        color = if (story.mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = CircleShape,
                     )
                     .padding(if (story.mine) 4.dp else 3.dp)
                     .clip(CircleShape)
-                    .background(Powder.surfaceContainerLowest),
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
             ) {
                 FramedImage(resId = story.image, frame = story.frame, modifier = Modifier.fillMaxSize())
             }
@@ -300,17 +220,17 @@ private fun StoryItem(story: StoryArchive, onClick: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .size(width = 14.dp, height = 16.dp)
-                        .border(2.dp, EditorialPaper, CircleShape)
-                        .background(EditorialTerracotta, CircleShape),
+                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "+", color = EditorialPaper, fontSize = 8.sp, lineHeight = 12.sp)
+                    Text(text = "+", color = MaterialTheme.colorScheme.background, fontSize = 8.sp, lineHeight = 12.sp)
                 }
             }
         }
         Text(
             text = story.label,
-            color = EditorialInk,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = if (story.serifLabel) FontWeight.Normal else FontWeight.Medium,
             fontFamily = if (story.serifLabel) SerifFamily else null,
             fontStyle = if (story.serifLabel) FontStyle.Italic else FontStyle.Normal,
@@ -362,7 +282,7 @@ private fun ArticleBlock(
                     .fillMaxWidth()
                     .padding(bottom = 32.dp)
                     .height(1.dp)
-                    .background(Powder.surfaceContainerHigh.copy(alpha = 0.8f)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f)),
             )
         }
         Box {
@@ -400,59 +320,21 @@ private fun CommentSheet(snippet: CommentSnippet, onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Powder.onSurface.copy(alpha = 0.4f))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(EditorialPaper)
+                .background(MaterialTheme.colorScheme.background)
                 .clickable(onClick = {})
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 20.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = snippet.handle, color = EditorialInk, fontFamily = SerifFamily, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
-            Text(text = snippet.body, color = EditorialInkSoft, fontSize = 14.sp, lineHeight = 22.sp)
-            Text(text = "닫기", color = EditorialMute, modifier = Modifier.clickable(onClick = onDismiss))
-        }
-    }
-}
-
-@Composable
-private fun MagazineBar(
-    selected: MagazineTab,
-    onSelect: (MagazineTab) -> Unit,
-    onCompose: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(EditorialHeader)
-            .navigationBarsPadding(),
-    ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Powder.surfaceContainerHigh.copy(alpha = 0.8f)))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            BarItem(MagazineTab.Feed, selected, "ic_nav_feed.svg", 15.75.dp, 14.dp, onSelect)
-            BarItem(MagazineTab.Search, selected, "ic_nav_explore.svg", 17.5.dp, 17.5.dp, onSelect)
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(EditorialInk, CircleShape)
-                    .clickable(onClick = onCompose),
-                contentAlignment = Alignment.Center,
-            ) {
-                AssetIcon("ic_nav_add.svg", 12.833.dp, 12.833.dp, contentDescription = "기록 작성")
-            }
-            BarItem(MagazineTab.Mine, selected, "ic_nav_profile.svg", 14.dp, 14.dp, onSelect)
+            Text(text = snippet.handle, color = MaterialTheme.colorScheme.onSurface, fontFamily = SerifFamily, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
+            Text(text = snippet.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 22.sp)
+            Text(text = "닫기", color = MaterialTheme.colorScheme.outline, modifier = Modifier.clickable(onClick = onDismiss))
         }
     }
 }
@@ -477,38 +359,3 @@ private fun FeedStory.toArchive() = StoryArchive(
 )
 
 private fun FeedArticle.headline(): String = wine?.title ?: objet?.title ?: ritual?.title.orEmpty()
-
-@Composable
-private fun BarItem(
-    tab: MagazineTab,
-    selected: MagazineTab,
-    icon: String,
-    width: androidx.compose.ui.unit.Dp,
-    height: androidx.compose.ui.unit.Dp,
-    onSelect: (MagazineTab) -> Unit,
-) {
-    val active = tab == selected
-    Column(
-        modifier = Modifier
-            .width(50.dp)
-            .clickable { onSelect(tab) },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        AssetIcon(
-            name = icon,
-            width = width,
-            height = height,
-            contentDescription = null,
-            tint = if (active) EditorialInk else EditorialInkSoft,
-        )
-        Text(
-            text = tab.label,
-            color = if (active) EditorialInk else EditorialInkSoft,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 16.5.sp,
-            letterSpacing = 0.275.sp,
-        )
-    }
-}

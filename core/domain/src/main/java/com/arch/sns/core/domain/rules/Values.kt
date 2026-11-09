@@ -15,6 +15,7 @@ object Values {
         if (text.isEmpty()) return ValueResult.Ok(FieldValue.Empty)
         return when (type) {
             FieldType.Text -> text(text)
+            FieldType.Link -> url(text)
             FieldType.Items -> items(text)
             FieldType.Percent -> percent(text)
             FieldType.Number -> decimal(text)?.let { ValueResult.Ok(FieldValue.Number(it.toDouble())) }
@@ -22,6 +23,10 @@ object Values {
             is FieldType.Score -> score(type, text)
             is FieldType.Currency -> money(type, text)
             is FieldType.Table -> pairs(type, text)
+            // 본문에는 이름만. 고른 장소의 주소·좌표는 작성 상태(ComposerState.places)가 따로 붙인다.
+            FieldType.Place -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.Place(text))
+            // 본문에는 `@키워드 타이틀` 글자만. 고른 블록의 id는 작성 상태(ComposerState.blockRefs)가 따로 붙인다.
+            FieldType.BlockRef -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.BlockRef(text))
         }
     }
 
@@ -29,7 +34,8 @@ object Values {
     fun format(type: FieldType, value: FieldValue): String = when (value) {
         FieldValue.Empty -> ""
         is FieldValue.Text -> value.value
-        is FieldValue.Items -> value.items.joinToString(", ") { "[$it]" }
+        is FieldValue.Link -> value.href
+        is FieldValue.Items -> "[${value.items.joinToString(", ")}]"
         is FieldValue.Percent -> plain(value.value) + "%"
         is FieldValue.Number -> plain(value.value)
         is FieldValue.Score -> plain(value.value)
@@ -38,12 +44,27 @@ object Values {
             BigDecimal.valueOf(value.minor, digits).toPlainString()
         }
         is FieldValue.Pairs -> value.pairs.joinToString(", ") { (k, v) -> "$k=($v)" }
+        is FieldValue.Place -> value.name
+        is FieldValue.BlockRef -> value.label
     }
 
     private fun plain(number: Double): String = BigDecimal.valueOf(number).stripTrailingZeros().toPlainString()
 
     private fun text(text: String): ValueResult =
         if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.Text(text))
+
+    /** http(s) 주소. 스킴이 없으면 https:// 를 붙인다. */
+    private fun url(text: String): ValueResult {
+        if ('\n' in text) return fail(ValueError.Multiline)
+        if (text.any { it.isWhitespace() }) return fail(ValueError.NotAUrl)
+        val href = if ("://" in text) text else "https://$text"
+        val uri = runCatching { java.net.URI(href) }.getOrNull() ?: return fail(ValueError.NotAUrl)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return fail(ValueError.NotAUrl)
+        val host = uri.host ?: return fail(ValueError.NotAUrl)
+        if ('.' !in host) return fail(ValueError.NotAUrl)
+        return ValueResult.Ok(FieldValue.Link(href))
+    }
 
     private fun percent(text: String): ValueResult {
         val number = decimal(text.removeSuffix("%").trim()) ?: return fail(ValueError.NotANumber)
@@ -66,24 +87,14 @@ object Values {
         return ValueResult.Ok(FieldValue.Money(minor))
     }
 
-    /** `[복숭아], [살구, 잼]` → 두 항목. 괄호 안의 쉼표는 항목의 일부다. */
+    /** `[복숭아, 살구 잼, 자두]` → 세 항목. 괄호 안의 쉼표가 항목을 나눈다. */
     private fun items(text: String): ValueResult {
-        val items = mutableListOf<String>()
-        var i = 0
-        while (i < text.length) {
-            val c = text[i]
-            when {
-                c == ',' || c.isWhitespace() -> i++
-                c == '[' -> {
-                    val end = text.indexOf(']', i + 1)
-                    if (end < 0) return fail(ValueError.Unclosed)
-                    val item = text.substring(i + 1, end).trim()
-                    if (item.isNotEmpty()) items += item
-                    i = end + 1
-                }
-                else -> return fail(ValueError.BadList)
-            }
-        }
+        if (!text.startsWith("[")) return fail(ValueError.BadList)
+        if (!text.endsWith("]")) return fail(ValueError.Unclosed)
+        val items = text.substring(1, text.lastIndex)
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
         if (items.size > Limits.ITEMS_PER_LIST) return fail(ValueError.TooMany)
         return ValueResult.Ok(if (items.isEmpty()) FieldValue.Empty else FieldValue.Items(items))
     }
@@ -112,6 +123,8 @@ object Values {
         }
         if (pairs.isEmpty()) return ValueResult.Ok(FieldValue.Empty)
         if (pairs.size != type.pairCount) return fail(ValueError.PairCount)
+        // 양식에서 온 `키=()`만 있고 값을 하나도 안 적었으면 값 비움(2026-11-05).
+        if (pairs.all { it.second.isEmpty() }) return ValueResult.Ok(FieldValue.Empty)
         return ValueResult.Ok(FieldValue.Pairs(pairs))
     }
 
@@ -136,4 +149,5 @@ enum class ValueError(val code: String) {
     Unclosed("unclosed"),
     TooMany("too_many"),
     PairCount("pair_count"),
+    NotAUrl("not_a_url"),
 }

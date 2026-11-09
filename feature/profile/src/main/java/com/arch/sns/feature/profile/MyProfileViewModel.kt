@@ -1,0 +1,178 @@
+package com.arch.sns.feature.profile
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.arch.sns.core.data.ObserveBookmarksUseCase
+import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.domain.composer.BlockLookup
+import com.arch.sns.core.domain.composer.BlockSummary
+import com.arch.sns.core.model.Post
+import com.arch.sns.core.model.Profile
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+
+data class MyProfileUi(
+    val handle: String,
+    val displayName: String,
+    val bio: String = "",
+    val photoPath: String = "",
+    val postCount: Int,
+    val blockCount: Int,
+    val savedCount: Int,
+    val followerCount: Int,
+    val followingCount: Int,
+    val tastes: List<ProfileTaste>,
+    val filters: List<ProfileFilter>,
+    val writtenPosts: List<Post>,
+    val posts: List<ArchiveCardModel>,
+    val blocks: List<ArchiveCardModel>,
+    val saved: List<ArchiveCardModel>,
+    val underReview: Boolean = false,
+    val appealNote: String? = null,
+)
+
+data class ArchiveCardModel(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val date: String,
+    val badge: String,
+    val tone: String,
+    /** 표지 사진(글의 첫 사진 장). 없으면 null이고, 타일은 사진 대신 블록 장처럼 글자로 보인다. */
+    val photoKey: String?,
+    /** 사진 없는 타일의 블록 요약(2026-11-06): 오른쪽 위 `키워드  ARCHIVE - No.012`, 다음 줄 블록 타이틀. */
+    val blockKeyword: String? = null,
+    val blockTitle: String? = null,
+    val archiveNo: Int? = null,
+    val keywords: List<String>,
+    val liked: Boolean,
+    val saved: Boolean,
+    val isBlock: Boolean,
+    /** 좋아요 수와 담은 수(2026-11-06). 타일에 색 채운 하트·담기 기호와 함께 보인다. */
+    val likeCount: Int = 0,
+    val saveCount: Int = 0,
+)
+
+sealed interface MyProfileUiState {
+    data object Loading : MyProfileUiState
+    data class Ready(val ui: MyProfileUi) : MyProfileUiState
+    data class Error(val message: String) : MyProfileUiState
+}
+
+class MyProfileViewModel(
+    userId: String,
+    observeProfile: ObserveProfileUseCase,
+    observeBookmarks: ObserveBookmarksUseCase,
+    private val blocks: BlockLookup,
+) : ViewModel() {
+    val uiState: StateFlow<MyProfileUiState> = combine(
+        observeProfile(userId),
+        observeBookmarks(),
+    ) { profile, bookmarks -> profile to bookmarks }
+        .mapLatest { (profile, bookmarks) ->
+            if (profile == null) {
+                MyProfileUiState.Error("프로필을 불러오지 못했어요.")
+            } else {
+                val mine = runCatching { blocks.listMine() }.getOrDefault(emptyList())
+                MyProfileUiState.Ready(profile.toUi(mine, bookmarks))
+            }
+        }
+        .catch { emit(MyProfileUiState.Error(it.message ?: "프로필을 불러오지 못했어요.")) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyProfileUiState.Loading)
+}
+
+private val monthDay: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
+
+private fun Profile.toUi(blocks: List<BlockSummary>, bookmarks: List<Post>): MyProfileUi {
+    val postCards = posts.mapIndexed { index, post -> post.toCard(index, saved = post.bookmarkedByMe) }
+    val blockCards = blocks.mapIndexed { index, block -> block.toCard(index) }
+    val savedCards = bookmarks.mapIndexed { index, post -> post.toCard(index, saved = true) }
+    val tagCounts = posts
+        .flatMap { it.tags + it.blocks.map { block -> block.keyword } }
+        .groupingBy { it }
+        .eachCount()
+        .entries
+        .sortedByDescending { it.value }
+    val tastes = tagCounts.take(4).mapIndexed { index, (tag, _) ->
+        ProfileTaste(
+            label = "#$tag",
+            tone = listOf("field", "blue", "rose", "line")[index % 4],
+        )
+    }
+    val filters = listOf(ProfileFilter("all", "전체", null)) +
+        topProfileKeywords(posts).map { (keyword, count) ->
+            ProfileFilter(keyword, "@$keyword", count.toString())
+        }
+    return MyProfileUi(
+        handle = user.handle,
+        displayName = user.displayName.ifBlank { user.handle },
+        bio = user.bio,
+        photoPath = user.photoPath.orEmpty(),
+        postCount = postCount,
+        blockCount = blocks.size,
+        savedCount = bookmarks.size,
+        followerCount = followerCount,
+        followingCount = followingCount,
+        tastes = tastes,
+        filters = filters,
+        writtenPosts = posts,
+        posts = postCards,
+        blocks = blockCards,
+        saved = savedCards,
+        underReview = underReview,
+        appealNote = appealNote,
+    )
+}
+
+private fun Post.toCard(index: Int, saved: Boolean): ArchiveCardModel {
+    // 장 순서대로 첫 번째 볼 수 있는 블록
+    val cover = frames.mapNotNull { f -> f.blockId?.let { id -> blocks.find { it.id == id } } }
+        .plus(blocks).firstOrNull { !it.unavailable }
+    val badge = tags.firstOrNull() ?: blocks.firstOrNull()?.keyword ?: "글"
+    return ArchiveCardModel(
+        id = id,
+        // 제목이 없으면 비워 두고, 타일은 그 자리에 본문을 보인다(2026-11-06).
+        title = title,
+        subtitle = com.arch.sns.core.domain.grammar.Grammar.display(body).trim().take(80)
+            .ifBlank { cover?.title.orEmpty() },
+        date = createdAt.atZone(ZoneId.systemDefault()).format(monthDay),
+        badge = badge,
+        tone = listOf("blue", "rose", "stone", "field")[index % 4],
+        // 예시 사진을 임의로 붙이지 않는다(2026-11-05). 글에 올린 첫 사진만 쓴다.
+        photoKey = frames.firstOrNull { !it.photoKey.isNullOrBlank() }?.photoKey,
+        blockKeyword = cover?.keyword,
+        blockTitle = cover?.title,
+        archiveNo = cover?.archiveNo,
+        keywords = (tags + blocks.map { it.keyword }).distinct(),
+        liked = likedByMe,
+        saved = saved,
+        isBlock = false,
+        likeCount = likeCount,
+        saveCount = bookmarkCount,
+    )
+}
+
+private fun BlockSummary.toCard(index: Int): ArchiveCardModel = ArchiveCardModel(
+    id = id.value,
+    title = title.ifBlank { "(제목 없음)" },
+    subtitle = "@$keyword",
+    date = "",
+    badge = keyword,
+    tone = listOf("blue", "rose", "stone", "field")[index % 4],
+    photoKey = null,
+    blockKeyword = keyword,
+    blockTitle = title,
+    archiveNo = archiveNo,
+    keywords = listOf(keyword),
+    liked = false,
+    saved = false,
+    isBlock = true,
+)

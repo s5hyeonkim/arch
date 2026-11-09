@@ -73,6 +73,10 @@ sealed interface BlockProblem {
     data object TitleTooLong : BlockProblem {
         override val code = "title_too_long"
     }
+    /** 내 블록에 같은 키워드·타이틀이 있어 "타이틀 바꾸기"를 고름. 작성 화면만 쓴다. */
+    data object TitleTaken : BlockProblem {
+        override val code = "title_taken"
+    }
     data class Key(val key: String, val error: NameError) : BlockProblem {
         override val code get() = "key_${error.code}"
     }

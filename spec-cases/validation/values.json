@@ -5,11 +5,16 @@
     { "type": "텍스트", "input": "  ", "value": { "kind": "empty" } },
     { "type": "텍스트", "input": "두 줄\n입니다", "error": "multiline" },
 
-    { "type": "리스트", "input": "[복숭아], [자두], [사과]", "value": { "kind": "items", "value": ["복숭아", "자두", "사과"] } },
-    { "type": "리스트", "input": "[복숭아, 살구 잼], [자두]", "value": { "kind": "items", "value": ["복숭아, 살구 잼", "자두"] } },
+    { "type": "URL", "input": "https://example.com", "value": { "kind": "link", "value": "https://example.com" } },
+    { "type": "URL", "input": "maps.google.com/place", "value": { "kind": "link", "value": "https://maps.google.com/place" } },
+    { "type": "URL", "input": "javascript:alert(1)", "error": "not_a_url" },
+    { "type": "URL", "input": "주소 아님", "error": "not_a_url" },
+
+    { "type": "리스트", "input": "[복숭아, 자두, 사과]", "value": { "kind": "items", "value": ["복숭아", "자두", "사과"] } },
+    { "type": "리스트", "input": "[복숭아, 살구 잼, 자두]", "value": { "kind": "items", "value": ["복숭아", "살구 잼", "자두"] } },
     { "type": "리스트", "input": "복숭아, 자두", "error": "bad_list" },
     { "type": "리스트", "input": "[복숭아", "error": "unclosed" },
-    { "type": "리스트", "input": "[1],[2],[3],[4],[5],[6],[7],[8],[9],[10],[11],[12],[13],[14],[15],[16],[17],[18],[19],[20],[21]", "error": "too_many" },
+    { "type": "리스트", "input": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]", "error": "too_many" },
 
     { "type": "백분율", "input": "40%", "value": { "kind": "percent", "value": 40 } },
     { "type": "백분율", "input": "46.3", "value": { "kind": "percent", "value": 46.3 } },
