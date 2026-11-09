@@ -34,11 +34,12 @@
 | `profile_missing` | `failed-precondition` | 프로필을 아직 만들지 않음 | publishPost | |
 | `post_invalid` | `invalid-argument` | 빈 글, 길이·개수 초과, 요청 모양이 틀림 | publishPost, deletePost | |
 | `post_missing` | `not-found` | 글이 없음 | publishPost, deletePost | `post_invalid` |
-| `invalid_block` | `invalid-argument` | 블록의 값·타이틀·키가 규칙에 맞지 않음 | publishPost, republishBlock | |
+| `invalid_block` | `invalid-argument` | 블록의 값·타이틀·키가 규칙에 맞지 않음. `problem`: `parent_many`(상위 칸 둘 이상이거나 상위 값이 여럿), `refs_many`(블록 칸에 11개 이상), `keyword_empty`·`keyword_long`·`keyword_char`·`keyword_start`, `title_empty`·`title_long`, `key_duplicate`, `field_shape`, `fields_shape` | publishPost, republishBlock, createBlock | |
+| `block_exists` | `already-exists` | 그 블록 id가 이미 있음 | createBlock | |
 | `block_invalid` | `invalid-argument` | 블록 요청 모양이 틀림 | 블록 함수들 | |
 | `block_missing` | `not-found` | 블록이 없음 | 블록 함수들 | `block_invalid` |
-| `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 | publishPost, republishBlock | |
-| `parent_cycle` | `failed-precondition` | 상위를 따라 올라가면 이 블록이 다시 나옴(순환). 이번 글의 새 블록끼리도 검사 | publishPost, republishBlock | "상위 블록이 이 블록의 하위예요" |
+| `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 | publishPost, republishBlock, createBlock | |
+| `parent_cycle` | `failed-precondition` | 상위를 따라 올라가면 이 블록이 다시 나옴(순환). 이번 글의 새 블록끼리도 검사 | publishPost, republishBlock, createBlock | "상위 블록이 이 블록의 하위예요" |
 | `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
 | `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |
 | `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
@@ -59,10 +60,10 @@
 | `createProfile` | 로그인 | 첫 로그인 때 이름과 아이디 | 아래 |
 | `publishPost` | 2 작성 | 글 발행과 다시 발행 | 아래 |
 | `deletePost` | 3 글 상세 | 글 삭제와 연쇄 | 3단계에서 |
-| `createBlock` | 4 마이 프로필 | 글 없이 블록 만들기 | 4단계에서 |
-| `republishBlock` | 4 | 블록 다시 발행 | 4단계에서 |
+| `createBlock` | 10 연결 화면 | 글 없이 블록 만들기(블록 만들기, 하위 블록 추가) | 아래 |
+| `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
-| `deleteBlock` | 4 | 블록 삭제와 연쇄 | 4단계에서 |
+| `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
@@ -72,6 +73,30 @@
 | `appealReport` | 8 신고 | 숨겨진 내 글·블록·댓글·프로필에 이의 한 번 | 8단계에서 |
 
 좋아요·댓글·담기·팔로우·신고는 앱이 문서를 직접 쓰고(보안 규칙이 검사), 수 집계·알림·신고 판단은 트리거 함수가 합니다. 차단은 `blockUser` 함수로 합니다. 차단하면 상대가 나를 팔로우한 문서도 지워야 하는데, 그 문서는 앱이 지울 수 없기 때문입니다. 트리거는 앱과의 약속이 아니므로 여기에 적지 않습니다.
+
+## createBlock
+
+글 없이 블록 하나를 만듭니다(2026-11-09). 연결 화면의 **블록 만들기**(상단 바 `+`)와 블록 시트의 **하위 블록 추가**가 부릅니다.
+
+**요청**
+
+| 칸 | 모양 | 규칙 |
+| --- | --- | --- |
+| blockId | string | 앱이 만든 새 id. `/` 없이 64자까지. 이미 있으면 `block_exists` |
+| keyword | string | 키워드 규칙(글자로 시작, 20자, 띄어쓰기·`# @ , :` 없음) |
+| title | string | 비지 않게, 60자까지 |
+| fields | array<{key, type, value}> | 30개까지, 키는 블록 안에서 하나. 상위 칸 하나, 블록 칸은 10개까지 |
+| visibility | `public` \| `private` | 생략하면 `public` |
+
+**하는 일.** 같은 키워드·타이틀이 있으면 `name_taken`. 링크 칸(블록, 상위)은 가리킨 블록을 읽어 확인하고(상위는 내 블록만, 블록은 내 블록이나 남의 공개 블록), 못 읽으면 글자만 남깁니다. 상위를 따라 올라가 순환이면 `parent_cycle`. 아카이브 번호를 받고, `blockNames`를 예약하고, 그 키워드의 양식을 이 블록의 칸 구성으로 덮어씁니다. 글에 들어가지 않았으므로 `listable`은 false, `originPostId`는 null, 링크 수는 0입니다.
+
+**응답.** `{blockId, archiveNo}`
+
+## republishBlock
+
+**요청.** `{blockId, title?, fields?}`. 칸을 보내면(2026-11-09) 발행과 같이 정리합니다: 링크 칸 확인(위와 같음), 상위 칸 하나·블록 칸 10개 검사(`invalid_block`), 순환 검사(`parent_cycle`), `parentId` 갱신, 양식 덮어쓰기. 타이틀이 바뀌면 `blockNames`를 옮기고(겹치면 `name_taken`), 버전을 하나 올리고 이전 판을 `versions`에 남깁니다(최근 5판).
+
+**응답.** `{blockId, version, title}`
 
 ## searchPlace
 

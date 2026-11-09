@@ -58,11 +58,12 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | title | string | 예 | 타이틀, 40자 이하 |
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
-| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`, `block`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). 비운 값은 null |
+| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`, `block`, `parent`) + max, code, rows, cols 중 해당하는 것 |
+| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
-| originPostId | string | 아니오 | 처음 발행한 글. 그 글이 지워지면 null |
+| parentId | string | 아니오 | 상위 자료형 칸이 가리키는 내 블록 id(확인된 것만, 없으면 null). 발행·다시 발행·만들기 때 서버가 칸에서 뽑아 적는다. 상위 블록을 지울 때 자식을 찾는 데 쓴다(2026-11-09) |
+| originPostId | string | 아니오 | 처음 발행한 글. 글 없이 만든 블록(createBlock)이면 null. 그 글이 지워지면 null |
 | version | int | 예 | 다시 발행할 때마다 +1 |
 | archiveNo | int | 예 | 아카이브 번호. 주인이 이 키워드로 발행한 몇 번째 블록인가(1부터). 처음 발행할 때 한 번 매기고 다시 발행해도, 앞 블록이 지워져도 바뀌지 않는다. 장 크게 보기의 "키워드 ARCHIVE · No. 012" |
 | forkOf | map | 아니오 | 남의 블록을 복사해 고친 블록이면 `{blockId, ownerId}`(원작 블록과 원작자). 처음 발행 때만 적고 바뀌지 않는다. 장 머리에 `글 핸들 · 원작 원작자`(2026-11-05, 표기는 2026-11-09) |
