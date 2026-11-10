@@ -120,6 +120,16 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // 종류 색(2026-11-10): 종류 → 차례 번호(0~9). 앱이 직접 쓴다(꾸밈일 뿐 다른 데이터에 영향 없음).
+      match /settings/keywordColors {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['colors', 'updatedAt'])
+          && request.resource.data.colors is map
+          && request.resource.data.colors.size() <= 500
+          && nowStamp('updatedAt');
+      }
+
       match /templates/{keyword} {
         allow read, delete: if isMe(uid);
         allow create, update: if isMe(uid)
