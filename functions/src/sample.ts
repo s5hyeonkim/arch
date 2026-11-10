@@ -5,10 +5,10 @@ import { allocateArchiveNos, parentIdOf, writeTemplate, type PublishField } from
  * 가입하면 넣어 주는 여행 예시 블록(2026-11-10). 상위·하위·블록 링크·같은 기록을 한 번에 익히게 한다.
  * 비공개, 따로 표시하지 않는 보통 블록이라 사용자가 하나씩 고치거나 지운다.
  *
- * 여행 · 2025 일본 (조부모)
- *  └ 여행 · 교토 3박 (부모)
- *     ├ 맛집 · 이치란 라멘 (같은 기록 2번: 3주 전, 이틀 전)
- *     └ 명소 · 후시미 이나리 (블록 링크 → 최근 이치란 라멘)
+ * 여행 · 2025 서울 (조부모)
+ *  └ 여행 · 종로 2박 (부모)
+ *     ├ 맛집 · 광장시장 빈대떡 (같은 기록 2번: 3주 전, 이틀 전)
+ *     └ 명소 · 경복궁 (블록 링크 → 최근 광장시장 빈대떡)
  */
 export type SampleBlock = {
   id: string;
@@ -32,32 +32,33 @@ const ref = (kind: "parent" | "block", key: string, uid: string, b: { id: string
 /** 예시 블록 다섯 개. id는 `sample_<uid>_<이름>`이라 다시 불러도 같은 블록이다. */
 export function sampleBlocks(uid: string): SampleBlock[] {
   const id = (name: string) => `sample_${uid}_${name}`;
-  const japan = { id: id("japan"), keyword: "여행", title: "2025 일본" };
-  const kyoto = { id: id("kyoto"), keyword: "여행", title: "교토 3박" };
-  const ramen1 = { id: id("ramen1"), keyword: "맛집", title: "이치란 라멘" };
-  const ramen2 = { id: id("ramen2"), keyword: "맛집", title: "이치란 라멘" };
-  const inari = { id: id("inari"), keyword: "명소", title: "후시미 이나리" };
+  // id 이름(japan, kyoto …)은 처음 넣을 때 정한 것이라 그대로 둔다(이미 받은 계정에서 다시 넣지 않게).
+  const seoul = { id: id("japan"), keyword: "여행", title: "2025 서울" };
+  const jongno = { id: id("kyoto"), keyword: "여행", title: "종로 2박" };
+  const food1 = { id: id("ramen1"), keyword: "맛집", title: "광장시장 빈대떡" };
+  const food2 = { id: id("ramen2"), keyword: "맛집", title: "광장시장 빈대떡" };
+  const palace = { id: id("inari"), keyword: "명소", title: "경복궁" };
   return [
-    { ...japan, daysAgo: 30, fields: [text("기간", "4월 3일 – 4월 9일"), items("동행", ["친구 2명"])] },
+    { ...seoul, daysAgo: 30, fields: [text("기간", "4월 3일 – 4월 5일"), items("동행", ["친구 2명"])] },
     {
-      ...kyoto,
+      ...jongno,
       daysAgo: 29,
-      fields: [ref("parent", "여행", uid, japan), text("숙소", "기온 료칸"), money("예산", "KRW", 600000)],
+      fields: [ref("parent", "여행", uid, seoul), text("숙소", "북촌 한옥 스테이"), money("예산", "KRW", 400000)],
     },
     {
-      ...ramen1,
+      ...food1,
       daysAgo: 21,
-      fields: [ref("parent", "여행", uid, kyoto), items("메뉴", ["돈코츠 라멘", "반숙 달걀"]), money("가격", "JPY", 1290), num("점수", 4)],
+      fields: [ref("parent", "여행", uid, jongno), items("메뉴", ["녹두 빈대떡", "막걸리"]), money("가격", "KRW", 12000), num("점수", 4)],
     },
     {
-      ...ramen2,
+      ...food2,
       daysAgo: 2,
-      fields: [ref("parent", "여행", uid, kyoto), items("메뉴", ["돈코츠 라멘", "차슈 추가"]), money("가격", "JPY", 1590), num("점수", 5)],
+      fields: [ref("parent", "여행", uid, jongno), items("메뉴", ["녹두 빈대떡", "고기 완자"]), money("가격", "KRW", 15000), num("점수", 5)],
     },
     {
-      ...inari,
+      ...palace,
       daysAgo: 20,
-      fields: [ref("parent", "여행", uid, kyoto), money("입장료", "JPY", 0), ref("block", "근처 맛집", uid, ramen2), text("메모", "아침 일찍 가면 한산해요")],
+      fields: [ref("parent", "여행", uid, jongno), money("입장료", "KRW", 3000), ref("block", "근처 맛집", uid, food2), text("메모", "아침 일찍 가면 한산해요")],
     },
   ];
 }
