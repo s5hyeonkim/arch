@@ -81,7 +81,7 @@ fun MyTemplatesScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("내 블록") },
+                title = { Text("내 기록") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
@@ -103,7 +103,7 @@ fun MyTemplatesScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "저장한 블록 양식이 없습니다",
+                    text = "저장한 기록 양식이 없습니다",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -174,7 +174,7 @@ fun MyTemplatesScreen(
     confirmDelete?.let { form ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("블록 양식을 삭제할까요?") },
+            title = { Text("기록 양식을 삭제할까요?") },
             text = { Text("@${form.keyword} 양식과 칸 구성이 사라집니다.") },
             confirmButton = {
                 TextButton(
@@ -207,7 +207,7 @@ private data class DraftKey(
         val name = key.trim()
         if (name.isEmpty()) return null
         return when (kind) {
-            FieldKind.Text, FieldKind.List, FieldKind.Percent, FieldKind.Number, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef ->
+            FieldKind.Text, FieldKind.List, FieldKind.Percent, FieldKind.Number, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date ->
                 FieldForm(name, kind)
             FieldKind.Score -> FieldForm(name, kind, scoreMax = scoreMax.toIntOrNull()?.coerceAtLeast(1) ?: 5)
             FieldKind.Currency -> FieldForm(name, kind, unit = unit)
@@ -244,7 +244,8 @@ private val FormKinds = listOf(
     FieldKind.Table to "테이블",
     FieldKind.Link to "URL",
     FieldKind.Place to "장소",
-    FieldKind.BlockRef to "블록",
+    FieldKind.Date to "날짜",
+    FieldKind.BlockRef to "기록",
 )
 
 private val CurrencyUnits = listOf("원", "엔", "달러", "유로", "위안")
@@ -277,7 +278,7 @@ private fun EditTemplatePage(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("블록 양식") },
+                title = { Text("기록 양식") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
@@ -359,12 +360,12 @@ private fun EditTemplatePage(
                 )
             }
             Text(
-                text = "양식은 키와 자료형만 기억합니다. 이 키워드로 새 블록을 열면 이 칸들이 채워집니다.",
+                text = "양식은 키와 자료형만 기억합니다. 이 키워드로 새 기록을 열면 이 칸들이 채워집니다.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
             TextButton(onClick = onDelete) {
-                Text("이 블록 양식 삭제", color = colors.error)
+                Text("이 기록 양식 삭제", color = colors.error)
             }
         }
     }
@@ -506,6 +507,7 @@ private fun valueShapeOf(row: DraftKey): String = when (row.kind) {
     FieldKind.Link -> "https://"
     FieldKind.Place -> "카카오 장소"
     FieldKind.BlockRef -> "@키워드 타이틀"
+    FieldKind.Date -> "2025/04/03"
 }
 
 @Composable

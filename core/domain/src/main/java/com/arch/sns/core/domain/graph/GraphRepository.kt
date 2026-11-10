@@ -13,8 +13,11 @@ interface GraphRepository {
     /** 새 블록 id(서버 문서 id로 쓴다). */
     fun newBlockId(): String
 
-    /** 글 없이 블록 만들기(createBlock). */
-    suspend fun create(blockId: String, keyword: String, title: String, fields: List<Map<String, Any?>>): GraphWriteResult
+    /** 글 없이 블록 만들기(createBlock). [asRecord]면 이름이 같은 내 블록이 있어도 같은 기록으로 추가한다(2026-11-10). */
+    suspend fun create(blockId: String, keyword: String, title: String, fields: List<Map<String, Any?>>, asRecord: Boolean = false): GraphWriteResult
+
+    /** 블록 지우기(deleteBlock, 2026-11-10). 하위는 상위 없이 남고, 이 블록을 가리키던 링크는 글자만 남는다. */
+    suspend fun delete(blockId: String): GraphWriteResult
 
     /** 블록 다시 발행(republishBlock). 원자 보기의 편집 저장. */
     suspend fun republish(blockId: String, title: String, fields: List<Map<String, Any?>>): GraphWriteResult
@@ -29,12 +32,12 @@ sealed interface GraphWriteResult {
 
 /** 오류를 사람이 읽을 문장으로. */
 fun GraphWriteResult.Err.message(): String = when (reason) {
-    "name_taken" -> "같은 키워드와 타이틀의 블록이 이미 있어요"
-    "parent_cycle" -> "상위 블록이 이 블록의 하위예요"
-    "block_exists" -> "이미 있는 블록이에요. 다시 시도해 주세요"
+    "name_taken" -> "같은 종류와 타이틀의 기록이 이미 있어요"
+    "parent_cycle" -> "상위 기록이 이 기록의 하위예요"
+    "block_exists" -> "이미 있는 기록이에요. 다시 시도해 주세요"
     "invalid_block" -> when (problem) {
         "parent_many" -> "상위 칸은 하나만 둘 수 있어요"
-        "refs_many" -> "한 칸에 블록은 10개까지예요"
+        "refs_many" -> "한 칸에 기록은 10개까지예요"
         "keyword_empty" -> "@키워드 입력해주세요."
         "keyword_long" -> "키워드는 20자까지예요"
         "keyword_char" -> "키워드에는 띄어쓰기와 기호를 쓸 수 없어요"
@@ -45,6 +48,6 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
         else -> "고칠 칸이 있어요"
     }
     "unauthenticated" -> "로그인이 만료됐어요. 다시 로그인해 주세요"
-    "not_owner" -> "내 블록만 고칠 수 있어요"
+    "not_owner" -> "내 기록만 고칠 수 있어요"
     else -> "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }

@@ -71,6 +71,8 @@ data class AskDuplicateUi(
     val keyword: String,
     val title: String,
     val existingId: String,
+    /** 발행 뒤 서버가 물었는가(그러면 같은 기록으로 추가를 고르면 바로 다시 발행한다). */
+    val fromServer: Boolean = false,
 )
 
 class ComposePostViewModel(
@@ -242,6 +244,7 @@ class ComposePostViewModel(
                             is com.arch.sns.core.domain.model.FieldType.Table -> FieldKind.Table
                             com.arch.sns.core.domain.model.FieldType.Place -> FieldKind.Place
                             com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldKind.BlockRef
+                            com.arch.sns.core.domain.model.FieldType.Date -> FieldKind.Date
                             com.arch.sns.core.domain.model.FieldType.Items -> FieldKind.List
                             com.arch.sns.core.domain.model.FieldType.Percent -> FieldKind.Percent
                             com.arch.sns.core.domain.model.FieldType.Number -> FieldKind.Number
@@ -267,8 +270,13 @@ class ComposePostViewModel(
         if (event is ComposerEvent.ProvideTitle) {
             state.update { it.copy(askTitleFor = null) }
         }
-        if (event is ComposerEvent.ResolveDuplicateLink || event is ComposerEvent.ResolveDuplicateRename) {
+        if (event is ComposerEvent.ResolveDuplicateLink || event is ComposerEvent.ResolveDuplicateRename || event is ComposerEvent.ResolveDuplicateRecord) {
+            val fromServer = state.value.askDuplicate?.fromServer == true
             state.update { it.copy(askDuplicate = null) }
+            // 발행 뒤 서버가 물었고 같은 기록으로 추가를 골랐으면 바로 다시 발행한다.
+            if (event is ComposerEvent.ResolveDuplicateRecord && fromServer) {
+                retryPublished?.let { again -> retryPublished = null; publish(again) }
+            }
         }
         if (event is ComposerEvent.DismissTemplateSheet) {
             state.update { it.copy(templateKeyword = null) }
@@ -329,7 +337,7 @@ class ComposePostViewModel(
         viewModelScope.launch {
             val detail = runCatching { blocks.getForCopy(com.arch.sns.core.domain.model.BlockId(frame.blockId)) }.getOrNull()
             if (detail == null) {
-                state.update { it.copy(errorMessage = "원작 블록을 불러오지 못했습니다") }
+                state.update { it.copy(errorMessage = "원작 기록을 불러오지 못했습니다") }
                 return@launch
             }
             val fields = detail.fields.map { field ->
@@ -358,6 +366,9 @@ class ComposePostViewModel(
     fun dismissLinkCandidates() {
         state.update { it.copy(linkCandidates = emptyList()) }
     }
+
+    /** 서버가 이름 중복을 물었을 때 다시 발행할 콜백(2026-11-10). */
+    private var retryPublished: (() -> Unit)? = null
 
     fun publish(onPublished: () -> Unit) {
         if (state.value.phase != ComposePhase.Ready) return
@@ -418,10 +429,12 @@ class ComposePostViewModel(
                                         keyword = clash.keyword,
                                         title = clash.title,
                                         existingId = existingId,
+                                        fromServer = true,
                                     ),
                                     errorMessage = null,
                                 )
                             }
+                            retryPublished = onPublished
                             return@launch
                         }
                     }
@@ -486,8 +499,8 @@ class ComposePostViewModel(
 
     private fun publishErrorMessage(code: String, fallback: String): String = when (code) {
         "invalid_block" -> "값이 맞지 않는 칸이 있습니다"
-        "name_taken" -> "이미 같은 이름의 블록이 있습니다"
-        "block_unavailable" -> "링크한 블록을 쓸 수 없습니다"
+        "name_taken" -> "이미 같은 이름의 기록이 있습니다"
+        "block_unavailable" -> "링크한 기록을 쓸 수 없습니다"
         "photo_missing" -> "사진을 다시 올려 주세요"
         "post_invalid" -> "글을 발행할 수 없습니다"
         "not_owner" -> "이 글을 수정할 수 없습니다"
@@ -551,7 +564,7 @@ class ComposePostViewModel(
         val found = mine.ifEmpty { blocks.findPublic(keyword, title) }
         when {
             found.isEmpty() ->
-                state.update { it.copy(errorMessage = "@$keyword ${title.ifBlank { "(타이틀 없음)" }} 블록을 찾지 못했습니다") }
+                state.update { it.copy(errorMessage = "@$keyword ${title.ifBlank { "(타이틀 없음)" }} 기록을 찾지 못했습니다") }
             found.size == 1 -> {
                 val hit = found.first()
                 dispatch(
@@ -628,6 +641,7 @@ private fun com.arch.sns.core.domain.rules.RawField.toForm(existing: FieldForm?)
             is com.arch.sns.core.domain.model.FieldType.Table -> FieldForm(key, FieldKind.Table, rows = type.rows, cols = type.cols)
             com.arch.sns.core.domain.model.FieldType.Place -> FieldForm(key, FieldKind.Place)
             com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
+            com.arch.sns.core.domain.model.FieldType.Date -> FieldForm(key, FieldKind.Date)
         }
         existing != null -> existing
         else -> FieldForm(key, FieldKind.Text)

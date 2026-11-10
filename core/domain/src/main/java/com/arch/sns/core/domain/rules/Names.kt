@@ -14,7 +14,21 @@ object Names {
     fun normalize(raw: String): String =
         Normalizer.normalize(raw.trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
-    /** 문제가 없으면 null, 있으면 오류 코드. */
+    /**
+     * 키 이름 규칙(2026-11-09): 키워드와 같되 숫자로 시작해도 된다(`#2차`). 숫자만으로는 쓸 수 없다(`#2024`).
+     */
+    fun checkKey(raw: String): NameError? {
+        val name = normalize(raw)
+        return when {
+            name.isEmpty() -> NameError.Empty
+            name.codePointCount(0, name.length) > Limits.NAME -> NameError.TooLong
+            name.any { it.isWhitespace() || it in reserved } -> NameError.BadChar
+            name.all { it.isDigit() } -> NameError.OnlyDigits
+            else -> null
+        }
+    }
+
+    /** 키워드 이름 규칙. 문제가 없으면 null, 있으면 오류 코드. */
     fun check(raw: String): NameError? {
         val name = normalize(raw)
         return when {
@@ -32,4 +46,6 @@ enum class NameError(val code: String) {
     TooLong("too_long"),
     BadStart("bad_start"),
     BadChar("bad_char"),
+    /** 키 이름이 숫자로만 됨(키만, 2026-11-09). */
+    OnlyDigits("only_digits"),
 }

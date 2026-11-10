@@ -15,7 +15,8 @@ class BlockRefTypeTest {
     @Test
     fun parsesTheLabel() {
         assertEquals(FieldType.BlockRef, FieldType.parse("블록"))
-        assertEquals("블록", FieldType.BlockRef.label)
+        assertEquals("기록", FieldType.BlockRef.label) // 화면 이름은 기록(2026-11-10), "블록"도 읽는다
+        assertEquals(FieldType.BlockRef, FieldType.parse("기록"))
     }
 
     @Test

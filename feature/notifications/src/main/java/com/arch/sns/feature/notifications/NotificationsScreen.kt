@@ -223,7 +223,7 @@ fun sampleNotifications(now: Instant = Instant.now()): List<AppNotification> = l
     AppNotification(
         id = "n3",
         kind = NotificationKind.BlockLink,
-        title = "블록 링크",
+        title = "기록 링크",
         body = "curator_c님이 @시음 글렌그란트를 링크했습니다",
         createdAt = now.minusSeconds(86_400),
         postId = "p2",

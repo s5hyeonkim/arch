@@ -1026,11 +1026,11 @@ private fun notificationCopy(
         null,
     )
     NotificationKind.Comment -> Triple("댓글", "${lead}님이 댓글을 남겼습니다", null)
-    NotificationKind.BlockLink -> Triple("블록 링크", "${lead}님이 블록을 링크했습니다", null)
-    NotificationKind.LinkedBlockChanged -> Triple("블록 변경", "링크한 블록이 바뀌었습니다", null)
+    NotificationKind.BlockLink -> Triple("기록 링크", "${lead}님이 기록을 링크했습니다", null)
+    NotificationKind.LinkedBlockChanged -> Triple("기록 변경", "링크한 기록이 바뀌었습니다", null)
     NotificationKind.Report -> {
         val body = when {
-            targetBlockId != null -> "회원님의 블록이 검토 중입니다"
+            targetBlockId != null -> "회원님의 기록이 검토 중입니다"
             id.startsWith("report_comment_") -> "회원님의 댓글이 검토 중입니다"
             targetPostId != null -> "회원님의 글이 검토 중입니다"
             else -> "회원님의 프로필이 검토 중입니다"

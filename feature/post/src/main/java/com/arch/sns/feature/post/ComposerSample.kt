@@ -48,7 +48,7 @@ internal fun TastingBlock(page: ComposerPage) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ComposerIcon("composer_ic_block.svg", 9.75.dp, 9.75.dp, null)
-                Text(text = "블록 모드", color = MaterialTheme.colorScheme.outlineVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
+                Text(text = "기록 모드", color = MaterialTheme.colorScheme.outlineVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
             }
         }
         Text(text = "새 속성 추가", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
@@ -95,7 +95,7 @@ internal fun FieldKind.toTypeGroup(): TypeGroup = when (this) {
     FieldKind.List, FieldKind.Table -> TypeGroup.List
     FieldKind.Currency -> TypeGroup.Money
     FieldKind.Number, FieldKind.Percent, FieldKind.Score -> TypeGroup.Number
-    FieldKind.Text, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef -> TypeGroup.Text
+    FieldKind.Text, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date -> TypeGroup.Text
 }
 
 internal fun TypeGroup.defaultKind(): FieldKind = when (this) {
@@ -281,7 +281,7 @@ internal fun InlineRecipe(inline: ComposerInline) {
             Text(text = inline.searchQuery, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
             Box(Modifier.width(2.dp).height(14.dp).background(MaterialTheme.colorScheme.primary))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Text(text = "블록 검색 중...", color = MaterialTheme.colorScheme.secondary, fontSize = 10.sp, lineHeight = 22.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp))
+                Text(text = "기록 검색 중...", color = MaterialTheme.colorScheme.secondary, fontSize = 10.sp, lineHeight = 22.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
     }
@@ -305,7 +305,7 @@ internal fun ArchiveSuggestions(items: List<ComposerArchive>) {
         Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 ComposerIcon("composer_ic_archive.svg", 11.667.dp, 5.833.dp, null)
-                Text(text = "이전 블록 연결 (최근 아카이브)", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
+                Text(text = "이전 기록 연결 (최근 아카이브)", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
             }
             Text(text = "단축키: @", color = MaterialTheme.colorScheme.outlineVariant, fontSize = 10.sp, lineHeight = 22.sp)
         }

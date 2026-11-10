@@ -22,6 +22,7 @@ internal fun FieldForm.toFieldType(): FieldType = when (kind) {
     FieldKind.Table -> FieldType.Table(rows ?: 2, cols ?: 4)
     FieldKind.Place -> FieldType.Place
     FieldKind.BlockRef -> FieldType.BlockRef
+    FieldKind.Date -> FieldType.Date
 }
 
 internal fun FilledField.toPublishField(): PublishField {
@@ -67,6 +68,7 @@ internal fun PublishField.toFilledField(): FilledField {
         is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = t.rows, cols = t.cols)
         FieldType.Place -> FieldForm(key, FieldKind.Place)
         FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
+        FieldType.Date -> FieldForm(key, FieldKind.Date)
     }
     val raw = when (val v = value) {
         null, FieldValue.Empty -> ""
@@ -98,6 +100,7 @@ internal fun FieldType.toWireMap(): Map<String, Any?> = when (this) {
     is FieldType.Table -> mapOf("kind" to "table", "rows" to rows, "cols" to cols)
     FieldType.Place -> mapOf("kind" to "place")
     FieldType.BlockRef -> mapOf("kind" to "block")
+    FieldType.Date -> mapOf("kind" to "date")
 }
 
 private fun Any?.toWireValue(): Any? = when (this) {
@@ -112,6 +115,7 @@ private fun Any?.toWireValue(): Any? = when (this) {
     is FieldValue.Pairs -> pairs.map { mapOf("k" to it.first, "v" to it.second) }
     is FieldValue.Place -> placeWire()
     is FieldValue.BlockRef -> blockRefWire()
+    is FieldValue.Date -> value
     is FieldValue.Empty -> null
     is String, is Number, is Boolean, is List<*>, is Map<*, *> -> this
     else -> toString()
@@ -150,6 +154,7 @@ internal fun Map<*, *>.toFieldType(): FieldType? = when (this["kind"] as? String
         (this["rows"] as? Number)?.toInt() ?: 2,
         (this["cols"] as? Number)?.toInt() ?: 4,
     )
+    "date" -> FieldType.Date
     else -> null
 }
 
@@ -161,6 +166,8 @@ private fun Any?.fromWireValue(type: FieldType): Any? = when (this) {
         FieldType.Link -> FieldValue.Link(this)
         FieldType.Place -> FieldValue.Place(this)
         FieldType.BlockRef -> FieldValue.BlockRef(this)
+        // 날짜(2026-11-10): `YYYY/MM/DD`(예전 `-`도 받는다).
+        FieldType.Date -> FieldValue.Date(com.arch.sns.core.domain.rules.Values.date(this) ?: this)
         else -> this
     }
     is Map<*, *> -> when (type) {

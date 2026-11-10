@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,9 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -61,7 +64,7 @@ internal object Paper {
     val parentInk = Color(0xFF6B4A1D)
 }
 
-internal fun no(b: GraphBlock) = b.archiveNo?.let { "ARCHIVE - No.%03d".format(it) } ?: "새 블록"
+internal fun no(b: GraphBlock) = b.archiveNo?.let { "ARCHIVE - No.%03d".format(it) } ?: "새 기록"
 
 internal fun dateText(millis: Long): String {
     if (millis <= 0L) return ""
@@ -94,8 +97,8 @@ internal fun AtomCard(
     canBack: Boolean,
     editing: Boolean,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
     onLocate: () -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit,
     onOpen: (String) -> Unit,
     onSheet: () -> Unit,
@@ -107,15 +110,16 @@ internal fun AtomCard(
             .clip(RoundedCornerShape(16.dp))
             .background(Paper.bg)
             .clickable(enabled = !editing && !block.id.isEmpty(), onClick = onSheet)
-            .semantics { contentDescription = "블록 시트 열기" }
+            .semantics { contentDescription = "기록 시트 열기" }
             .padding(bottom = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (canBack && !editing) RoundIcon(GraphIcons.Back, "이전 블록", onBack) else Spacer(Modifier.size(32.dp))
+            if (canBack && !editing) RoundIcon(GraphIcons.Back, "이전 기록", onBack) else Spacer(Modifier.size(32.dp))
             Spacer(Modifier.weight(1f))
             if (!editing) {
-                RoundIcon(GraphIcons.Edit, "편집", onEdit, filled = true)
+                // 2026-11-10: 편집 버튼은 빼고(블록 시트의 편집으로), 위치 오른쪽에 삭제.
                 RoundIcon(GraphIcons.Locate, "위치 보기", onLocate)
+                RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0xFFE3E0DB)))
             }
             RoundIcon(GraphIcons.Close, "닫기", onClose)
@@ -136,7 +140,7 @@ internal fun AtomCard(
                 Text("글 $author", color = Paper.sub, fontSize = 12.sp)
             }
             Text(
-                block.title.ifBlank { "새 블록" },
+                block.title.ifBlank { "새 기록" },
                 color = Paper.ink,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -163,7 +167,9 @@ internal fun SheetContent(
     onClose: () -> Unit,
 ) {
     val path = graph.ancestors(block).take(2).reversed()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+    // 내용이 짧아도 시트가 화면 높이를 갖게 해서, 절반으로 열리고 끌어 올리면 전체 화면이 된다(2026-11-10).
+    Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        // ×는 전체 화면일 때만(절반일 때는 끌어 내려 닫는다).
         if (full) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.End) {
                 RoundIcon(GraphIcons.Close, "닫기", onClose)
@@ -194,23 +200,26 @@ internal fun SheetContent(
         val same = graph.sameRecords(block)
         if (same.isNotEmpty()) {
             Section("같은 기록 ${same.size} · 시간순") {
-                same.forEach { m -> Item(m, dateText(m.createdAt) + if (m.id == block.id) " · 지금" else "", onOpen) }
+                // 통계(2026-11-10): 요약 한 줄 + 통계 보기
+                com.arch.sns.core.domain.graph.RecordStats.of(same)?.let { RecordStatsBlock(it) }
+                same.forEach { m -> Item(m, fullDate(m.createdAt) + if (m.id == block.id) " · 지금" else "", onOpen) }
             }
         }
         val parent = graph.parentOf(block)
-        Section("상위", if (parent != null) GraphIcons.Edit else GraphIcons.Plus, if (parent != null) "상위 블록 바꾸기" else "상위 블록 추가", onParent) {
-            if (parent != null) Item(parent, no(parent), onOpen) else Empty("상위 블록이 없어요")
+        // 2026-11-10: 상위·하위의 + 버튼은 뺀다(상위가 있을 때만 바꾸기 연필).
+        Section("상위", if (parent != null) GraphIcons.Edit else null, "상위 기록 바꾸기", onParent) {
+            if (parent != null) Item(parent, no(parent), onOpen) else Empty("상위 기록이 없어요")
         }
         val kids = graph.children[block.id].orEmpty()
-        Section("하위 블록 ${kids.size}", GraphIcons.Plus, "하위 블록 추가", onAddChild) {
-            if (kids.isEmpty()) Empty("하위 블록이 없어요")
+        Section("하위 기록 ${kids.size}") {
+            if (kids.isEmpty()) Empty("하위 기록이 없어요")
             kids.take(12).forEach { Item(it, dateText(it.createdAt), onOpen) }
             if (kids.size > 12) Empty("외 ${kids.size - 12}개")
         }
         val out = graph.linkTargets(block)
-        if (out.isNotEmpty()) Section("이 블록이 가리키는 블록") { out.forEach { (b, k) -> Item(b, "#$k", onOpen) } }
+        if (out.isNotEmpty()) Section("이 기록이 가리키는 기록") { out.forEach { (b, k) -> Item(b, "#$k", onOpen) } }
         val inn = graph.linkedFrom[block.id].orEmpty()
-        if (inn.isNotEmpty()) Section("이 블록을 가리키는 블록 ${inn.size}") { inn.take(12).forEach { (b, k) -> Item(b, "#$k", onOpen) } }
+        if (inn.isNotEmpty()) Section("이 기록을 가리키는 기록 ${inn.size}") { inn.take(12).forEach { (b, k) -> Item(b, "#$k", onOpen) } }
     }
 }
 
@@ -265,8 +274,8 @@ internal fun EditorContent(
             Label("키워드")
             Field(draft.keyword, "@키워드", vm::editKeyword, bad = draft.errorKey == "@", big = false)
         }
-        Label("타이틀")
-        Field(draft.title, "타이틀", vm::editTitle, bad = draft.errorKey == "title", big = true)
+        Label("타이틀 · 필수")
+        Field(draft.title, "타이틀을 적어야 저장돼요", vm::editTitle, bad = draft.errorKey == "title", big = true)
         draft.rows.forEachIndexed { i, r ->
             val bad = draft.errorKey != null && draft.errorKey == r.key.trim() || r.key.isBlank() && draft.error != null
             Column(
@@ -277,11 +286,16 @@ internal fun EditorContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("#", color = Color(0xFF8E8A84), fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.width(96.dp)) { Field(r.key, if (r.kind == "parent") "관계 이름" else "키", { vm.editKey(i, it) }, bad = bad, onFocus = { vm.focusRow(i) }) }
+                    Box(Modifier.width(84.dp)) { Field(r.key, if (r.kind == "parent") "관계 이름" else "키", { vm.editKey(i, it) }, bad = bad, onFocus = { vm.focusRow(i) }) }
+                    // 자료형 고르기 판(새 블록과 같은 모양, 2026-11-10). 링크가 아닌 칸만.
+                    if (!r.isLink) {
+                        Spacer(Modifier.width(6.dp))
+                        KindChip(r.kind) { vm.editKind(i, it) }
+                    }
                     if (r.isLink) {
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (r.kind == "parent") "상위" else "블록",
+                            if (r.kind == "parent") "상위" else "기록",
                             color = if (r.kind == "parent") Paper.parentInk else Paper.accentInk,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -309,9 +323,18 @@ internal fun EditorContent(
                                 val room = if (r.kind == "parent") r.targets.isEmpty() else r.targets.size < 10
                                 if (room) {
                                     Box(Modifier.widthIn(min = 90.dp)) {
-                                        Field(r.text, if (r.targets.isEmpty()) "@키워드 타이틀로 찾기" else "블록 더 찾기", { vm.editText(i, it) }, plain = true, onFocus = { vm.focusRow(i) })
+                                        Field(r.text, if (r.targets.isEmpty()) "@키워드 타이틀로 찾기" else "기록 더 찾기", { vm.editText(i, it) }, plain = true, onFocus = { vm.focusRow(i) })
                                     }
                                 }
+                            }
+                            isExtraKind(r.kind) -> ExtraValueEditor(r, { vm.editRow(i, it) }, { vm.focusRow(i) })
+                            r.kind == "date" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { DateTypingField(r.text, { vm.editText(i, it) }, { vm.focusRow(i) }) }
+                                DateButton(r.text) { vm.editText(i, it) }
+                            }
+                            r.kind == "money" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { Field(r.text, "예: 18000", { vm.editText(i, it) }, onFocus = { vm.focusRow(i) }) }
+                                CodeChip(r.code) { c -> vm.editRow(i, r.copy(code = c)) }
                             }
                             r.editable -> Field(r.text, "값", { vm.editText(i, it) }, onFocus = { vm.focusRow(i) })
                             else -> Text(r.text, color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
@@ -337,20 +360,20 @@ internal fun EditorContent(
                     Text("확인 안 됨: 후보에서 고르지 않았어요", color = Color(0xFF8E8A84), fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
                 }
                 if (r.kind != "parent" && !r.editable) {
-                    Text("이 자료형은 마이 프로필의 블록 편집에서 고쳐요", color = Color(0xFF8E8A84), fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
+                    Text("이 자료형은 마이 프로필의 기록 편집에서 고쳐요", color = Color(0xFF8E8A84), fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Dashed("+ 칸 추가", Modifier.weight(1f)) { vm.addRow("text") }
-            Dashed("+ 블록 링크 칸", Modifier.weight(1f)) { vm.addRow("block") }
+            Dashed("+ 기록 링크 칸", Modifier.weight(1f)) { vm.addRow("block") }
             Dashed("+ 상위 칸", Modifier.weight(1f)) { vm.addRow("parent") }
         }
         draft.error?.let { Text(it, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("취소", Paper.chip, Paper.ink, vm::requestCloseEdit, Modifier.weight(1f))
-            Pill(if (draft.saving) "저장 중" else "저장", Paper.accent, Paper.accentInk, { if (!draft.saving) vm.save() }, Modifier.weight(1f))
+            Pill(if (draft.saving) "저장 중" else "저장", Paper.accent, Paper.accentInk, { if (!draft.saving) vm.save() }, Modifier.weight(1f), enabled = draft.title.isNotBlank())
         }
     }
 }
@@ -393,9 +416,9 @@ private fun Field(
 }
 
 @Composable
-internal fun Pill(text: String, bg: Color, fg: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Pill(text: String, bg: Color, fg: Color, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Box(
-        modifier.clip(RoundedCornerShape(10.dp)).background(bg).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.graphicsLayer { alpha = if (enabled) 1f else 0.4f }.clip(RoundedCornerShape(10.dp)).background(bg).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
 }
@@ -415,23 +438,8 @@ internal fun SearchBar(q: SearchState, onQuery: (String) -> Unit, onBack: (Int) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(GraphIcons.Search, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) { Field(q.query, "단어로 찾기 (복숭아, 라프로익…)", onQuery, plain = true) }
+            Box(Modifier.weight(1f)) { Field(q.query, "검색어를 입력해주세요.", onQuery, plain = true) }
             Pill("닫기", Paper.chip, Paper.ink, onClose)
-        }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (q.query.isBlank()) {
-                Text("이름이나 칸 값에 그 단어가 있는 블록을 잠깐 모아 보여 줘요", color = Paper.sub, fontSize = 12.sp)
-            } else {
-                Text(q.query, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onBack(0) })
-                q.keyword?.let {
-                    Text("  ›  ", color = Paper.sub, fontSize = 12.sp)
-                    Text("@$it", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onBack(1) })
-                }
-                q.place?.let {
-                    Text("  ›  ", color = Paper.sub, fontSize = 12.sp)
-                    Text(it, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
         }
     }
 }
@@ -440,9 +448,9 @@ internal fun SearchBar(q: SearchState, onQuery: (String) -> Unit, onBack: (Int) 
 @Composable
 internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("첫 블록을 만들어 보세요", color = GraphColors.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
+        Text("첫 기록을 만들어 보세요", color = GraphColors.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
         Text(
-            "블록은 키워드, 타이틀, 칸으로 된 기록이에요. 블록끼리 상위나 링크로 이으면 여기에 무리가 생겨요.",
+            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 무리가 생겨요.",
             color = GraphColors.muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,
@@ -451,7 +459,7 @@ internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
         )
         Box(
             Modifier.padding(top = 6.dp).clip(RoundedCornerShape(999.dp)).background(Paper.bg).clickable(onClick = onCreate).padding(horizontal = 18.dp, vertical = 10.dp),
-        ) { Text("블록 만들기", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        ) { Text("기록 만들기", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -462,26 +470,67 @@ internal fun RecordLine(records: List<GraphBlock>, current: String, onOpen: (Str
     val start = (i - 4).coerceIn(0, (records.size - 8).coerceAtLeast(0))
     val shown = records.drop(start).take(8)
     val col = GraphColors.keyword(records.firstOrNull()?.keyword.orEmpty())
+    val n = shown.size
     Column(modifier) {
         Text("같은 기록 ${records.size} · 시간순", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        Box(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.Center).background(col.copy(alpha = 0.45f)))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        // 점마다 날짜 YYYY.MM.DD(넷보다 많으면 두 줄로 번갈아), 지금 보는 기록은 동그라미 두 개(2026-11-10).
+        androidx.compose.ui.layout.Layout(
+            content = {
                 shown.forEach { b ->
                     val cur = b.id == current
                     Box(
-                        Modifier.size(if (cur) 18.dp else 14.dp).clip(CircleShape).clickable(enabled = !cur) { onOpen(b.id) },
+                        Modifier.size(28.dp).clip(CircleShape).clickable(enabled = !cur) { onOpen(b.id) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(Modifier.size(if (cur) 12.dp else 8.dp).clip(CircleShape).background(if (cur) col else col.copy(alpha = 0.6f)).then(if (cur) Modifier.border(1.5.dp, Color.White, CircleShape) else Modifier))
+                        androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+                            val c = center
+                            drawCircle(if (cur) col else col.copy(alpha = 0.6f), (if (cur) 5f else 4f) * density, c)
+                            if (cur) {
+                                drawCircle(Color.White, 8.5f * density, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.3f * density))
+                                drawCircle(Color.White.copy(alpha = 0.55f), 12.5f * density, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.3f * density))
+                            }
+                        }
                     }
+                }
+                shown.forEach { b ->
+                    val cur = b.id == current
+                    Text(
+                        fullDate(b.createdAt),
+                        color = if (cur) Color(0xFFF4F6FB) else GraphColors.muted,
+                        fontSize = 10.sp,
+                        fontWeight = if (cur) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).drawBehind {
+                val y = 14.dp.toPx()
+                drawLine(col.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(14.dp.toPx(), y), androidx.compose.ui.geometry.Offset(size.width - 14.dp.toPx(), y), 1.dp.toPx())
+            },
+        ) { ms, c ->
+            val w = c.maxWidth
+            val loose = androidx.compose.ui.unit.Constraints()
+            val dots = ms.take(n).map { it.measure(loose) }
+            val labels = ms.drop(n).map { it.measure(loose) }
+            val pad = 14.dp.roundToPx()
+            fun x(k: Int) = if (n == 1) w / 2 else pad + (w - 2 * pad) * k / (n - 1)
+            val dotH = 28.dp.roundToPx()
+            val row = labels.maxOfOrNull { it.height } ?: 0
+            val twoRows = n > 4
+            val h = dotH + row * (if (twoRows) 2 else 1) + 2.dp.roundToPx()
+            layout(w, h) {
+                dots.forEachIndexed { k, p -> p.place(x(k) - p.width / 2, 0) }
+                labels.forEachIndexed { k, p ->
+                    val lx = (x(k) - p.width / 2).coerceIn(0, (w - p.width).coerceAtLeast(0))
+                    p.place(lx, dotH + (if (twoRows && k % 2 == 1) row else 0))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(dateText(shown.first().createdAt), color = GraphColors.muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-            Text(dateText(records[i].createdAt), color = Color(0xFFF4F6FB), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Text(dateText(shown.last().createdAt), color = GraphColors.muted, fontSize = 10.sp, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-        }
     }
+}
+
+/** 같은 기록의 날짜: YYYY.MM.DD(2026-11-10). */
+internal fun fullDate(millis: Long): String {
+    if (millis <= 0L) return ""
+    val d = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+    return "%04d.%02d.%02d".format(d.year, d.monthValue, d.dayOfMonth)
 }

@@ -64,4 +64,25 @@ class GraphWireTest {
         assertEquals(null, GraphWire.valueFromText("number", "많이"))
         assertTrue("text" in GraphWire.editableKinds)
     }
+
+    @Test
+    fun moneyKeepsCodeAndDigits() {
+        org.junit.Assert.assertEquals(18000.0, GraphWire.moneyFromText("KRW", "18,000"))
+        org.junit.Assert.assertNull(GraphWire.moneyFromText("KRW", "180.5"))
+        org.junit.Assert.assertEquals(12.5, GraphWire.moneyFromText("USD", "12.50"))
+        org.junit.Assert.assertNull(GraphWire.moneyFromText("USD", "12.505"))
+        val f = GraphWire.moneyField("가격", "JPY", 1200.0)
+        org.junit.Assert.assertEquals("JPY", GraphWire.moneyCode(f))
+        org.junit.Assert.assertEquals("1,200엔", GraphWire.valueText(f))
+    }
+
+    @Test
+    fun dateFromTextNormalizes() {
+        org.junit.Assert.assertEquals("2025/04/03", GraphWire.dateFromText("2025.4.3"))
+        org.junit.Assert.assertEquals("2025/04/03", GraphWire.dateFromText("2025-04-03"))
+        org.junit.Assert.assertEquals("2025/04/03", GraphWire.dateFromText("2025. 4. 3."))
+        org.junit.Assert.assertEquals("2025/04/03", GraphWire.dateFromText("20250403"))
+        org.junit.Assert.assertNull(GraphWire.dateFromText("2025.2.30"))
+        org.junit.Assert.assertEquals("2025/04/03", GraphWire.valueText(GraphWire.field("날짜", "date", "2025/04/03")))
+    }
 }

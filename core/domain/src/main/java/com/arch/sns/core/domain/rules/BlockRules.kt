@@ -26,7 +26,7 @@ object BlockRules {
         val byKey = LinkedHashMap<String, Field>()
         for (raw in draft.fields) {
             if (raw.key.isBlank()) continue
-            Names.check(raw.key)?.let {
+            Names.checkKey(raw.key)?.let {
                 problems += BlockProblem.Key(raw.key, it)
                 continue
             }

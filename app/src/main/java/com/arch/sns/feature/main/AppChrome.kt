@@ -45,11 +45,14 @@ fun AppTopBar(
     hasUnread: Boolean = false,
     /** 연결 화면: 오른쪽이 알림 대신 피드 버튼(2026-11-09). 왼쪽 +는 블록 만들기. */
     onFeed: (() -> Unit)? = null,
-    composeLabel: String = "새 기록",
+    composeLabel: String = "새 글",
+    /** 피드: 알림 왼쪽에 연결 화면으로 가는 버튼(2026-11-09). */
+    onGraph: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val space = LocalArchSpacing.current
-    Column(Modifier.fillMaxWidth().background(colors.background.copy(alpha = 0.8f))) {
+    // 연결 화면(어두운 캔버스 위)에서는 반투명이면 탁해 보여서 불투명 바탕(2026-11-10).
+    Column(Modifier.fillMaxWidth().background(if (onFeed != null) colors.background else colors.background.copy(alpha = 0.8f))) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -69,29 +72,23 @@ fun AppTopBar(
                 modifier = Modifier.size(width = 56.dp, height = 26.dp),
                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colors.onSurface),
             )
-            if (onFeed != null) {
+            if (onFeed == null && onGraph != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChromeButton(onClick = onGraph, description = "연결 화면") {
+                        androidx.compose.material3.Icon(
+                            OrbitIcon,
+                            contentDescription = null,
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    BellButton(onNotifications, hasUnread)
+                }
+            } else if (onFeed != null) {
                 ChromeButton(onClick = onFeed, description = "피드") {
                     AssetIcon("ic_nav_feed.svg", 15.75.dp, 14.dp, contentDescription = null)
                 }
-            } else ChromeButton(onClick = onNotifications, description = if (hasUnread) "알림, 새 알림 있음" else "알림") {
-                Box {
-                    AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null)
-                    // 안 읽은 알림 점: 종 오른쪽 위, 좋아요와 같은 빨강. 바탕색 테두리로 종과 떼어 보이게.
-                    if (hasUnread) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 4.dp, y = (-3).dp)
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(colors.background)
-                                .padding(1.5.dp)
-                                .clip(CircleShape)
-                                .background(com.arch.sns.core.designsystem.Powder.liked),
-                        )
-                    }
-                }
-            }
+            } else BellButton(onNotifications, hasUnread)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surfaceContainerHigh.copy(alpha = 0.7f)))
     }
@@ -182,4 +179,47 @@ private fun TabItem(
                 .background(if (active) colors.onSurface else Color.Transparent),
         )
     }
+}
+
+@Composable
+private fun BellButton(onNotifications: () -> Unit, hasUnread: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    ChromeButton(onClick = onNotifications, description = if (hasUnread) "알림, 새 알림 있음" else "알림") {
+                Box {
+                    AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null)
+                    // 안 읽은 알림 점: 종 오른쪽 위, 좋아요와 같은 빨강. 바탕색 테두리로 종과 떼어 보이게.
+                    if (hasUnread) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 4.dp, y = (-3).dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(colors.background)
+                                .padding(1.5.dp)
+                                .clip(CircleShape)
+                                .background(com.arch.sns.core.designsystem.Powder.liked),
+                        )
+                    }
+                }
+            }
+}
+
+/** 연결 화면 아이콘: 가운데 핵과 기울어진 궤도. */
+private val OrbitIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("orbit", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString("M12 9.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z").toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+        .addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString("M3 12a9 4.2 0 1 0 18 0a9 4.2 0 1 0 -18 0").toNodes(),
+            stroke = androidx.compose.ui.graphics.SolidColor(Color.Black),
+            strokeLineWidth = 1.6f,
+        )
+        .addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString("M19.4 7.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6z").toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+        .build()
 }

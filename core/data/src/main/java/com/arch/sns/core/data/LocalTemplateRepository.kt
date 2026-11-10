@@ -48,6 +48,7 @@ fun CuratorForm.toDomainTemplate(ownerId: String = this.ownerId): Template = Tem
                 FieldKind.Table -> FieldType.Table(field.rows ?: 2, field.cols ?: 4)
                 FieldKind.Place -> FieldType.Place
                 FieldKind.BlockRef -> FieldType.BlockRef
+                FieldKind.Date -> FieldType.Date
             },
             tableKeys = field.tableKeys,
         )

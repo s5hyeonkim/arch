@@ -116,6 +116,7 @@ private fun FieldForm.toFieldType(): FieldType = when (kind) {
     FieldKind.Table -> FieldType.Table(rows ?: 2, cols ?: 4)
     FieldKind.Place -> FieldType.Place
     FieldKind.BlockRef -> FieldType.BlockRef
+    FieldKind.Date -> FieldType.Date
     FieldKind.Link -> FieldType.Link
 }
 
@@ -130,4 +131,5 @@ private fun FieldType.toFieldForm(key: String): FieldForm = when (this) {
     is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = rows, cols = cols)
     FieldType.Place -> FieldForm(key, FieldKind.Place)
     FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
+    FieldType.Date -> FieldForm(key, FieldKind.Date)
 }

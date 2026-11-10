@@ -62,6 +62,7 @@ fun ComposerState.toPublishRequest(requestId: String = UUID.randomUUID().toStrin
                         )
                     },
                     forkOf = frame.forkOf?.let(::BlockId),
+                    asRecord = frame.asRecord,
                 )
                 is DraftFrame.LinkedBlock -> PublishFrame.Link(BlockId(frame.blockId))
             }

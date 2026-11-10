@@ -545,4 +545,5 @@ private fun FieldKind.toFieldType(
     }
     FieldKind.Place -> FieldType.Place
     FieldKind.BlockRef -> FieldType.BlockRef
+    FieldKind.Date -> FieldType.Date
 }

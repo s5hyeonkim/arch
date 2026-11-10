@@ -116,7 +116,7 @@ internal fun Gallery(
                             DropdownMenuItem(text = { Text("@${form.keyword}") }, onClick = { onAddBlock(form.keyword) })
                         }
                         if (existingBlocks.isNotEmpty()) {
-                            DropdownMenuItem(text = { Text("기존 블록") }, onClick = {}, enabled = false)
+                            DropdownMenuItem(text = { Text("기존 기록") }, onClick = {}, enabled = false)
                             existingBlocks.forEach { block ->
                                 val label = if (block.title.isBlank()) "@${block.keyword}" else "@${block.keyword}  ${block.title}"
                                 DropdownMenuItem(

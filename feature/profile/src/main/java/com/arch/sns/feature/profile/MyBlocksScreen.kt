@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -41,11 +42,14 @@ fun MyBlocksRoute(
     onBack: () -> Unit,
     onOpenBlock: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** 새 블록 만들기 화면(연결 화면의 +와 같은 화면, 2026-11-09). */
+    onNewBlock: () -> Unit = {},
 ) {
     MyBlocksScreen(
         blocks = graph.blocks,
         onBack = onBack,
         onOpenBlock = onOpenBlock,
+        onNewBlock = onNewBlock,
         modifier = modifier,
     )
 }
@@ -57,6 +61,7 @@ fun MyBlocksScreen(
     onBack: () -> Unit,
     onOpenBlock: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onNewBlock: () -> Unit = {},
 ) {
     var items by remember { mutableStateOf<List<BlockSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -73,10 +78,15 @@ fun MyBlocksScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("내 블록") },
+                title = { Text("내 기록") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onNewBlock) {
+                        Icon(Icons.Filled.Add, contentDescription = "새 기록")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -107,7 +117,7 @@ fun MyBlocksScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("아직 블록이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("아직 기록이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             else -> {

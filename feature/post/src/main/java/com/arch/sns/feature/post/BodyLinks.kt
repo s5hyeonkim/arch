@@ -36,7 +36,7 @@ internal fun BodyLinks(
     ) {
         blocks.forEach { block ->
             Text(
-                text = if (block.unavailable) "볼 수 없는 블록" else "@${block.keyword} ${block.title}".trim(),
+                text = if (block.unavailable) "볼 수 없는 기록" else "@${block.keyword} ${block.title}".trim(),
                 color = Powder.ink,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,

@@ -58,7 +58,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            SettingsRow("내 블록", "블록 양식: 키워드·칸 구성", onOpenTemplates)
+            SettingsRow("내 기록", "기록 양식: 키워드·칸 구성", onOpenTemplates)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             SettingsRow("차단 목록", "차단한 사람과 해제", onOpenBlocked)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))

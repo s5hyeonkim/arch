@@ -82,12 +82,12 @@ fun FrameStage(
                                 .height(40.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
                                 .border(1.dp, colors.outlineVariant, androidx.compose.foundation.shape.CircleShape)
-                                .clickable(onClickLabel = "내 블록으로 복사해 고치기", onClick = onReopen)
+                                .clickable(onClickLabel = "내 기록으로 복사해 고치기", onClick = onReopen)
                                 .padding(horizontal = 14.dp)
                                 .wrapContentHeight(),
                         )
                     } else {
-                        StageSymbol("✎", "이 블록 고치기", onReopen)
+                        StageSymbol("✎", "이 기록 고치기", onReopen)
                     }
                 }
                 if (onRemove != null) {

@@ -91,7 +91,7 @@ internal fun PostStage(
                         when {
                             block == null -> Unit
                             block.unavailable -> Text(
-                                "볼 수 없는 블록",
+                                "볼 수 없는 기록",
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier.padding(24.dp),
                             )

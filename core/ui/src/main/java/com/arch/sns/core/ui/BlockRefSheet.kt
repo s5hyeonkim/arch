@@ -112,7 +112,7 @@ fun BlockRefSheetHost(
                 ) {
                     if (stack.size > 1) {
                         Text(
-                            text = "← 이전 블록",
+                            text = "← 이전 기록",
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp,
                             modifier = Modifier
@@ -124,7 +124,7 @@ fun BlockRefSheetHost(
                     val shown = data
                     when {
                         loading -> Text("불러오는 중…", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
-                        shown == null -> Text("볼 수 없는 블록", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+                        shown == null -> Text("볼 수 없는 기록", color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
                         else -> {
                             // 블록 장과 같은 머리(키워드·번호 왼쪽, BY 원작자 오른쪽)와 모든 칸
                             BlockCard(
@@ -147,7 +147,7 @@ fun BlockRefSheetHost(
                                 val postId = shown.postId
                                 if (postId != null) {
                                     SheetAction(
-                                        text = "이 블록이 든 글 보기",
+                                        text = "이 기록이 든 글 보기",
                                         primary = actions.addToFrames == null,
                                         modifier = Modifier.weight(1f),
                                     ) {

@@ -125,6 +125,7 @@ object FormPersistence {
         is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = type.rows, cols = type.cols)
         FieldType.Place -> FieldForm(key, FieldKind.Place)
         FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
+        FieldType.Date -> FieldForm(key, FieldKind.Date)
     }
 
     fun encode(forms: List<CuratorForm>): String = JSONArray().apply {

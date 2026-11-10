@@ -91,8 +91,8 @@ fun captionOf(post: Post, frame: NoteFrame): String {
     if (!frame.photoKey.isNullOrBlank()) return frame.caption?.ifBlank { null } ?: "사진"
     val block = frame.blockId?.let { id -> post.blocks.find { it.id == id } } ?: post.blocks.find { it.id == frame.id }
     return when {
-        block == null -> "블록"
-        block.unavailable -> "볼 수 없는 블록"
+        block == null -> "기록"
+        block.unavailable -> "볼 수 없는 기록"
         block.title.isBlank() -> block.keyword
         else -> "${block.title} — ${block.keyword}"
     }

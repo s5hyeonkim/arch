@@ -215,7 +215,7 @@ private fun EditorialProfileContent(
                     onStat = { label ->
                         when (label) {
                             "게시물" -> view = ArchiveView.Grid
-                            "블록" -> onOpenBlocks()
+                            "기록" -> onOpenBlocks()
                             "팔로워" -> onOpenFollowers()
                             "팔로잉" -> onOpenFollowing()
                             else -> Unit
@@ -262,7 +262,7 @@ private fun EditorialProfileContent(
                     cards = cards,
                     emptyLabel = when (view) {
                         ArchiveView.Grid -> "아직 글이 없습니다"
-                        ArchiveView.Archive -> "아직 블록이 없습니다"
+                        ArchiveView.Archive -> "아직 기록이 없습니다"
                         ArchiveView.Saved -> "담은 글이 없습니다"
                     },
                     onOpen = { card ->
@@ -284,7 +284,7 @@ private fun ProfileHeading(
 ) {
     val stats = listOf(
         ProfileStat(formatCount(ui.postCount), "게시물"),
-        ProfileStat(formatCount(ui.blockCount), "블록"),
+        ProfileStat(formatCount(ui.blockCount), "기록"),
         ProfileStat(formatCount(ui.followerCount), "팔로워"),
         ProfileStat(formatCount(ui.followingCount), "팔로잉"),
     )
@@ -493,7 +493,7 @@ private fun ArchiveBar(
                 AssetIcon("profile_ic_saved.svg", 11.667.dp, 15.dp, contentDescription = "담은 글")
             }
             ViewButton(selected = !searching && view == ArchiveView.Archive, onClick = { onSearchClose(); onView(ArchiveView.Archive) }) {
-                AssetIcon("profile_ic_block.svg", 16.dp, 15.dp, contentDescription = "블록")
+                AssetIcon("profile_ic_block.svg", 16.dp, 15.dp, contentDescription = "기록")
             }
             ViewButton(selected = searching, onClick = onSearchToggle) {
                 AssetIcon("profile_ic_search.svg", 15.dp, 15.dp, contentDescription = "검색")

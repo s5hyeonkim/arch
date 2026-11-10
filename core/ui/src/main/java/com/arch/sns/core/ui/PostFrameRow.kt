@@ -81,8 +81,8 @@ fun PostFrameRow(
                 } else {
                     Text(
                         text = when {
-                            block == null -> "블록"
-                            block.unavailable -> "볼 수 없는 블록"
+                            block == null -> "기록"
+                            block.unavailable -> "볼 수 없는 기록"
                             block.title.isBlank() -> block.keyword
                             else -> block.title
                         },

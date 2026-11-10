@@ -404,7 +404,7 @@ fun ComposeScreen(
         if (askDiscard) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { askDiscard = false },
-                text = { Text("이 블록을 버릴까요? 쓴 내용은 남지 않습니다.") },
+                text = { Text("이 기록을 버릴까요? 쓴 내용은 남지 않습니다.") },
                 confirmButton = {
                     TextButton(onClick = {
                         askDiscard = false
@@ -429,6 +429,7 @@ fun ComposeScreen(
                 title = dup.title,
                 onLink = { onDispatch(ComposerEvent.ResolveDuplicateLink) },
                 onRename = { onDispatch(ComposerEvent.ResolveDuplicateRename) },
+                onRecord = { onDispatch(ComposerEvent.ResolveDuplicateRecord(dup.keyword, dup.title)) },
             )
         }
     }
@@ -446,10 +447,11 @@ private fun problemFieldKey(problem: com.arch.sns.core.domain.rules.BlockProblem
 
 private fun blockProblemText(problem: com.arch.sns.core.domain.rules.BlockProblem): String? = when (problem) {
     is com.arch.sns.core.domain.rules.BlockProblem.UnknownType ->
-        "${problem.key}: '${problem.label}'은 없는 자료형입니다. 블록을 만들 수 없습니다"
+        "${problem.key}: '${problem.label}'은 없는 자료형입니다. 기록을 만들 수 없습니다"
     is com.arch.sns.core.domain.rules.BlockProblem.Value -> when (problem.error) {
         com.arch.sns.core.domain.rules.ValueError.OutOfRange -> "${problem.key}: 범위를 벗어났습니다(백분율은 0~100)"
         com.arch.sns.core.domain.rules.ValueError.NotANumber -> "${problem.key}: 숫자를 적어 주세요"
+        com.arch.sns.core.domain.rules.ValueError.NotADate -> "${problem.key}: 날짜를 2025/04/03처럼 적어 주세요"
         else -> "${problem.key}: 값이 자료형에 맞지 않습니다"
     }
     is com.arch.sns.core.domain.rules.BlockProblem.Key -> "${problem.key}: 키 이름으로 쓸 수 없습니다"
@@ -460,18 +462,18 @@ private fun blockProblemText(problem: com.arch.sns.core.domain.rules.BlockProble
 /** 타이틀 자리에 빨간 글씨로 보일 말. 묻는 창은 띄우지 않는다. */
 private fun titleProblemText(problems: List<com.arch.sns.core.domain.rules.BlockProblem>): String? = when {
     problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleTaken } ->
-        "같은 이름의 블록이 있습니다. 타이틀을 바꿔 주세요"
+        "같은 이름의 기록이 있습니다. 타이틀을 바꿔 주세요"
     problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleTooLong } -> "타이틀은 40자까지입니다"
     problems.any { it is com.arch.sns.core.domain.rules.BlockProblem.TitleMissing } -> "타이틀을 적어 주세요"
     else -> null
 }
 
 private fun postProblemText(problem: PostProblem): String = when (problem) {
-    PostProblem.Empty -> "제목, 본문, 사진, 블록 중 하나는 있어야 합니다"
+    PostProblem.Empty -> "제목, 본문, 사진, 기록 중 하나는 있어야 합니다"
     PostProblem.TitleTooLong -> "제목은 60자까지입니다"
     PostProblem.BodyTooLong -> "본문이 너무 깁니다"
     PostProblem.TooManyPhotos -> "사진은 10장까지입니다"
-    PostProblem.TooManyBlocks -> "블록은 20개까지입니다"
+    PostProblem.TooManyBlocks -> "기록은 20개까지입니다"
 }
 
 /** 사진 장 캡션 칸. 한 줄, 40자. 흐린 "캡션(선택)" 예시. */

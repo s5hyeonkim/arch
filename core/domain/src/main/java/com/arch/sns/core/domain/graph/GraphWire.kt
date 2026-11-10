@@ -75,19 +75,52 @@ object GraphWire {
             "money" -> "${grouped(v)}${unit(type?.get("code") as? String)}"
             "table" -> (v as? List<*>)?.mapNotNull { it as? Map<*, *> }?.joinToString(", ") { "${it["k"]}=${it["v"]}" } ?: v.toString()
             "place" -> ((v as? Map<*, *>)?.get("name") as? String) ?: v.toString()
+            "date" -> (v as? String)?.replace('-', '/') ?: v.toString()
             else -> v.toString()
         }
     }
 
     /** 편집 칸에서 글자로 바로 고칠 수 있는 자료형. 나머지는 원본을 그대로 돌려보낸다. */
-    val editableKinds = setOf("text", "url", "items", "number", "percent")
+    val editableKinds = setOf("text", "url", "items", "number", "percent", "date")
 
     /** 편집한 글자를 서버 값으로. 숫자가 아니면 null(칸 오류). */
     fun valueFromText(kind: String, text: String): Any? = when (kind) {
         "items" -> text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         "number" -> text.trim().replace(",", "").toDoubleOrNull()
         "percent" -> text.trim().removeSuffix("%").trim().toDoubleOrNull()
+        "date" -> dateFromText(text)
         else -> text.trim()
+    }
+
+    /** 통화 코드와 화면 이름(명세 "숫자와 통화"). 원·엔은 정수, 나머지는 소수 둘째 자리까지. */
+    val moneyCodes = listOf("KRW" to "원", "JPY" to "엔", "USD" to "달러", "EUR" to "유로", "CNY" to "위안")
+
+    /** 통화 칸. 글자에서 쉼표를 빼고 수로 읽는다. 수가 아니거나 자릿수가 맞지 않으면 null. */
+    fun moneyFromText(code: String, text: String): Double? {
+        val d = text.trim().replace(",", "").toDoubleOrNull() ?: return null
+        val integer = code == "KRW" || code == "JPY"
+        if (integer && d != Math.floor(d)) return null
+        if (!integer && Math.round(d * 100) / 100.0 != d) return null
+        return d
+    }
+
+    fun moneyField(key: String, code: String, value: Double?): Map<String, Any?> =
+        mapOf("key" to key, "type" to mapOf("kind" to "money", "code" to code), "value" to value)
+
+    /** 자료형의 정수 크기(점수 max, 테이블 rows·cols). */
+    fun typeInt(field: Map<String, Any?>, name: String): Int? = ((field["type"] as? Map<*, *>)?.get(name) as? Number)?.toInt()
+
+    fun moneyCode(field: Map<String, Any?>): String = ((field["type"] as? Map<*, *>)?.get("code") as? String) ?: "KRW"
+
+    /** 날짜 글자(`2025.4.3`, `2025-04-03`, `2025/4/3`, `20250403`)를 저장 모양 `YYYY/MM/DD`로. 없는 날짜면 null(2026-11-10). */
+    fun dateFromText(text: String): String? {
+        val t = text.trim()
+        val m = Regex("^(\\d{4})[.\\-/ ]\\s*(\\d{1,2})[.\\-/ ]\\s*(\\d{1,2})\\.?$").find(t)
+            ?: Regex("^(\\d{4})(\\d{2})(\\d{2})$").find(t)
+            ?: return null
+        val (y, mo, d) = m.destructured
+        return runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+            ?.let { "%04d/%02d/%02d".format(it.year, it.monthValue, it.dayOfMonth) }
     }
 
     fun field(key: String, kind: String, value: Any?): Map<String, Any?> =
@@ -118,8 +151,8 @@ object GraphWire {
     }
 
     private fun grouped(v: Any?): String {
-        val n = (v as? Number)?.toLong() ?: return v.toString()
-        return "%,d".format(n)
+        val d = (v as? Number)?.toDouble() ?: return v.toString()
+        return if (d == Math.floor(d)) "%,d".format(d.toLong()) else "%,.2f".format(d)
     }
 
     private fun unit(code: String?): String = when (code) {

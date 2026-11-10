@@ -63,7 +63,7 @@ fun atomOf(state: GraphUiState): Atom? {
             val targets = r.targets.mapNotNull { graph.byId[it] }
             val text = when {
                 r.kind == "block" && targets.isNotEmpty() -> refText(targets)
-                r.kind == "block" -> r.text.ifBlank { "블록 고르기" }
+                r.kind == "block" -> r.text.ifBlank { "기록 고르기" }
                 else -> r.text.ifBlank { "값" }
             }
             electrons += Electron(r.key.ifBlank { "키" }, text, targets, i, bad = r.key.isBlank() || (bad != null && bad == r.key.trim()), unverified = r.kind == "block" && targets.isEmpty() && r.text.isNotBlank())

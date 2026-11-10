@@ -24,6 +24,7 @@ object InlineAssist {
         FieldType.Percent.label,
         FieldType.Number.label,
         FieldType.Place.label,
+        FieldType.Date.label,
         FieldType.BlockRef.label,
         FieldType.Score(5).label,
         FieldType.Score(10).label,
@@ -101,7 +102,7 @@ object InlineAssist {
         return result
     }
 
-    const val CLOSE_HINT = "엔터 두 번 치면 블록 종료"
+    const val CLOSE_HINT = "엔터 두 번 치면 기록 종료"
 
     /**
      * 열린 블록 안에서 자료형 자리에 없는 이름을 쓴 줄들의 그 이름. 커서가 그 자료형을 치는 중이면 빼고 본다.
@@ -149,7 +150,9 @@ object InlineAssist {
         val lineEnd = if (newline < 0) body.length else newline
         val s = body.substring(lineStart, lineEnd).trimStart()
         if (s.isEmpty() || s[0] != '#') return false
-        if (s.length >= 2 && Character.isLetter(s.codePointAt(1))) return false
+        // 키는 숫자로 시작해도 되지만(`#2차`) 숫자만이면(`#1`) 안내한다(2026-11-09).
+        val token = s.drop(1).takeWhile { !it.isWhitespace() && it != ':' }
+        if (token.isNotEmpty() && token[0].isLetterOrDigit() && !token.all { it.isDigit() }) return false
         val lineIndex = body.substring(0, lineStart).count { it == '\n' }
         val block = Grammar.parse(body).filterIsInstance<Segment.Block>().lastOrNull { it.startLine < lineIndex }
             ?: return false
@@ -174,7 +177,8 @@ object InlineAssist {
             for (i in (block.startLine + 1) until block.endLine.coerceAtMost(lines.size)) {
                 val line = lines[i]
                 val s = line.trimStart()
-                if (s.length < 2 || s[0] != '#' || !Character.isLetter(s.codePointAt(1))) continue
+                if (s.length < 2 || s[0] != '#' || !Character.isLetterOrDigit(s.codePointAt(1))) continue
+                if (s.drop(1).takeWhile { !it.isWhitespace() && it != ':' }.all { it.isDigit() }) continue
                 if (s.any { it.isWhitespace() || it == ':' }) continue
                 result += ValuePlaceholder(starts[i] + line.length, ":")
             }
@@ -255,6 +259,7 @@ object InlineAssist {
         }
         FieldType.Place -> "장소 이름을 치고 고르세요"
         FieldType.BlockRef -> "@키워드 타이틀을 치고 고르세요"
+        FieldType.Date -> "2025/04/03"
     }
 
     private data class Slot(
@@ -299,7 +304,8 @@ object InlineAssist {
         var i = hash + 1
         if (i >= line.length) return null
         val first = line[i]
-        if (!first.isLetter() && first != ':') return null
+        if (!first.isLetterOrDigit() && first != ':') return null
+        if (line.substring(i).takeWhile { !it.isWhitespace() && it != ':' }.let { it.isNotEmpty() && it.all { c -> c.isDigit() } }) return null
         while (i < line.length && !line[i].isWhitespace() && line[i] != ':') i++
         if (i >= line.length || line[i] != ':') return null
         val typeStart = i + 1

@@ -197,14 +197,14 @@ private fun BlockModeRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (keyword.isBlank()) "@새 블록" else "@$keyword",
+            text = if (keyword.isBlank()) "@새 기록" else "@$keyword",
             color = MaterialTheme.colorScheme.secondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ModeChip(
-                label = if (mode == WritingMode.Inline) "인라인" else "블록",
+                label = if (mode == WritingMode.Inline) "인라인" else "기록",
                 selected = true,
                 onClick = onToggleMode,
             )

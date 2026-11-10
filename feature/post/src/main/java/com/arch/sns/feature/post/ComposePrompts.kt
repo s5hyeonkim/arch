@@ -61,18 +61,21 @@ fun DuplicatePromptDialog(
     title: String,
     onLink: () -> Unit,
     onRename: () -> Unit,
+    onRecord: () -> Unit,
 ) {
+    // 2026-11-10: 같은 대상을 다시 기록했으면 "같은 기록으로 추가"(시간순·통계에 모임).
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("이미 있는 블록") },
+        title = { Text("이미 있는 기록") },
         text = {
-            Text("@$keyword $title 이 이미 있습니다. 기존 블록을 링크할까요, 타이틀을 바꿀까요?")
+            Text("@$keyword $title 이 이미 있습니다. 같은 대상을 다시 기록한 거라면 같은 기록으로 추가하세요. 시간순으로 이어지고 통계에 모여요.")
         },
         confirmButton = {
-            TextButton(onClick = onLink) { Text("기존 링크") }
-        },
-        dismissButton = {
-            TextButton(onClick = onRename) { Text("타이틀 바꾸기") }
+            androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                TextButton(onClick = onRecord) { Text("같은 기록으로 추가") }
+                TextButton(onClick = onLink) { Text("기존 기록 링크") }
+                TextButton(onClick = onRename) { Text("타이틀 바꾸기") }
+            }
         },
     )
 }
@@ -85,7 +88,7 @@ fun LinkPickDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("링크할 블록") },
+        title = { Text("링크할 기록") },
         text = {
             Column {
                 candidates.forEach { candidate ->

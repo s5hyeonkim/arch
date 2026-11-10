@@ -14,6 +14,9 @@ sealed interface FieldValue {
     data class Money(val minor: Long) : FieldValue
     data class Pairs(val pairs: List<Pair<String, String>>) : FieldValue
 
+    /** 날짜(2026-11-10). [value]는 `YYYY/MM/DD`. */
+    data class Date(val value: String) : FieldValue
+
     /**
      * 장소. [kakaoId]가 있으면 카카오 장소 검색에서 고른 확인된 장소, 없으면 이름만 적은 확인 안 된 장소.
      * [area]는 동네(지번 주소의 시·구·동), [address]는 보이는 주소(도로명 우선).

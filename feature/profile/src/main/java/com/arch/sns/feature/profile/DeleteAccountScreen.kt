@@ -209,9 +209,9 @@ fun DeleteAccountScreen(
                 val preview = ui.preview
                 Text(
                     text = if (preview != null && preview.foreignBlockCount > 0) {
-                        "다른 큐레이터의 글 ${preview.foreignPostCount}개에 링크된 블록 ${preview.foreignBlockCount}개도 사라집니다. 30일이 지나면 영구 삭제됩니다."
+                        "다른 큐레이터의 글 ${preview.foreignPostCount}개에 링크된 기록 ${preview.foreignBlockCount}개도 사라집니다. 30일이 지나면 영구 삭제됩니다."
                     } else {
-                        "삭제하면 글, 블록, 프로필이 바로 숨겨집니다. 30일 안에 복구할 수 있고, 그 뒤 영구 삭제됩니다."
+                        "삭제하면 글, 기록, 프로필이 바로 숨겨집니다. 30일 안에 복구할 수 있고, 그 뒤 영구 삭제됩니다."
                     },
                     color = MaterialTheme.colorScheme.onSurface,
                 )

@@ -56,11 +56,14 @@ class FirestoreGraphRepository(
         keyword: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        asRecord: Boolean,
     ): GraphWriteResult = call(
         "createBlock",
-        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields),
+        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields, "asRecord" to asRecord),
         blockId,
     )
+
+    override suspend fun delete(blockId: String): GraphWriteResult = call("deleteBlock", mapOf("blockId" to blockId), blockId)
 
     override suspend fun republish(
         blockId: String,
@@ -131,6 +134,7 @@ class LocalGraphRepository(
         keyword: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        asRecord: Boolean,
     ): GraphWriteResult {
         val now = System.currentTimeMillis()
         val no = edits.value.values.count { it.keyword == keyword } + 1
@@ -158,6 +162,14 @@ class LocalGraphRepository(
                 )
                 )
         }
+        return GraphWriteResult.Ok(blockId)
+    }
+
+    override suspend fun delete(blockId: String): GraphWriteResult {
+        LocalBlockOverrides.markDeleted(blockId)
+        edits.update { it - blockId }
+        // 남은 블록에서 이 블록을 가리키던 상위·링크를 뗀다(서버 deleteBlock과 같게).
+        edits.update { m -> m.mapValues { (_, b) -> if (b.parentId == blockId || b.links.any { blockId in it.targetIds }) b.copy(parentId = b.parentId.takeIf { it != blockId }, links = b.links.map { l -> l.copy(targetIds = l.targetIds - blockId) }) else b } }
         return GraphWriteResult.Ok(blockId)
     }
 

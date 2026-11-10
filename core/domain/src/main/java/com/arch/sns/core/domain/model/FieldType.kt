@@ -75,9 +75,15 @@ sealed interface FieldType {
         override val indexTag = "place"
     }
 
+    /** 날짜(2026-11-10). 값은 `YYYY/MM/DD`. */
+    data object Date : FieldType {
+        override val label = "날짜"
+        override val indexTag = "date"
+    }
+
     /** 다른 블록 하나를 가리킴(명세 "블록 자료형", 2026-11-06). */
     data object BlockRef : FieldType {
-        override val label = "블록"
+        override val label = "기록"
         override val indexTag = "block"
     }
 
@@ -95,7 +101,8 @@ sealed interface FieldType {
                 "백분율" -> return Percent
                 "숫자" -> return Number
                 "장소" -> return Place
-                "블록" -> return BlockRef
+                "날짜" -> return Date
+                "기록", "블록" -> return BlockRef
             }
             val match = sized.matchEntire(label.trim()) ?: return null
             val (kind, size) = match.destructured

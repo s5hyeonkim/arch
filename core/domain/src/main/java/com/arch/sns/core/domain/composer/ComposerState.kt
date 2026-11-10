@@ -51,6 +51,8 @@ sealed interface DraftFrame {
         val pending: Boolean = false,
         /** 남의 블록을 복사해 고쳐 만든 블록이면 원작 블록 id(2026-11-05). */
         val forkOf: String? = null,
+        /** 같은 이름의 내 블록이 있어도 같은 기록으로 추가해 발행한다(2026-11-10). */
+        val asRecord: Boolean = false,
     ) : DraftFrame
 
     /** 링크한 기존 블록. 본문 아래 링크 없음. */
@@ -234,6 +236,11 @@ sealed interface ComposerEvent {
     data object ResolveDuplicateLink : ComposerEvent
     /** 같은 이름: 타이틀을 바꾼다. */
     data object ResolveDuplicateRename : ComposerEvent
+    /**
+     * 같은 이름: 같은 기록으로 추가한다(2026-11-10). 닫을 때 물었으면 그 블록을 장 줄에 넣고,
+     * 발행 뒤 서버가 물었으면([keyword]·[title]) 그 이름의 새 블록 장을 같은 기록으로 표시한다.
+     */
+    data class ResolveDuplicateRecord(val keyword: String? = null, val title: String? = null) : ComposerEvent
     data class SyncOwnedBlocks(val blocks: List<OwnedBlock>) : ComposerEvent
     /** 사진 장의 캡션을 고침(40자, 줄바꿈은 띄어쓰기로). */
     data class SetPhotoCaption(val frameId: String, val caption: String) : ComposerEvent
@@ -365,6 +372,7 @@ object Composer {
             is ComposerEvent.ProvideTitle -> provideTitle(state, event.title)
             ComposerEvent.ResolveDuplicateLink -> resolveDuplicateLink(state)
             ComposerEvent.ResolveDuplicateRename -> resolveDuplicateRename(state)
+            is ComposerEvent.ResolveDuplicateRecord -> resolveDuplicateRecord(state, event)
             is ComposerEvent.SyncOwnedBlocks -> ok(state.copy(ownedBlocks = event.blocks))
             is ComposerEvent.PickPlace -> ok(state.copy(places = state.places + (event.place.name to event.place)))
             is ComposerEvent.PickBlockRef -> ok(state.copy(blockRefs = state.blockRefs + (event.ref.label to event.ref)))
@@ -547,30 +555,7 @@ object Composer {
                         ComposerEffect.AskDuplicateName(normalized.keyword, normalized.title, clash.id),
                     )
                 }
-                // 3초를 기다리지 않고 장 줄에 바로 넣는다(흐리게). 안내가 끝나면 확정, 되돌리면 뺀다.
-                val previousIndex = frameId?.let { id -> state.frames.indexOfFirst { it.id == id } } ?: -1
-                val previous = state.frames.getOrNull(previousIndex)
-                    ?.takeIf { it is DraftFrame.PublishedBlock || (it is DraftFrame.LinkedBlock && state.forkSource?.frameId == frameId) }
-                val placed = placeBlock(state, normalized, remainingBody, frameId).state
-                // 고치기면 같은 자리(복사해 고치기는 새 id), 새 블록이면 맨 뒤
-                val placedId = if (previous != null) placed.frames.getOrNull(previousIndex)?.id else placed.frames.lastOrNull()?.id
-                return ok(
-                    placed.copy(
-                        frames = placed.frames.map {
-                            if (it.id == placedId && it is DraftFrame.PublishedBlock) it.copy(pending = true) else it
-                        },
-                        pending = Pending.Notice(
-                            normalized,
-                            undoBody,
-                            frameId,
-                            bodyAtNotice = remainingBody,
-                            placedFrameId = placedId,
-                            previousFrame = previous,
-                            previousTemplates = state.templates,
-                        ),
-                    ),
-                    ComposerEffect.ShowPublishNotice,
-                )
+                return placeWithNotice(state, normalized, undoBody, remainingBody, frameId)
             }
         }
     }
@@ -1054,6 +1039,57 @@ object Composer {
         if (trimmed.isEmpty()) return ReduceResult(state)
         val block = need.block.copy(title = trimmed)
         return beginClose(state, block, need.undoBody, need.remainingBody, need.frameId)
+    }
+
+    /** 블록을 장 줄에 바로 넣고(흐리게) 발행 안내를 띄운다. 안내가 끝나면 확정, 되돌리면 뺀다. */
+    private fun placeWithNotice(
+        state: ComposerState,
+        normalized: EditingBlock,
+        undoBody: String,
+        remainingBody: String,
+        frameId: String?,
+        asRecord: Boolean = false,
+    ): ReduceResult {
+        // 3초를 기다리지 않고 장 줄에 바로 넣는다(흐리게). 안내가 끝나면 확정, 되돌리면 뺀다.
+        val previousIndex = frameId?.let { id -> state.frames.indexOfFirst { it.id == id } } ?: -1
+        val previous = state.frames.getOrNull(previousIndex)
+            ?.takeIf { it is DraftFrame.PublishedBlock || (it is DraftFrame.LinkedBlock && state.forkSource?.frameId == frameId) }
+        val placed = placeBlock(state, normalized, remainingBody, frameId).state
+        // 고치기면 같은 자리(복사해 고치기는 새 id), 새 블록이면 맨 뒤
+        val placedId = if (previous != null) placed.frames.getOrNull(previousIndex)?.id else placed.frames.lastOrNull()?.id
+        return ok(
+            placed.copy(
+                frames = placed.frames.map {
+                    if (it.id == placedId && it is DraftFrame.PublishedBlock) it.copy(pending = true, asRecord = asRecord || it.asRecord) else it
+                },
+                pending = Pending.Notice(
+                    normalized,
+                    undoBody,
+                    frameId,
+                    bodyAtNotice = remainingBody,
+                    placedFrameId = placedId,
+                    previousFrame = previous,
+                    previousTemplates = state.templates,
+                ),
+            ),
+            ComposerEffect.ShowPublishNotice,
+        )
+    }
+
+    private fun resolveDuplicateRecord(state: ComposerState, event: ComposerEvent.ResolveDuplicateRecord): ReduceResult {
+        val dup = state.pending as? Pending.DuplicateName
+        if (dup != null) {
+            return placeWithNotice(state.copy(pending = null), dup.block, dup.undoBody, dup.remainingBody, dup.frameId, asRecord = true)
+        }
+        val keyword = event.keyword ?: return ReduceResult(state)
+        val title = event.title ?: return ReduceResult(state)
+        return ok(
+            state.copy(
+                frames = state.frames.map {
+                    if (it is DraftFrame.PublishedBlock && it.keyword == keyword && it.title == title) it.copy(asRecord = true) else it
+                },
+            ),
+        )
     }
 
     private fun resolveDuplicateLink(state: ComposerState): ReduceResult {

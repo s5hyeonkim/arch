@@ -46,7 +46,6 @@ fun AtomView(
     hideOthers: Boolean,
     editing: Boolean,
     activeRow: Int?,
-    previous: Map<String, String>,
     topPad: Float,
     bottomPad: Float,
     onTap: (AtomTap) -> Unit,
@@ -158,11 +157,10 @@ fun AtomView(
             if (e.isLink) drawCircle(vc, 6 * density, o, style = Stroke(1f * density))
             if (editing && e.row == activeRow) drawCircle(Color.White, 10 * density, o, style = Stroke(1.5f * density))
             val k = measurer.measure("#${e.key}", keyStyle.copy(color = if (e.bad) Color(0xFFFF8A8A) else col))
-            val v = measurer.measure(e.text.take(22) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink) vc else GraphColors.label))
-            val prev = previous[e.key]?.takeIf { !editing && !e.isLink && it != e.text }?.let { measurer.measure("지난번 ${it.take(16)}", subStyle) }
+            val v = measurer.measure(clip16(e.text) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink) vc else GraphColors.label))
             val lx = o.x + cos(a) * 14 * density
             val ly = o.y + sin(a) * 14 * density - k.size.height / 2f
-            val wMax = maxOf(k.size.width, v.size.width, prev?.size?.width ?: 0)
+            val wMax = maxOf(k.size.width, v.size.width)
             val left = when {
                 cos(a) > 0.3f -> lx
                 cos(a) < -0.3f -> lx - wMax
@@ -175,13 +173,12 @@ fun AtomView(
             }
             drawText(k, topLeft = Offset(xOf(k.size.width), ly))
             drawText(v, topLeft = Offset(xOf(v.size.width), ly + k.size.height))
-            prev?.let { drawText(it, topLeft = Offset(xOf(it.size.width), ly + k.size.height + v.size.height)) }
         }
         // 핵
         drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.9f), col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = g.center, radius = 22 * density), 22 * density, g.center)
         drawCircle(col, 8 * density, g.center)
         val note = when {
-            atom.electrons.isEmpty() -> "칸이 없는 블록"
+            atom.electrons.isEmpty() -> "칸이 없는 기록"
             else -> null
         }
         note?.let {
@@ -189,13 +186,12 @@ fun AtomView(
             drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + 26 * density))
         }
         val bottomNote = when {
-            hideOthers && atom.outers.isNotEmpty() -> "링크된 블록 ${atom.outers.size}개 숨김"
-            atom.outers.isEmpty() -> "이어진 블록이 없어요"
+            atom.outers.isEmpty() -> "이어진 기록이 없어요"
             else -> null
         }
         bottomNote?.let {
             val m = measurer.measure(it, subStyle)
-            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + (if (hideOthers) g.step * g.shells else g.ring) + 18 * density))
+            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + g.ring + 18 * density))
         }
     }
 }
@@ -208,3 +204,10 @@ internal data class Geometry(
     val electrons: List<Pair<Offset, Float>>,
     val outer: List<Offset>,
 )
+
+/** 전자 값은 16자까지, 넘으면 …(2026-11-10). 전체 값은 블록 시트에서 본다. */
+internal fun clip16(text: String): String {
+    val cps = text.codePointCount(0, text.length)
+    if (cps <= 16) return text
+    return text.substring(0, text.offsetByCodePoints(0, 15)) + "…"
+}

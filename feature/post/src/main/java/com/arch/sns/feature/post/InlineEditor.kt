@@ -102,7 +102,7 @@ internal fun InlineEditor(
         )
         InlineAssist.unknownTypes(field.text, field.selection.end).distinct().forEach { type ->
             Text(
-                text = "'$type'은 없는 자료형입니다. 이대로는 블록이 만들어지지 않습니다",
+                text = "'$type'은 없는 자료형입니다. 이대로는 기록이 만들어지지 않습니다",
                 fontSize = 12.sp,
                 color = colors.error,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -120,7 +120,7 @@ internal fun InlineEditor(
         }
         if (InlineAssist.needsKeyAfterHash(field.text, field.selection.end)) {
             Text(
-                text = "# 뒤에 키 이름을 글자로 적어 주세요",
+                text = "# 뒤에 키 이름을 적어 주세요 (숫자만은 안 돼요)",
                 fontSize = 12.sp,
                 color = colors.error,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -137,7 +137,7 @@ internal fun InlineEditor(
                     // 조합 중이던 글자까지 본문에 올린 뒤 블록을 연다.
                     if (field.text != value) onValueChange(field.text)
                     pendingCursor = lineStart + keyword.length + 2
-                    android.util.Log.d("ArchCompose", "새 블록: @$keyword line=$line")
+                    android.util.Log.d("ArchCompose", "새 기록: @$keyword line=$line")
                     onStartBlock(keyword, line)
                 },
             )
@@ -212,7 +212,7 @@ internal fun InlineEditor(
                         flush()
                         linker.onLinkLine(picked, linkQuery.line)
                     },
-                    emptyText = if (linkQuery.keyword.isNotBlank()) "@${linkQuery.keyword}${linkQuery.title?.let { " $it" }.orEmpty()} 블록을 찾지 못했습니다" else null,
+                    emptyText = if (linkQuery.keyword.isNotBlank()) "@${linkQuery.keyword}${linkQuery.title?.let { " $it" }.orEmpty()} 기록을 찾지 못했습니다" else null,
                 )
                 open == null && linkQuery.title != null -> BlockCandidateList(
                     linker = linker,
@@ -321,7 +321,7 @@ internal fun KeywordSearchList(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("+ 새 블록 추가", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (newOk) colors.onSurface else colors.outline)
+                Text("+ 새 기록 추가", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (newOk) colors.onSurface else colors.outline)
                 Text("@$trimmed", fontSize = 14.sp, color = if (newOk) colors.secondary else colors.outline)
             }
         }

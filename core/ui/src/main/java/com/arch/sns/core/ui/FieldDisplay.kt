@@ -25,6 +25,7 @@ fun Field.displayText(): String = when (val value = value) {
     is FieldValue.Pairs -> value.pairs.joinToString(", ") { (k, v) -> "$k=$v" }
     is FieldValue.Place -> value.name
     is FieldValue.BlockRef -> value.label
+    is FieldValue.Date -> value.value
 }
 
 fun Field.rawForEdit(): String = Values.format(type, value)
