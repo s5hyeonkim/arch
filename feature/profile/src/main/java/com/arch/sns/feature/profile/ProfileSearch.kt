@@ -201,7 +201,7 @@ internal fun InlineProfileSearchField(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "@키워드, #키로 찾기",
+                        text = "@종류, #키로 찾기",
                         color = colors.outlineVariant,
                         fontSize = 14.sp,
                         maxLines = 1,

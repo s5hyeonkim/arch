@@ -272,7 +272,7 @@ fun ProfileScreen(
             } else if (listed.isEmpty()) {
                 item {
                     Text(
-                        text = if (chip == "all") "아직 공개 글이 없어요." else "이 키워드로 올린 글이 없어요.",
+                        text = if (chip == "all") "아직 공개 글이 없어요." else "이 종류로 올린 글이 없어요.",
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

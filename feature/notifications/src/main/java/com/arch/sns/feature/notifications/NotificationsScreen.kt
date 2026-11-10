@@ -93,6 +93,9 @@ fun NotificationsRoute(
     )
 }
 
+/** 알림은 추후 업데이트(2026-11-10). 켜 두는 동안 목록 대신 안내만 보이고 종의 안 읽은 점도 띄우지 않는다. */
+const val COMING_SOON = true
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(
@@ -109,7 +112,18 @@ fun NotificationsScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("알림") },
+                // 알림은 추후 업데이트(2026-11-10): 제목 옆에 작은 표시.
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("알림")
+                        Text(
+                            "추후 업데이트",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(colors.surfaceContainerHigh).padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
@@ -125,17 +139,25 @@ fun NotificationsScreen(
                 .padding(padding)
                 .background(colors.background),
         ) {
-            if (notifications.isEmpty()) {
+            if (COMING_SOON || notifications.isEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "아직 알림이 없습니다",
+                        text = if (COMING_SOON) "알림은 추후 업데이트에서 만나요" else "아직 알림이 없습니다",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (COMING_SOON) {
+                        Text(
+                            text = "팔로우·좋아요·댓글 알림을 준비하고 있어요",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             } else {
                 LazyColumn(

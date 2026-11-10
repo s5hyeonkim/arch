@@ -488,7 +488,7 @@ private fun QueryField(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "@키워드, #키, 아이디로 찾기",
+                        text = "@종류, #키, 아이디로 찾기",
                         color = colors.outlineVariant,
                         fontSize = 15.sp,
                         maxLines = 1,

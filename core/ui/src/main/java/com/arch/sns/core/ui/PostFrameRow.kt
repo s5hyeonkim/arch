@@ -76,7 +76,7 @@ fun PostFrameRow(
             ) {
                 if (!photo.isNullOrBlank()) {
                     Box(Modifier.size(22.dp).clip(RoundedCornerShape(11.dp))) {
-                        RemoteImage(photo, Modifier.fillMaxSize())
+                        RemoteImage(photo, Modifier.fillMaxSize(), thumb = true)
                     }
                 } else {
                     Text(

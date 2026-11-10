@@ -325,13 +325,13 @@ private fun EditTemplatePage(
                         cursorBrush = SolidColor(colors.onSurface),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
-                            if (keyword.isEmpty()) Text("키워드", color = colors.outlineVariant, fontSize = 18.sp)
+                            if (keyword.isEmpty()) Text("종류", color = colors.outlineVariant, fontSize = 18.sp)
                             inner()
                         },
                     )
                 }
                 if (renameConflict) {
-                    Text("이미 있는 키워드입니다", color = colors.error, fontSize = 12.sp)
+                    Text("이미 있는 종류예요", color = colors.error, fontSize = 12.sp)
                 }
                 HorizontalDivider(color = colors.surfaceContainerHigh)
                 rows.forEachIndexed { index, row ->
@@ -360,7 +360,7 @@ private fun EditTemplatePage(
                 )
             }
             Text(
-                text = "양식은 키와 자료형만 기억합니다. 이 키워드로 새 기록을 열면 이 칸들이 채워집니다.",
+                text = "양식은 키와 자료형만 기억합니다. 이 종류로 새 기록을 열면 이 칸들이 채워집니다.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -506,8 +506,8 @@ private fun valueShapeOf(row: DraftKey): String = when (row.kind) {
     FieldKind.Table -> "${row.rows.ifBlank { "2" }}×${row.cols.ifBlank { "4" }}"
     FieldKind.Link -> "https://"
     FieldKind.Place -> "카카오 장소"
-    FieldKind.BlockRef -> "@키워드 타이틀"
-    FieldKind.Parent -> "@키워드 타이틀"
+    FieldKind.BlockRef -> "@종류 타이틀"
+    FieldKind.Parent -> "@종류 타이틀"
     FieldKind.Date -> "2025/04/03"
 }
 

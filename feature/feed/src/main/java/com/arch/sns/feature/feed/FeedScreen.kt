@@ -563,7 +563,7 @@ private fun FeedPhoto(photoKey: String) {
             )
         } else {
             // 견본 사진이 아니면 Storage에 올린 사진.
-            com.arch.sns.core.ui.RemoteImage(photoKey, Modifier.fillMaxSize())
+            com.arch.sns.core.ui.RemoteImage(photoKey, Modifier.fillMaxSize(), thumb = true)
         }
     }
 }

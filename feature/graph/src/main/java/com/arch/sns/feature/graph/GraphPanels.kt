@@ -140,7 +140,7 @@ internal fun AtomCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KeywordDot(block.keyword, enabled = !editing, onPick = onKeywordColor)
-                Text(block.keyword.ifBlank { "키워드" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(block.keyword.ifBlank { "종류" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("  ${no(block)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text("글 $author", color = Paper.sub, fontSize = 12.sp)
             }
@@ -166,7 +166,6 @@ internal fun SheetContent(
     author: String,
     onOpen: (String) -> Unit,
     onEdit: () -> Unit,
-    onParent: () -> Unit,
     onAddChild: () -> Unit,
 ) {
     val path = graph.ancestors(block).take(2).reversed()
@@ -187,6 +186,8 @@ internal fun SheetContent(
             Text("글 $author", color = Paper.sub, fontSize = 12.sp)
         }
         Text(block.title, color = Paper.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        // 기록 사진(2026-11-10): 타이틀 아래 한 줄(대표 먼저). 누르면 크게.
+        if (block.photos.isNotEmpty()) SheetPhotos(block)
         Section("총 ${block.fields.size}개", GraphIcons.Edit, "편집", onEdit) {
             block.fields.forEach { f ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -204,8 +205,8 @@ internal fun SheetContent(
             }
         }
         val parent = graph.parentOf(block)
-        // 2026-11-10: 상위·하위의 + 버튼은 뺀다(상위가 있을 때만 바꾸기 연필).
-        Section("상위", if (parent != null) GraphIcons.Edit else null, "상위 기록 바꾸기", onParent) {
+        // 2026-11-10: 상위·하위의 + 버튼과 상위 바꾸기 연필은 뺀다(상위는 편집에서 바꾼다).
+        Section("상위") {
             if (parent != null) Item(parent, no(parent), onOpen) else Empty("상위 기록이 없어요")
         }
         val kids = graph.children[block.id].orEmpty()
@@ -248,154 +249,40 @@ private fun Item(b: GraphBlock, right: String, onOpen: (String) -> Unit) {
 @Composable
 private fun Empty(text: String) = Text(text, color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
 
-/** 편집 칸(블록 모드와 같은 규칙). 링크 칸은 고른 블록이 칩으로 쌓이고 뒤 입력칸으로 더 찾는다. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * 기록 편집(2026-11-10): 새 기록 화면과 같은 양식 카드를 채워서 쓴다. 종류는 고정.
+ * 머리: 왼쪽 "취소"(저장 안 하고 닫기), 가운데 "기록 편집", 오른쪽 "저장".
+ */
 @Composable
 internal fun EditorContent(
     draft: EditDraft,
     graph: ConnectionGraph,
     vm: GraphViewModel,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-        if (draft.confirmDiscard) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(Paper.ink).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("고친 내용을 버릴까요?", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Pill("버리기", Paper.error, Color.White, vm::discardEdit)
-                Spacer(Modifier.width(6.dp))
-                Pill("계속 고치기", Paper.white, Paper.ink, vm::keepEditing)
-            }
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+        Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp)) {
+            Text(
+                "취소",
+                color = Paper.sub,
+                fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.CenterStart).clip(RoundedCornerShape(8.dp)).clickable(onClick = vm::discardEdit).padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            Text("기록 편집", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+            Pill(
+                if (draft.saving) "저장 중" else "저장", Paper.accent, Paper.accentInk, { if (!draft.saving) vm.save() },
+                Modifier.align(Alignment.CenterEnd), enabled = draft.title.isNotBlank(),
+            )
         }
-        if (draft.isNew) {
-            Label("키워드")
-            Field(draft.keyword, "@키워드", vm::editKeyword, bad = draft.errorKey == "@", big = false)
-            if (draft.errorKey == "@") FieldError(draft.error)
-        }
-        Label("타이틀 · 필수")
-        Field(draft.title, "타이틀을 적어야 저장돼요", vm::editTitle, bad = draft.errorKey == "title", big = true)
-        if (draft.errorKey == "title") FieldError(draft.error)
-        // 상위는 타이틀 아래 따로 한 줄(새 기록과 같게, 관계 이름 없음, 2026-11-10).
-        draft.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentEditLine(i, r, draft, graph, vm) }
-        draft.rows.forEachIndexed { i, r ->
-            if (r.kind == "parent") return@forEachIndexed
-            val bad = draft.errorKey != null && draft.errorKey == r.key.trim()
-            val valueFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(if (draft.active == i) Paper.accent.copy(alpha = 0.35f) else Color.Transparent)
-                    .padding(vertical = 6.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("#", color = Color(0xFF8E8A84), fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.width(84.dp)) {
-                        Field(
-                            r.key, if (r.kind == "parent") "관계 이름" else "키",
-                            { typed ->
-                                if (r.isLink) vm.editKey(i, typed) else {
-                                    // `키: 값`을 치면 나누고 값 칸으로(2026-11-10).
-                                    val (row, split) = typedKey(r, typed, graph, draft.keyword, otherKeys(draft, i))
-                                    vm.editRow(i, row)
-                                    if (split && !isExtraKind(row.kind)) runCatching { valueFocus.requestFocus() }
-                                }
-                            },
-                            bad = bad, onFocus = { vm.focusRow(i, PART_KEY) },
-                        )
-                    }
-                    // 자료형 고르기 판(새 블록과 같은 모양, 2026-11-10). 링크가 아닌 칸만.
-                    if (!r.isLink) {
-                        Spacer(Modifier.width(6.dp))
-                        KindChip(r.kind) { vm.editKind(i, it) }
-                    }
-                    if (r.isLink) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (r.kind == "parent") "상위" else "기록",
-                            color = if (r.kind == "parent") Paper.parentInk else Paper.accentInk,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (r.kind == "parent") Paper.parentTag else Color(0xFFEEF4F8)).padding(horizontal = 6.dp, vertical = 3.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.weight(1f)) {
-                        when {
-                            r.isLink -> FlowRow(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(8.dp)).padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                r.targets.mapNotNull { graph.byId[it] }.forEach { t ->
-                                    Row(
-                                        Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8)).padding(start = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
-                                        Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1)
-                                        Text("×", color = Paper.sub, modifier = Modifier.clickable { vm.removeTarget(i, t.id) }.padding(horizontal = 6.dp))
-                                    }
-                                }
-                                val room = if (r.kind == "parent") r.targets.isEmpty() else r.targets.size < 10
-                                if (room) {
-                                    Box(Modifier.widthIn(min = 90.dp)) {
-                                        Field(r.text, if (r.targets.isEmpty()) "@키워드 타이틀로 찾기" else "기록 더 찾기", { vm.editText(i, it) }, plain = true, onFocus = { vm.focusRow(i) })
-                                    }
-                                }
-                            }
-                            isExtraKind(r.kind) -> ExtraValueEditor(r, { vm.editRow(i, it) }, { vm.focusRow(i, PART_VALUE) }, recentPlaces(graph, r))
-                            r.kind == "date" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { DateTypingField(r.text, { vm.editText(i, it) }, { vm.focusRow(i, PART_VALUE) }) }
-                                DateButton(r.text) { vm.editText(i, it) }
-                            }
-                            r.kind == "money" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Field(r.text, "예: 18000", { vm.editText(i, it) }, onFocus = { vm.focusRow(i, PART_VALUE) }, focusRequester = valueFocus) }
-                                CodeChip(r.code) { c -> vm.editRow(i, r.copy(code = c)) }
-                            }
-                            r.editable -> Field(r.text, "값", { vm.editText(i, it) }, onFocus = { vm.focusRow(i, PART_VALUE) }, focusRequester = valueFocus)
-                            else -> Text(r.text, color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-                        }
-                    }
-                    Text("×", color = Color(0xFF8E8A84), fontSize = 18.sp, modifier = Modifier.clickable { vm.removeRow(i) }.padding(horizontal = 8.dp))
-                }
-                if (bad) FieldError(draft.error, start = 18.dp)
-                if (!r.isLink) {
-                    KeyHints(i, r, draft, graph, draft.keyword) { vm.editRow(i, it) }
-                    ValueHints(i, r, draft, graph) { vm.editRow(i, it) }
-                }
-                if (r.isLink && draft.active == i && r.text.isNotBlank()) {
-                    val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
-                    val found = graph.blocks.asSequence()
-                        .filter { it.id != draft.blockId && it.id !in r.targets }
-                        .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
-                        .take(5)
-                        .toList()
-                    if (found.isEmpty()) Text(NO_RECORD, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
-                    found.forEach { c ->
-                            Row(Modifier.fillMaxWidth().clickable { vm.pickTarget(i, c.id) }.padding(start = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(c.keyword)))
-                                Text(" ${c.keyword} ${c.title}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                Text(no(c), color = Paper.sub, fontSize = 11.sp)
-                            }
-                        }
-                }
-                if (r.isLink && r.targets.isEmpty() && r.text.isNotBlank() && draft.active != i) {
-                    Text("확인 안 됨: 후보에서 고르지 않았어요", color = Color(0xFF8E8A84), fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
-                }
-                if (r.kind != "parent" && !r.editable) {
-                    Text("이 자료형은 마이 프로필의 기록 편집에서 고쳐요", color = Color(0xFF8E8A84), fontSize = 11.sp, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Dashed("+ 칸 추가", Modifier.weight(1f)) { vm.addRow("text") }
-            Dashed("+ 기록 링크 칸", Modifier.weight(1f)) { vm.addRow("block") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("취소", Paper.chip, Paper.ink, vm::requestCloseEdit, Modifier.weight(1f))
-            Pill(if (draft.saving) "저장 중" else "저장", Paper.accent, Paper.accentInk, { if (!draft.saving) vm.save() }, Modifier.weight(1f), enabled = draft.title.isNotBlank())
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            RecordFormCard(
+                RecordFormState(
+                    graph, draft, keywordLocked = true,
+                    keywordColorIndex = com.arch.sns.core.domain.graph.KeywordColors.indexOf(draft.keyword, GraphColors.assigned),
+                    showColor = draft.colorOpen,
+                ),
+                vm.form,
+            )
         }
     }
 }
@@ -474,7 +361,7 @@ internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("첫 기록을 만들어 보세요", color = GraphColors.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
         Text(
-            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 무리가 생겨요.",
+            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 묶음이 생겨요.",
             color = GraphColors.muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,
@@ -559,58 +446,3 @@ internal fun fullDate(millis: Long): String {
     return "%04d.%02d.%02d".format(d.year, d.monthValue, d.dayOfMonth)
 }
 
-/** 편집 칸의 상위 줄: 굵은 "상위" · 속할 기록 찾기(하나) · "선택". 관계 이름은 받지 않는다(2026-11-10). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ParentEditLine(i: Int, r: EditRow, draft: EditDraft, graph: ConnectionGraph, vm: GraphViewModel) {
-    val bad = draft.errorKey == PARENT_SLOT || (r.key.isNotBlank() && draft.errorKey == r.key.trim())
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.width(88.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("상위", color = if (bad) Paper.error else Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(" 선택", color = Color(0xFFA09C95), fontSize = 10.sp)
-        }
-        FlowRow(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, if (bad) Paper.error else Color(0xFFE3E0DB), RoundedCornerShape(8.dp)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            r.targets.mapNotNull { graph.byId[it] }.forEach { t ->
-                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8)).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
-                    Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1)
-                    Text("×", color = Paper.sub, modifier = Modifier.clickable { vm.removeTarget(i, t.id) }.padding(horizontal = 6.dp))
-                }
-            }
-            if (r.targets.isEmpty()) {
-                Box(Modifier.widthIn(min = 120.dp)) {
-                    Field(r.text, "예: 독서 · 헤르만 헤세 읽기", { vm.editText(i, it) }, plain = true, onFocus = { vm.focusRow(i) })
-                }
-            }
-        }
-    }
-    if (draft.active == i && r.text.isNotBlank() && r.targets.isEmpty()) {
-        val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
-        val found = graph.blocks.asSequence()
-            .filter { it.id != draft.blockId }
-            .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
-            .take(5)
-            .toList()
-        if (found.isEmpty()) Text(NO_RECORD, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(start = 88.dp, top = 4.dp))
-        found.forEach { c ->
-                Row(Modifier.fillMaxWidth().clickable { vm.pickTarget(i, c.id) }.padding(start = 88.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(c.keyword)))
-                    Text(" ${c.keyword} ${c.title}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text(no(c), color = Paper.sub, fontSize = 11.sp)
-                }
-            }
-    }
-    if (bad) draft.error?.let { Text(it, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(start = 88.dp, top = 2.dp)) }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
-}
-
-/** 칸 밑 빨간 오류 글(2026-11-10). 저장 못 하는 이유는 늘 원인 칸 밑에 둔다. */
-@Composable
-private fun FieldError(text: String?, start: androidx.compose.ui.unit.Dp = 0.dp) {
-    if (text == null) return
-    Text(text, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(start = start, top = 4.dp))
-}

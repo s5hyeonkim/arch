@@ -44,8 +44,15 @@ object GraphWire {
             updatedAt = updatedAt,
             wire = wire,
             mine = mine,
+            photos = (data["photos"] as? List<*>)?.filterIsInstance<String>().orEmpty().take(MAX_PHOTOS),
         )
     }
+
+    /** 기록 사진은 3장까지(2026-11-10). */
+    const val MAX_PHOTOS = 3
+
+    /** 작은 사진(원 표시용) 경로: `a.jpg` → `a_t.jpg`. */
+    fun thumbOf(path: String): String = path.removeSuffix(".jpg") + "_t.jpg"
 
     fun kindOf(field: Map<String, Any?>): String = ((field["type"] as? Map<*, *>)?.get("kind") as? String).orEmpty()
 

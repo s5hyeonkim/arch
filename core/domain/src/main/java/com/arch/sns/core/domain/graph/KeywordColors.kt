@@ -9,7 +9,7 @@ object KeywordColors {
     const val SIZE = 10
 
     /** 차례 번호의 이름(접근성 설명용). */
-    val NAMES = listOf("살구", "보라", "노랑", "민트", "하늘", "분홍", "연두", "베이지", "청록", "연보라")
+    val NAMES = listOf("하늘", "분홍", "노랑", "살구", "세이지", "연보라", "청록", "페리윙클", "연두", "모래")
 
     /** 고른 색이 없을 때: 이름으로 정한 색(예전 규칙과 같다). */
     fun hashIndex(keyword: String): Int = (keyword.hashCode() and 0x7fffffff) % SIZE

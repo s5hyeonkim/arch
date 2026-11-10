@@ -82,13 +82,13 @@ fun AppTopBar(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    BellButton(onNotifications, hasUnread)
+                    BellButton(onNotifications, hasUnread && !com.arch.sns.feature.notifications.COMING_SOON)
                 }
             } else if (onFeed != null) {
                 ChromeButton(onClick = onFeed, description = "피드") {
                     AssetIcon("ic_nav_feed.svg", 15.75.dp, 14.dp, contentDescription = null)
                 }
-            } else BellButton(onNotifications, hasUnread)
+            } else BellButton(onNotifications, hasUnread && !com.arch.sns.feature.notifications.COMING_SOON)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surfaceContainerHigh.copy(alpha = 0.7f)))
     }

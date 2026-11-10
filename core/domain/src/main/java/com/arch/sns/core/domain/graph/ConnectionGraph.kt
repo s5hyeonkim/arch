@@ -26,7 +26,12 @@ data class GraphBlock(
     /** 저장된 칸 원본(서버 모양 {key, type, value}). 편집할 때 고치지 않은 칸을 그대로 돌려보낸다. */
     val wire: List<Map<String, Any?>> = emptyList(),
     val mine: Boolean = true,
-)
+    /** 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). 작은 사진은 [GraphWire.thumbOf]. */
+    val photos: List<String> = emptyList(),
+) {
+    /** 대표 사진(첫 장). */
+    val cover: String? get() = photos.firstOrNull()
+}
 
 /** 블록 자료형 칸 하나. 한 칸이 여러 블록을 가리킬 수 있다. */
 data class GraphLink(val key: String, val targetIds: List<String>, val label: String = "")

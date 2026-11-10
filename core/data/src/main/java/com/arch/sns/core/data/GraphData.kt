@@ -26,6 +26,9 @@ class FirestoreGraphRepository(
     private val db: FirebaseFirestore,
     private val functions: FirebaseFunctions?,
     private val uid: String,
+    /** 기록 사진 올리기(2026-11-10). 없으면 사진을 올리지 못한다. */
+    private val storage: com.google.firebase.storage.FirebaseStorage? = null,
+    private val context: android.content.Context? = null,
 ) : GraphRepository {
 
     override fun observeMine(): Flow<List<GraphBlock>> = callbackFlow {
@@ -77,21 +80,45 @@ class FirestoreGraphRepository(
         title: String,
         fields: List<Map<String, Any?>>,
         asRecord: Boolean,
+        photos: List<String>,
     ): GraphWriteResult = call(
         "createBlock",
-        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields, "asRecord" to asRecord),
+        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields, "asRecord" to asRecord, "photos" to photos),
         blockId,
     )
 
     override suspend fun delete(blockId: String): GraphWriteResult = call("deleteBlock", mapOf("blockId" to blockId), blockId)
 
+    /** 기록 사진: 줄인 원본(긴 변 2048px)과 작은 사진(256px)을 `users/{uid}/blocks/{blockId}/`에 올린다. */
+    override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
+        val st = storage ?: return null
+        val ctx = context ?: return null
+        return runCatching {
+            val (full, thumb) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PhotoShrinker.shrink(ctx, localPath) to PhotoShrinker.shrink(ctx, localPath, maxSide = PhotoShrinker.THUMB_SIDE)
+            }
+            if (full == null || thumb == null) return null
+            val name = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            val path = "users/$uid/blocks/$blockId/$name.jpg"
+            val meta = com.google.firebase.storage.StorageMetadata.Builder().setContentType("image/jpeg").build()
+            st.reference.child(path).putBytes(full, meta).await()
+            st.reference.child(GraphWire.thumbOf(path)).putBytes(thumb, meta).await()
+            path
+        }.onFailure { android.util.Log.w("ArchGraph", "기록 사진 올리기 실패", it) }.getOrNull()
+    }
+
     override suspend fun republish(
         blockId: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        photos: List<String>?,
     ): GraphWriteResult = call(
         "republishBlock",
-        mapOf("blockId" to blockId, "title" to title, "fields" to fields),
+        buildMap {
+            put("blockId", blockId); put("title", title); put("fields", fields)
+            // 사진을 고쳤을 때만 보낸다(안 보내면 서버가 그대로 둔다).
+            if (photos != null) put("photos", photos)
+        },
         blockId,
     )
 
@@ -163,11 +190,12 @@ class LocalGraphRepository(
         title: String,
         fields: List<Map<String, Any?>>,
         asRecord: Boolean,
+        photos: List<String>,
     ): GraphWriteResult {
         val now = System.currentTimeMillis()
         val no = edits.value.values.count { it.keyword == keyword } + 1
         edits.update {
-            it + (blockId to GraphWire.block(blockId, mapOf("keyword" to keyword, "title" to title, "fields" to fields, "archiveNo" to no), now, now))
+            it + (blockId to GraphWire.block(blockId, mapOf("keyword" to keyword, "title" to title, "fields" to fields, "archiveNo" to no, "photos" to photos), now, now))
         }
         return GraphWriteResult.Ok(blockId)
     }
@@ -176,6 +204,7 @@ class LocalGraphRepository(
         blockId: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        photos: List<String>?,
     ): GraphWriteResult {
         val now = System.currentTimeMillis()
         val current = observeCurrent(blockId)
@@ -184,7 +213,7 @@ class LocalGraphRepository(
             it + (
                 blockId to GraphWire.block(
                     blockId,
-                    mapOf("keyword" to (current?.keyword ?: ""), "title" to title, "fields" to fields, "archiveNo" to current?.archiveNo),
+                    mapOf("keyword" to (current?.keyword ?: ""), "title" to title, "fields" to fields, "archiveNo" to current?.archiveNo, "photos" to (photos ?: current?.photos.orEmpty())),
                     current?.createdAt ?: now,
                     now,
                 )

@@ -97,6 +97,46 @@ internal const val NO_RECORD = "기록을 찾을 수 없습니다."
 
 internal fun kindName(kind: String) = NEW_BLOCK_KINDS.firstOrNull { it.first == kind }?.second ?: kind
 
+/**
+ * 기록 양식의 상태(2026-11-10). 새 기록 화면과 기록 편집(원자 보기)이 같은 양식을 쓴다.
+ * [keywordLocked]면 종류를 바꿀 수 없다(이미 있는 기록 고치기).
+ */
+internal data class RecordFormState(
+    val graph: ConnectionGraph,
+    val draft: EditDraft,
+    val keywordOpen: Boolean = false,
+    val isNewKeyword: Boolean = false,
+    val keywordColorIndex: Int = 0,
+    val showColor: Boolean = false,
+    val keywordLocked: Boolean = false,
+)
+
+/** 기록 양식의 동작. 새 기록 뷰모델과 연결 화면 뷰모델(편집)이 각자 구현한다. */
+interface RecordForm {
+    fun setKeyword(v: String) {}
+    fun pickKeyword(v: String) {}
+    fun setKeywordOpen(open: Boolean) {}
+    fun keywords(graph: ConnectionGraph, typed: String): List<Pair<String, Int>> = emptyList()
+    fun setNewColor(i: Int) {}
+    fun openColor() {}
+    fun setTitle(v: String)
+    fun setKey(i: Int, v: String)
+    fun setText(i: Int, v: String)
+    fun setRow(i: Int, value: EditRow)
+    fun setKind(i: Int, kind: String)
+    fun setCode(i: Int, code: String)
+    fun focus(i: Int?, part: String? = null)
+    fun addRow()
+    fun addLink()
+    fun removeRow(i: Int)
+    fun pick(i: Int, id: String)
+    fun unpick(i: Int, id: String)
+    /** 기록 사진(2026-11-10): 고른 사진 더하기(3장까지), 빼기, 대표로. */
+    fun addPhotos(locals: List<String>)
+    fun removePhoto(id: String)
+    fun makeCover(id: String)
+}
+
 data class NewBlockState(
     val graph: ConnectionGraph = ConnectionGraph(emptyList()),
     val draft: EditDraft,
@@ -114,6 +154,8 @@ data class NewBlockState(
     /** 서버 문제로 저장하지 못했을 때 띄우는 알림 글(칸 하나의 문제가 아닐 때, 2026-11-10). */
     val alert: String? = null,
 ) {
+    internal fun form() = RecordFormState(graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen))
+
     /** 내 기록에 아직 없는 종류인가(그러면 색을 고른다). */
     val isNewKeyword: Boolean get() = draft.keyword.isNotBlank() && graph.blocks.none { it.keyword == draft.keyword.trim() }
 
@@ -124,7 +166,7 @@ data class NewBlockState(
     val keywordColorIndex: Int get() = if (isNewKeyword) newColor ?: suggestedColor else KeywordColors.indexOf(draft.keyword.trim(), GraphColors.assigned)
 }
 
-class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?) : ViewModel() {
+class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?) : ViewModel(), RecordForm {
     // 상위 칸은 늘 맨 위에 하나(2026-11-10). 비워 두면 저장하지 않는다.
     private val _state = MutableStateFlow(NewBlockState(draft = EditDraft(repo.newBlockId(), true, "", "", listOf(EditRow("", "parent"), EditRow("", "text")))))
     val state: StateFlow<NewBlockState> = _state.asStateFlow()
@@ -151,7 +193,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     }
 
     /** 키워드 칸 아래로 펼치는 추천: 내 키워드 중 친 글자가 들어간 것(많이 쓴 순, 6개까지)과 블록 수. */
-    fun keywords(graph: ConnectionGraph, typed: String): List<Pair<String, Int>> {
+    override fun keywords(graph: ConnectionGraph, typed: String): List<Pair<String, Int>> {
         val q = ConnectionGraph.normalize(typed.removePrefix("@"))
         return graph.blocks.groupingBy { it.keyword }.eachCount().entries
             .filter { it.key.isNotBlank() && (q.isEmpty() || ConnectionGraph.normalize(it.key).contains(q)) }
@@ -160,10 +202,10 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             .map { it.key to it.value }
     }
 
-    fun setKeywordOpen(open: Boolean) = _state.update { it.copy(keywordOpen = open) }
+    override fun setKeywordOpen(open: Boolean) = _state.update { it.copy(keywordOpen = open) }
 
-    fun setKeyword(v: String) = _state.update { withKeyword(it, v.removePrefix("@").trim()).copy(keywordOpen = true) }
-    fun pickKeyword(v: String) = _state.update { withKeyword(it, v).copy(keywordOpen = false) }
+    override fun setKeyword(v: String) = _state.update { withKeyword(it, v.removePrefix("@").trim()).copy(keywordOpen = true) }
+    override fun pickKeyword(v: String) = _state.update { withKeyword(it, v).copy(keywordOpen = false) }
 
     /** 키워드의 양식 = 그 키워드로 가장 최근에 쓴 블록의 칸 구성(키와 자료형, 값은 비움). */
     private fun withKeyword(s: NewBlockState, keyword: String): NewBlockState {
@@ -189,23 +231,23 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
         return s.copy(draft = s.draft.copy(keyword = keyword, rows = rows, error = null, errorKey = null), template = if (untouched) template else s.template)
     }
 
-    fun setTitle(v: String) = edit { it.copy(title = v) }
+    override fun setTitle(v: String) = edit { it.copy(title = v) }
     /** 색을 고르면 색 줄을 접는다(2026-11-10). 다시 바꾸려면 종류 옆 점을 누른다. */
-    fun setNewColor(i: Int) = _state.update { it.copy(newColor = i, colorOpen = false) }
-    fun openColor() = _state.update { it.copy(colorOpen = true) }
-    fun setKey(i: Int, v: String) = row(i) { it.copy(key = v) }
-    fun setText(i: Int, v: String) = row(i) { it.copy(text = v) }
-    fun setKind(i: Int, kind: String) = edit { d ->
+    override fun setNewColor(i: Int) = _state.update { it.copy(newColor = i, colorOpen = false) }
+    override fun openColor() = _state.update { it.copy(colorOpen = true) }
+    override fun setKey(i: Int, v: String) = row(i) { it.copy(key = v) }
+    override fun setText(i: Int, v: String) = row(i) { it.copy(text = v) }
+    override fun setKind(i: Int, kind: String) = edit { d ->
         if (kind == "parent" && d.rows.withIndex().any { (j, r) -> j != i && r.kind == "parent" }) return@edit d.copy(error = "상위 칸은 하나만 둘 수 있어요", errorKey = PARENT_SLOT)
         d.copy(rows = d.rows.mapIndexed { j, r -> if (j == i) r.copy(kind = kind, targets = if (kind == "block" || kind == "parent") r.targets.take(if (kind == "parent") 1 else 10) else emptyList()) else r })
     }
-    fun setCode(i: Int, code: String) = row(i) { it.copy(code = code) }
-    fun setRow(i: Int, value: EditRow) = row(i) { value }
-    fun focus(i: Int?, part: String? = null) = edit { it.copy(active = i, part = part) }
-    fun addRow() = edit { it.copy(rows = it.rows + EditRow("", "text"), active = it.rows.size) }
-    fun addLink() = edit { it.copy(rows = it.rows + EditRow("", "block"), active = it.rows.size) }
-    fun removeRow(i: Int) = edit { d -> if (d.rows.getOrNull(i)?.kind == "parent") d else d.copy(rows = d.rows.filterIndexed { j, _ -> j != i }, active = null) }
-    fun pick(i: Int, id: String) = row(i) { r ->
+    override fun setCode(i: Int, code: String) = row(i) { it.copy(code = code) }
+    override fun setRow(i: Int, value: EditRow) = row(i) { value }
+    override fun focus(i: Int?, part: String?) = edit { it.copy(active = i, part = part) }
+    override fun addRow() = edit { it.copy(rows = it.rows + EditRow("", "text"), active = it.rows.size) }
+    override fun addLink() = edit { it.copy(rows = it.rows + EditRow("", "block"), active = it.rows.size) }
+    override fun removeRow(i: Int) = edit { d -> if (d.rows.getOrNull(i)?.kind == "parent") d else d.copy(rows = d.rows.filterIndexed { j, _ -> j != i }, active = null) }
+    override fun pick(i: Int, id: String) = row(i) { r ->
         val t = _state.value.graph.byId[id]
         when {
             r.kind == "parent" -> r.copy(targets = listOf(id), text = "", key = r.key.ifBlank { t?.keyword.orEmpty() })
@@ -213,7 +255,20 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             else -> r.copy(targets = r.targets + id, text = "", key = r.key.ifBlank { t?.keyword.orEmpty() })
         }
     }
-    fun unpick(i: Int, id: String) = row(i) { it.copy(targets = it.targets - id) }
+    override fun unpick(i: Int, id: String) = row(i) { it.copy(targets = it.targets - id) }
+
+    override fun addPhotos(locals: List<String>) {
+        val added = newPhotoSlots(_state.value.draft.photos, locals)
+        if (added.isEmpty()) return
+        edit { it.copy(photos = it.photos + added, error = null, errorKey = null) }
+        val blockId = _state.value.draft.blockId
+        for (slot in added) viewModelScope.launch {
+            val path = repo.uploadPhoto(blockId, slot.local!!)
+            edit { d -> d.copy(photos = d.photos.map { if (it.id == slot.id) it.copy(path = path, failed = path == null) else it }) }
+        }
+    }
+    override fun removePhoto(id: String) = edit { it.copy(photos = it.photos.filterNot { p -> p.id == id }, error = null, errorKey = null) }
+    override fun makeCover(id: String) = edit { it.copy(photos = coverFirst(it.photos, id)) }
 
     /** 이름이 겹칠 때: 같은 기록으로 추가 / 타이틀 바꾸기. */
     fun addAsRecord() { _state.update { it.copy(duplicateOf = null) }; save(asRecord = true) }
@@ -228,6 +283,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
 
     fun save(asRecord: Boolean = false) {
         val s = _state.value
+        s.draft.photoProblem()?.let { m -> edit { it.copy(error = m, errorKey = PHOTOS_SLOT) }; return }
         log("발행 누름: 종류=${s.draft.keyword} 타이틀=${s.draft.title} 칸=${s.draft.rows.size} saving=${s.draft.saving}")
         val parentRow = s.draft.rows.firstOrNull { it.kind == "parent" }
         if (parentRow != null && parentRow.targets.isEmpty() && parentRow.text.isNotBlank()) {
@@ -248,7 +304,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             val key = k ?: PARENT_SLOT
             log("멈춤: 확인 실패 key=$key $m")
             // 보이는 칸이 없는 문제는(그럴 일은 없어야 하지만) 알림 창으로라도 띄운다.
-            val shown = key == "@" || key == "title" || key == PARENT_SLOT || s.draft.rows.any { it.key.trim() == key }
+            val shown = key == "@" || key == "title" || key == PARENT_SLOT || key == PHOTOS_SLOT || s.draft.rows.any { it.key.trim() == key }
             if (shown) edit { it.copy(error = m, errorKey = key) } else _state.update { it.copy(alert = m) }
             return
         }
@@ -266,7 +322,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                 launch { repo.setKeywordColor(d.keyword.trim(), color) }
             }
             log("서버에 보냄: createBlock ${d.blockId} 칸 ${fields.size}개")
-            val result = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, asRecord)
+            val result = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, asRecord, d.photoPaths)
             log("서버 답: $result")
             when (val r = result) {
                 is GraphWriteResult.Ok -> _state.update { it.copy(created = r.blockId) }
@@ -313,6 +369,93 @@ fun NewBlockRoute(
 }
 
 /**
+ * 기록 양식 카드(2026-11-10). 새 기록 화면과 기록 편집이 함께 쓴다.
+ * 안내 · 종류(편집이면 고정) · (새 종류면) 색 · 타이틀 · 상위 · 항목 · 기록 링크.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
+    val d = state.draft
+    val coach = remember { Coach() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalCoach provides coach) {
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { coach.origin = it.boundsInRoot().topLeft }) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.white)
+                .border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(14.dp)).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
+        ) {
+            // 카드 오른쪽 위 "안내" 하나(2026-11-10). 누르면 양식 위에 설명을 띄운다.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(999.dp)).clickable { coach.open = !coach.open }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(GraphIcons.Info, contentDescription = null, tint = Color(0xFF8E8A84), modifier = Modifier.size(16.dp))
+                    Text(" 안내", color = Color(0xFF8E8A84), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            // 사진(2026-11-10): 종류 위에 네모 칸 한 줄. 3장까지, 첫 장이 대표.
+            PhotoRow(d.photos, vm, if (d.errorKey == PHOTOS_SLOT) d.error else null)
+            // 종류(키워드): 무슨 기록인가. 왼쪽 이름표, @입력, 오른쪽 "필수"
+            LabeledLine("종류", trailing = if (state.keywordLocked) null else "필수", tipKey = "kw", bad = d.errorKey == "@") {
+                Text("@", color = if (d.keyword.isBlank()) Paper.sub else Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                // 이미 있는 기록을 고칠 때는 종류를 바꾸지 않는다(글자만).
+                if (state.keywordLocked) Text(d.keyword, color = Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp))
+                else Box(Modifier.weight(1f)) {
+                    Input(d.keyword, "예: 독서", vm::setKeyword, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(true) }, hintSize = 14.sp)
+                }
+                if (d.keyword.isNotBlank()) {
+                    // 새 종류면 점을 눌러 색 줄을 다시 연다.
+                    Box(
+                        // 새 종류이거나 기록 편집이면 점을 눌러 색 줄을 연다(편집은 이 종류의 모든 기록 색, 2026-11-10).
+                        Modifier.size(32.dp).clip(CircleShape).clickable(enabled = state.isNewKeyword || state.keywordLocked) { vm.openColor() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val big = state.isNewKeyword || state.keywordLocked
+                        Box(
+                            Modifier.size(if (big) 14.dp else 10.dp).clip(CircleShape).background(GraphColors.swatch(state.keywordColorIndex))
+                                .border(1.dp, Color(0x1F000000), CircleShape),
+                        )
+                    }
+                }
+            }
+            if (state.keywordOpen) KeywordList(state, vm)
+            // 새 종류면 색 고르기(2026-11-10). 처음엔 가장 덜 쓴 색이 골라져 있다. 있는 종류는 그 색 그대로.
+            if (state.showColor) {
+                LabeledLine("색", trailing = if (state.keywordLocked) "모든 기록" else "새 종류", tipKey = "color") {
+                    KeywordSwatches(state.keywordColorIndex, vm::setNewColor, Modifier.padding(vertical = 8.dp))
+                }
+            }
+            if (d.errorKey == "@") Err(d.error)
+            // 타이틀: 무엇에 대한 기록인가
+            LabeledLine("타이틀", trailing = "필수", tipKey = "title", bad = d.errorKey == "title") {
+                Box(Modifier.weight(1f)) {
+                    Input(d.title, "예: 데미안", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false) }, hintSize = 14.sp)
+                }
+            }
+            if (d.errorKey == "title") Err(d.error)
+            // 상위: 어디에 속하나. 늘 한 줄, 비워도 된다.
+            d.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentLine(i, r, state, vm) }
+
+            // 항목: 이 블록에 적는 내용
+            SectionHead("항목", "fields")
+            d.rows.forEachIndexed { i, r -> if (!r.isLink) FieldRow(i, r, d, state.graph, vm) }
+            AddButton("+ 항목 추가", vm::addRow)
+
+            // 블록 링크: 이 블록이 가리키는 블록(선택)
+            SectionHead("기록 링크", "links")
+            if (d.rows.any { it.kind == "block" }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Paper.bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    d.rows.forEachIndexed { i, r -> if (r.kind == "block") LinkRow(i, r, state, vm) }
+                }
+            }
+            AddButton("+ 기록 링크 추가", vm::addLink)
+        }
+        if (coach.open) CoachOverlay(coach)
+        }
+    }
+}
+
+/**
  * 새 블록 만들기 화면(2026-11-10 다시 그림).
  * 상단 바: ← · 가운데 제목 · 발행. 카드 위쪽: 왼쪽 이름표 + 입력 + 오른쪽 필수/선택 — 종류(키워드, 필수), 타이틀(필수), 상위(선택).
  * 그 아래 **항목**(이름 · 자료형 · 값, "+ 항목 추가", 처음부터 빈 줄 하나)과 **블록 링크**("+ 블록 링크 추가")를 따로 묶는다.
@@ -321,8 +464,6 @@ fun NewBlockRoute(
 @Composable
 fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean, onBack: () -> Unit, onOpenExisting: (String) -> Unit = {}) {
     val d = state.draft
-    val coach = remember { Coach() }
-    androidx.compose.runtime.CompositionLocalProvider(LocalCoach provides coach) {
     Column(Modifier.fillMaxSize().background(Paper.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // 상단 바: 왼쪽 ←, 가운데 제목, 오른쪽 발행
         Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp)) {
@@ -343,69 +484,7 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
                     confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
                 )
             }
-            Box(Modifier.fillMaxWidth().onGloballyPositioned { coach.origin = it.boundsInRoot().topLeft }) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.white)
-                    .border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(14.dp)).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
-            ) {
-                // 카드 오른쪽 위 "안내" 하나(2026-11-10). 누르면 양식 위에 설명을 띄운다.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(999.dp)).clickable { coach.open = !coach.open }.padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(GraphIcons.Info, contentDescription = null, tint = Color(0xFF8E8A84), modifier = Modifier.size(16.dp))
-                        Text(" 안내", color = Color(0xFF8E8A84), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-                // 종류(키워드): 무슨 기록인가. 왼쪽 이름표, @입력, 오른쪽 "필수"
-                LabeledLine("종류", trailing = "필수", tipKey = "kw", bad = d.errorKey == "@") {
-                    Text("@", color = if (d.keyword.isBlank()) Paper.sub else Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Box(Modifier.weight(1f)) {
-                        Input(d.keyword, "예: 독서", vm::setKeyword, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(true) }, hintSize = 14.sp)
-                    }
-                    if (d.keyword.isNotBlank()) {
-                        // 새 종류면 점을 눌러 색 줄을 다시 연다.
-                        Box(
-                            Modifier.size(32.dp).clip(CircleShape).clickable(enabled = state.isNewKeyword) { vm.openColor() },
-                            contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.size(if (state.isNewKeyword) 14.dp else 10.dp).clip(CircleShape).background(GraphColors.swatch(state.keywordColorIndex))) }
-                    }
-                }
-                if (state.keywordOpen) KeywordList(state, vm)
-                // 새 종류면 색 고르기(2026-11-10). 처음엔 가장 덜 쓴 색이 골라져 있다. 있는 종류는 그 색 그대로.
-                if (state.isNewKeyword && (state.newColor == null || state.colorOpen)) {
-                    LabeledLine("색", trailing = "새 종류", tipKey = "color") {
-                        KeywordSwatches(state.keywordColorIndex, vm::setNewColor, Modifier.padding(vertical = 8.dp))
-                    }
-                }
-                if (d.errorKey == "@") Err(d.error)
-                // 타이틀: 무엇에 대한 기록인가
-                LabeledLine("타이틀", trailing = "필수", tipKey = "title", bad = d.errorKey == "title") {
-                    Box(Modifier.weight(1f)) {
-                        Input(d.title, "예: 데미안", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false) }, hintSize = 14.sp)
-                    }
-                }
-                if (d.errorKey == "title") Err(d.error)
-                // 상위: 어디에 속하나. 늘 한 줄, 비워도 된다.
-                d.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentLine(i, r, state, vm) }
-
-                // 항목: 이 블록에 적는 내용
-                SectionHead("항목", "fields")
-                d.rows.forEachIndexed { i, r -> if (!r.isLink) FieldRow(i, r, d, state.graph, vm) }
-                AddButton("+ 항목 추가", vm::addRow)
-
-                // 블록 링크: 이 블록이 가리키는 블록(선택)
-                SectionHead("기록 링크", "links")
-                if (d.rows.any { it.kind == "block" }) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Paper.bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                        d.rows.forEachIndexed { i, r -> if (r.kind == "block") LinkRow(i, r, state, vm) }
-                    }
-                }
-                AddButton("+ 기록 링크 추가", vm::addLink)
-            }
-            if (coach.open) CoachOverlay(coach)
-            }
+            RecordFormCard(state.form(), vm)
             Text(
                 "상위나 기록 링크로 이으면 같은 영역에 배치됩니다.",
                 color = Paper.sub,
@@ -413,7 +492,6 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
-    }
     }
 }
 
@@ -551,7 +629,7 @@ private fun AddButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun KeywordList(state: NewBlockState, vm: NewBlockViewModel) {
+private fun KeywordList(state: RecordFormState, vm: RecordForm) {
     val d = state.draft
     val found = vm.keywords(state.graph, d.keyword)
     Column(
@@ -568,17 +646,17 @@ private fun KeywordList(state: NewBlockState, vm: NewBlockViewModel) {
         val typed = d.keyword.trim()
         if (typed.isNotEmpty() && found.none { it.first == typed }) {
             Row(Modifier.fillMaxWidth().clickable { vm.pickKeyword(typed) }.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text("+ 새 키워드 @$typed", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("+ 새 종류 @$typed", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         } else if (found.isEmpty()) {
-            Text("키워드를 적어 주세요", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+            Text("종류를 적어 주세요", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
         }
     }
 }
 
 /** 항목 한 줄: 키 · 자료형 · ×, 그 아래 값. */
 @Composable
-private fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, vm: NewBlockViewModel) {
+private fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, vm: RecordForm) {
     val valueFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val bad = d.errorKey != null && d.errorKey == r.key.trim()
     // 한 줄: 이름 칸 · 자료형 칩 · 값 칸 · ×(2026-11-10). 옆 표제 없이 흐린 예시만, 적고 나면 칸이 사라져 글자만 보인다.
@@ -621,7 +699,7 @@ private fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, v
 
 /** 상위 줄: 이름표 "상위", 속할 블록 찾기(하나), "선택". 관계 이름은 따로 받지 않는다. */
 @Composable
-private fun ParentLine(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockViewModel) {
+private fun ParentLine(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
     val d = state.draft
     val bad = d.errorKey != null && (d.errorKey == PARENT_SLOT || (r.key.isNotBlank() && d.errorKey == r.key.trim()))
     LabeledLine("상위", trailing = "선택", tipKey = "parent", bad = bad) {
@@ -635,7 +713,7 @@ private fun ParentLine(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockVie
 /** 블록 찾기 상자: 고른 블록 칩 + 더 찾는 입력칸. 상위는 하나, 링크는 10개까지. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Picker(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockViewModel, bad: Boolean, hint: String) {
+private fun Picker(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm, bad: Boolean, hint: String) {
     FlowRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, if (bad) Paper.error else Color(0xFFE3E0DB), RoundedCornerShape(8.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -658,11 +736,11 @@ private fun Picker(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockViewMod
 
 /** 찾는 글자에 맞는 내 블록 후보(5개), 고르지 않았으면 "확인 안 됨". */
 @Composable
-private fun Suggestions(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockViewModel) {
+private fun Suggestions(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
     if (state.draft.active == i && r.text.isNotBlank()) {
         val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
         val found = state.graph.blocks.asSequence()
-            .filter { it.id !in r.targets }
+            .filter { it.id !in r.targets && it.id != state.draft.blockId }
             .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
             .take(5)
             .toList()
@@ -682,7 +760,7 @@ private fun Suggestions(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockVi
 
 /** 블록 링크 한 줄: 찾기 상자(10개까지), ×, 아래 작게 링크 이름. */
 @Composable
-private fun LinkRow(i: Int, r: EditRow, state: NewBlockState, vm: NewBlockViewModel) {
+private fun LinkRow(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
     val d = state.draft
     val bad = d.errorKey != null && d.errorKey == r.key.trim()
     // 한 줄: 링크 이름 칸 · 블록 찾기 상자 · ×(2026-11-10). 옆 표제 없이 흐린 예시만, 이름은 적으면 글자만(굵게).

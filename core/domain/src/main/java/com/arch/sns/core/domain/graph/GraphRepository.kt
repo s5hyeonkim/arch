@@ -15,13 +15,19 @@ interface GraphRepository {
     fun newBlockId(): String
 
     /** 글 없이 블록 만들기(createBlock). [asRecord]면 이름이 같은 내 블록이 있어도 같은 기록으로 추가한다(2026-11-10). */
-    suspend fun create(blockId: String, keyword: String, title: String, fields: List<Map<String, Any?>>, asRecord: Boolean = false): GraphWriteResult
+    suspend fun create(blockId: String, keyword: String, title: String, fields: List<Map<String, Any?>>, asRecord: Boolean = false, photos: List<String> = emptyList()): GraphWriteResult
 
     /** 블록 지우기(deleteBlock, 2026-11-10). 하위는 상위 없이 남고, 이 블록을 가리키던 링크는 글자만 남는다. */
     suspend fun delete(blockId: String): GraphWriteResult
 
     /** 블록 다시 발행(republishBlock). 원자 보기의 편집 저장. */
-    suspend fun republish(blockId: String, title: String, fields: List<Map<String, Any?>>): GraphWriteResult
+    suspend fun republish(blockId: String, title: String, fields: List<Map<String, Any?>>, photos: List<String>? = null): GraphWriteResult
+
+    /**
+     * 기록 사진 하나를 줄여 올린다(원본 긴 변 2048px와 작은 사진 256px, 2026-11-10). 올린 Storage 경로, 실패하면 null.
+     * 기기 모드에서는 기기 경로를 그대로 돌려준다.
+     */
+    suspend fun uploadPhoto(blockId: String, localPath: String): String? = localPath
 
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
@@ -45,10 +51,10 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "invalid_block" -> when (problem) {
         "parent_many" -> "상위 칸은 하나만 둘 수 있어요"
         "refs_many" -> "한 칸에 기록은 10개까지예요"
-        "keyword_empty" -> "@키워드 입력해주세요."
-        "keyword_long" -> "키워드는 20자까지예요"
-        "keyword_char" -> "키워드에는 띄어쓰기와 기호를 쓸 수 없어요"
-        "keyword_start" -> "키워드는 글자로 시작해요"
+        "keyword_empty" -> "종류를 입력해주세요"
+        "keyword_long" -> "종류는 20자까지예요"
+        "keyword_char" -> "종류에는 띄어쓰기와 기호를 쓸 수 없어요"
+        "keyword_start" -> "종류는 글자로 시작해요"
         "title_empty" -> "타이틀을 입력해주세요"
         "title_long" -> "타이틀은 40자까지예요"
         "key_duplicate" -> "같은 키 이름이 두 번 있어요"

@@ -259,7 +259,7 @@ object InlineAssist {
             "${('a' + i)}=(${i + 1})"
         }
         FieldType.Place -> "장소 이름을 치고 고르세요"
-        FieldType.BlockRef, FieldType.Parent -> "@키워드 타이틀을 치고 고르세요"
+        FieldType.BlockRef, FieldType.Parent -> "@종류 타이틀을 치고 고르세요"
         FieldType.Date -> "2025/04/03"
     }
 

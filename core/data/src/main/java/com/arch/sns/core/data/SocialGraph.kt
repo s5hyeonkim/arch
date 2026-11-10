@@ -118,7 +118,7 @@ class SocialGraph internal constructor(
             val publisher: PostPublisher = session.functions?.let { CallablePostPublisher(it) }
                 ?: LocalPostPublisher(PublishPostUseCase(repository))
             val photos: PhotoUploader = session.storage?.let {
-                QueuedPhotoUploader(it, database.uploadQueueDao(), uid)
+                QueuedPhotoUploader(it, database.uploadQueueDao(), uid, context)
             } ?: if (localMode) LocalPhotoUploader(context) else FakePhotoUploader(delayMs = 400)
             // 내 양식: 기기(Room)와 서버(서버 모드)에서 읽어 와 묶고, 바뀔 때마다 저장한다.
             FormPersistence.bind(uid, database.localDao(), firestore)
@@ -136,7 +136,7 @@ class SocialGraph internal constructor(
             val account: AccountOps = session.functions?.let { CallableAccountOps(it) }
                 ?: LocalAccountOps(memory, auth)
             val graph: com.arch.sns.core.domain.graph.GraphRepository = if (firestore != null) {
-                FirestoreGraphRepository(firestore, session.functions, uid)
+                FirestoreGraphRepository(firestore, session.functions, uid, session.storage, context)
             } else {
                 LocalGraphRepository(memory)
             }

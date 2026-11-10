@@ -169,6 +169,14 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
         }
     }
 
+    // 기록을 지우면(2026-11-10) 배치가 새로 계산돼 은하 자리가 바뀐다. 카메라가 빈 곳을 보지 않게 전체를 맞춰 보인다.
+    var lastCount by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(state.layout) {
+        val n = state.layout.blocks.size
+        if (fitted && lastCount >= 0 && n in 1 until lastCount && size.first > 0f) fitAll()
+        lastCount = n
+    }
+
     // 위치 보기: 그 블록을 가운데, 화면에 블록이 20개 안팎 보이게(0.4초).
     LaunchedEffect(state.locate) {
         val id = state.locate ?: return@LaunchedEffect
@@ -278,7 +286,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                         Text(" 찾기", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
-                Hud("기록 ${counts.first} · 무리 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
+                Hud("기록 ${counts.first} · 묶음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
             }
         }
         // 보기 버튼(오른쪽 아래): 회전 멈추기, 다른 블록 숨기기(원자 보기) 또는 전체 보기.
@@ -299,6 +307,16 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     vm.toggleImmersive()
                 }
             }
+        }
+        // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
+        var introSeen by remember { mutableStateOf(sampleIntroSeen(context)) }
+        val sample = if (!introSeen && !state.loading && state.focus == null && state.edit == null) sampleRoot(state.graph) else null
+        if (sample != null) {
+            SampleIntro(
+                sample,
+                onShow = { markSampleIntroSeen(context); introSeen = true; vm.open(sample.id) },
+                onSkip = { markSampleIntroSeen(context); introSeen = true },
+            )
         }
         state.alert?.let { msg ->
             androidx.compose.material3.AlertDialog(
@@ -337,25 +355,25 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 block = sheetBlock,
                 author = author,
                 onOpen = { id -> vm.closeSheet(); vm.open(id) },
-                onEdit = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit() },
-                onParent = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(upFirst = true) },
+                // 시트가 전체 화면이면 편집도 전체 화면으로(2026-11-10).
+                onEdit = {
+                    val full = sheetState.currentValue == SheetValue.Expanded
+                    vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(full = full)
+                },
                 onAddChild = { vm.closeSheet(); onNewBlock(sheetBlock.id) },
             )
         }
     }
 
-    // 편집 칸: 블록 시트와 같이 끌어 올리면 전체 화면, 내리면 닫힘(고친 게 있으면 묻는다).
+    // 편집 칸(2026-11-10): 위로 끌면 전체 화면, 아래로 끌어 내리면 저장하지 않고 닫힌다(묻지 않음).
+    // 기록 시트가 전체 화면일 때 편집을 누르면 처음부터 전체 화면.
     val draft = state.edit
     if (draft != null) {
-        val dirty by rememberUpdatedState(draft.dirty && (!draft.isNew || draft.title.isNotBlank() || draft.rows.any { it.kind != "parent" }))
-        val editState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-            confirmValueChange = { v ->
-                if (v == SheetValue.Hidden && dirty) { vm.requestCloseEdit(); false } else true
-            },
-        )
+        // 처음 열 때 정한다: 전체 화면으로 열면 절반 단계를 건너뛴다(시트가 여는 애니메이션이 expand()를 덮어써서, 상태를 처음부터 정한다).
+        val startFull = remember(draft.blockId) { draft.full }
+        val editState = androidx.compose.runtime.key(draft.blockId, startFull) { rememberModalBottomSheetState(skipPartiallyExpanded = startFull) }
         ModalBottomSheet(
-            onDismissRequest = { vm.requestCloseEdit() },
+            onDismissRequest = { vm.discardEdit() },
             sheetState = editState,
             containerColor = Paper.bg,
             scrimColor = Color.Transparent,

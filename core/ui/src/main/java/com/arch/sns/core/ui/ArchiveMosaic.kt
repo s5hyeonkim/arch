@@ -134,7 +134,7 @@ fun ArchiveTile(card: ArchiveTileCard, onClick: () -> Unit) {
         ) {
             if (!photo.isNullOrBlank()) {
                 // 글에 올린 첫 사진(예시 사진을 임의로 붙이지 않는다, 2026-11-05)
-                RemoteImage(photo, Modifier.fillMaxSize(), contentDescription = card.title)
+                RemoteImage(photo, Modifier.fillMaxSize(), contentDescription = card.title, thumb = true)
             } else {
                 // 사진이 없는 글·블록: 블록 장처럼 흰 종이 + 위아래 얇은 선(2026-11-06).
                 // 오른쪽 위 `키워드  ARCHIVE - No.012`, 다음 줄에 블록 타이틀(명조). 블록이 없으면 글 제목만.

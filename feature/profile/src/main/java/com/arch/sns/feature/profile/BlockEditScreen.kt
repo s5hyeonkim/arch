@@ -104,7 +104,7 @@ fun BlockEditScreen(
 
     fun messageOf(result: BlockOpsResult.Err): String = when (result.code) {
         "not_owner" -> "내 기록만 바꿀 수 있어요"
-        "name_taken" -> "같은 키워드·타이틀이 이미 있어요"
+        "name_taken" -> "같은 종류·타이틀이 이미 있어요"
         "invalid_block" -> "타이틀을 확인해 주세요"
         "unauthenticated" -> "로그인이 필요해요"
         else -> result.message.ifBlank { "잠시 후 다시 시도해 주세요" }
@@ -210,7 +210,7 @@ fun BlockEditScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("키워드", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("종류", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         text = "@${detail!!.keyword}",
                         style = MaterialTheme.typography.titleMedium,
@@ -502,7 +502,7 @@ private fun FieldDraftRow(
                             FieldType.Items -> "[항목, 항목]"
                             is FieldType.Table -> "키=(값), 키=(값)"
                             FieldType.Place -> "장소 이름"
-                            FieldType.BlockRef, FieldType.Parent -> "@키워드 타이틀"
+                            FieldType.BlockRef, FieldType.Parent -> "@종류 타이틀"
                             FieldType.Date -> "예: 2025/04/03"
                             FieldType.Percent -> "0–100"
                             is FieldType.Score -> "0–${draft.type.max}"

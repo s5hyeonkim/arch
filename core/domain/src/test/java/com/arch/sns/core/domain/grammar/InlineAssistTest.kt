@@ -31,7 +31,7 @@ class InlineAssistTest {
         val body = "#여행:상위 "
         val hint = InlineAssist.hint(body, body.length)
         assertTrue(hint.types.isEmpty())
-        assertEquals("@키워드 타이틀을 치고 고르세요", hint.valueExample)
+        assertEquals("@종류 타이틀을 치고 고르세요", hint.valueExample)
     }
 
     @Test
