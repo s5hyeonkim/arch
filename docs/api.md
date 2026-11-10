@@ -83,7 +83,7 @@
 | 칸 | 모양 | 규칙 |
 | --- | --- | --- |
 | blockId | string | 앱이 만든 새 id. `/` 없이 64자까지. 이미 있으면 `block_exists` |
-| keyword | string | 키워드 규칙(글자로 시작, 20자, 띄어쓰기·`# @ , :` 없음) |
+| keyword | string | 키워드 규칙(20자, 띄어쓰기·`# @ , :` 없음. 숫자로 시작하거나 숫자만이어도 됨, 2026-11-11). `keyword_start`는 더 이상 쓰지 않는다 |
 | title | string | 비지 않게, 40자까지 |
 | fields | array<{key, type, value}> | 30개까지, 키는 블록 안에서 하나. 상위 칸 하나, 블록 칸은 10개까지 |
 | visibility | `public` \| `private` | 생략하면 `public` |

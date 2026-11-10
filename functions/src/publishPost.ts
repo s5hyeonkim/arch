@@ -248,13 +248,12 @@ export function sameTemplate(stored: TemplateField[], next: TemplateField[]): bo
   return norm(stored) === norm(next);
 }
 
-/** 키워드 규칙(명세 "키워드"): 글자로 시작, 20자까지, 띄어쓰기와 # @ , : 없음. */
+/** 키워드 규칙(명세 "키워드"): 20자까지, 띄어쓰기와 # @ , : 없음. 숫자로 시작하거나 숫자만이어도 된다(2026-11-11). */
 export function keywordProblem(keyword: string): string | null {
   const k = keyword.trim();
   if (!k) return "keyword_empty";
   if ([...k].length > 20) return "keyword_long";
   if (/[\s#@,:]/.test(k)) return "keyword_char";
-  if (!/^\p{L}/u.test(k)) return "keyword_start";
   return null;
 }
 

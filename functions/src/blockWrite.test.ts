@@ -64,7 +64,8 @@ test("preview text uses labels and names", () => {
 test("keyword rules", () => {
   assert.equal(keywordProblem("시음"), null);
   assert.equal(keywordProblem(""), "keyword_empty");
-  assert.equal(keywordProblem("1시음"), "keyword_start");
+  assert.equal(keywordProblem("1시음"), null); // 숫자로 시작해도 된다(2026-11-11)
+  assert.equal(keywordProblem("2025"), null);
   assert.equal(keywordProblem("시 음"), "keyword_char");
   assert.equal(keywordProblem("가".repeat(21)), "keyword_long");
 });

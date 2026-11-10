@@ -7,7 +7,8 @@
     { "input": "시음", "normalized": "시음" },
     { "input": "바틀명2", "normalized": "바틀명2" },
     { "input": "", "error": "empty" },
-    { "input": "1등", "error": "bad_start" },
+    { "input": "1등", "normalized": "1등" },
+    { "input": "2025", "normalized": "2025" },
     { "input": "바틀 명", "error": "bad_char" },
     { "input": "시음#노즈", "error": "bad_char" },
     { "input": "가나다라마바사아자차카타파하가나다라마바사", "error": "too_long" }
