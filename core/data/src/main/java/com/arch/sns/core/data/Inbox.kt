@@ -150,7 +150,7 @@ internal fun SocialSnapshot.seedNotices(now: Instant): SocialSnapshot {
         next = next.addCommentNotice(comment)
     }
     posts.forEach { post ->
-        post.blocks.forEach { block ->
+        next.blocksForPost(post).forEach { block ->
             val owner = next.ownerOf(block.id) ?: return@forEach
             if (owner != post.authorId) next = next.addLinkNotice(owner, post, block, post.createdAt)
         }

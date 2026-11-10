@@ -7,10 +7,8 @@ import com.arch.sns.core.domain.model.CurrencyCode
 import com.arch.sns.core.domain.model.Field
 import com.arch.sns.core.domain.model.FieldType
 import com.arch.sns.core.domain.model.FieldValue
-import com.arch.sns.core.domain.model.Moderation
 import com.arch.sns.core.domain.model.PostId
 import com.arch.sns.core.domain.model.UserId
-import com.arch.sns.core.domain.model.Visibility as DomainVisibility
 import com.arch.sns.core.domain.rules.ValueResult
 import com.arch.sns.core.domain.rules.Values
 import com.arch.sns.core.model.BlockRefData
@@ -19,7 +17,6 @@ import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.PlaceRef
-import com.arch.sns.core.model.Visibility as ModelVisibility
 import java.time.Instant
 
 /** 화면·양식 모델 ↔ 도메인 자료형. 한곳에서만 바꾼다. */
@@ -97,14 +94,12 @@ fun NoteBlock.toDomainBlock(
     keyword = keyword,
     title = title,
     fields = toDomainFields(),
-    visibility = when (visibility) {
-        ModelVisibility.Public -> DomainVisibility.Public
-        ModelVisibility.Private -> DomainVisibility.Private
-    },
-    moderation = if (underReview) Moderation.Review else Moderation.Normal,
+    visibility = visibility.toDomain(),
+    moderation = underReviewToModeration(underReview),
     originPostId = originPostId?.let(::PostId),
     version = version,
     updatedAt = updatedAt,
+    archiveNo = archiveNo,
 )
 
 /** 목표 [Block] → 레거시 [NoteBlock](피드·상세가 아직 NoteBlock을 볼 때). */
@@ -114,30 +109,60 @@ fun Block.toNoteBlock(
     originOwnerId: String? = null,
     originHandle: String? = null,
     appealNote: String? = null,
-    archiveNo: Int? = null,
 ): NoteBlock = NoteBlock(
     id = id.value,
     keyword = keyword,
     fields = fields.map { it.toFilledField() },
-    visibility = when (visibility) {
-        DomainVisibility.Public -> ModelVisibility.Public
-        DomainVisibility.Private -> ModelVisibility.Private
-    },
+    visibility = visibility.toModel(),
     title = title,
     unavailable = unavailable,
     ownerId = ownerId.value.ifBlank { null },
     ownerHandle = ownerHandle,
     originOwnerId = originOwnerId,
     originHandle = originHandle,
-    underReview = moderation == Moderation.Review,
+    underReview = moderation.asUnderReview(),
     appealNote = appealNote,
     archiveNo = archiveNo,
 )
+
+fun Block.withOwnerIfBlank(ownerId: String): Block =
+    if (this.ownerId.value.isBlank() && ownerId.isNotBlank()) copy(ownerId = UserId(ownerId)) else this
+
 
 internal fun FilledField.toPublishField(): PublishField {
     val field = toDomainField()
     return PublishField(field.key, field.type, field.value.takeUnless { it is FieldValue.Empty })
 }
+
+internal fun PublishField.toDomainField(): Field = toFilledField().toDomainField()
+
+/** Firestore 블록 문서·프레임 summary → domain [Block]. */
+fun blockFromWire(
+    blockId: String,
+    keyword: String,
+    title: String,
+    ownerId: String?,
+    visibility: String?,
+    moderation: String? = null,
+    fields: List<PublishField> = emptyList(),
+    originPostId: String? = null,
+    version: Int = 1,
+    updatedAt: Instant = Instant.EPOCH,
+    archiveNo: Int? = null,
+): Block = Block(
+    id = BlockId(blockId),
+    ownerId = UserId(ownerId.orEmpty()),
+    keyword = keyword,
+    title = title,
+    fields = fields.map { it.toDomainField() },
+    visibility = visibilityFromWire(visibility),
+    moderation = moderationFromWire(moderation),
+    originPostId = originPostId?.let(::PostId),
+    version = version,
+    updatedAt = updatedAt,
+    archiveNo = archiveNo,
+)
+
 
 /** 고른 장소(모델) ↔ 장소 값(도메인). */
 fun PlaceRef.toValue(): FieldValue.Place =

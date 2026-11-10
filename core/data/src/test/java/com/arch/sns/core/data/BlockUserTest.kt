@@ -1,7 +1,8 @@
 package com.arch.sns.core.data
 
+import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.Frame
 import com.arch.sns.core.model.NoteBlock
-import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.User
 import java.time.Instant
 import kotlinx.coroutines.flow.first
@@ -17,22 +18,20 @@ class BlockUserTest {
         val now = Instant.parse("2026-01-01T00:00:00Z")
         val me = User("me", "me", "나", "")
         val other = User("other", "other", "남", "")
-        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집")
+        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집", ownerId = "other")
         val theirPost = StoredPost(
             id = "p-other",
             authorId = "other",
             body = "남의 글",
             createdAt = now,
-            blocks = listOf(block),
-            frames = listOf(NoteFrame(id = "f", blockId = "b")),
+            frames = listOf(Frame.BlockRef(BlockId("b"))),
         )
         val myPost = StoredPost(
             id = "p-me",
             authorId = "me",
             body = "내 글",
             createdAt = now.plusSeconds(60),
-            blocks = listOf(block),
-            frames = listOf(NoteFrame(id = "f2", blockId = "b")),
+            frames = listOf(Frame.BlockRef(BlockId("b"))),
         )
         val store = InMemorySocialStore(
             SocialSnapshot(
@@ -42,6 +41,7 @@ class BlockUserTest {
                 comments = listOf(StoredComment("c", "p-me", "other", "댓글", now)),
                 likes = emptySet(),
                 follows = setOf("me" to "other", "other" to "me"),
+                blocks = mapOf("b" to block.toDomainBlock()),
             ),
         )
         val repo = SocialRepositoryImpl(store)
@@ -73,7 +73,7 @@ class BlockUserTest {
     @Test
     fun someoneElseStillSeesTheLinkedBlockAndComment() = runBlocking {
         val now = Instant.parse("2026-01-01T00:00:00Z")
-        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집")
+        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집", ownerId = "other")
         val store = InMemorySocialStore(
             SocialSnapshot(
                 currentUserId = "third",
@@ -88,22 +88,21 @@ class BlockUserTest {
                         authorId = "other",
                         body = "",
                         createdAt = now,
-                        blocks = listOf(block),
-                        frames = listOf(NoteFrame(id = "f", blockId = "b")),
+                        frames = listOf(Frame.BlockRef(BlockId("b"))),
                     ),
                     StoredPost(
                         id = "p-me",
                         authorId = "me",
                         body = "내 글",
                         createdAt = now.plusSeconds(60),
-                        blocks = listOf(block),
-                        frames = listOf(NoteFrame(id = "f2", blockId = "b")),
+                        frames = listOf(Frame.BlockRef(BlockId("b"))),
                     ),
                 ),
                 comments = listOf(StoredComment("c", "p-me", "other", "댓글", now)),
                 likes = emptySet(),
                 follows = emptySet(),
                 blockings = setOf("me" to "other"),
+                blocks = mapOf("b" to block.toDomainBlock()),
             ),
         )
         val repo = SocialRepositoryImpl(store)

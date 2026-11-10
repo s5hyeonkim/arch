@@ -115,7 +115,11 @@ private fun SocialSnapshot.resolveTarget(kind: ReportTargetKind, targetId: Strin
         ReportTargetKind.Post -> posts.find { it.id == targetId }?.let { post ->
             ResolvedTarget(
                 ownerId = post.authorId,
-                text = listOf(post.title, post.body, post.blocks.joinToString(" ") { it.reportText() })
+                text = listOf(
+                    post.title,
+                    post.body,
+                    blocksForPost(post).joinToString(" ") { it.reportText() },
+                )
                     .filter { it.isNotBlank() }
                     .joinToString("\n"),
                 postId = post.id,
@@ -126,14 +130,12 @@ private fun SocialSnapshot.resolveTarget(kind: ReportTargetKind, targetId: Strin
             val indexed = ensureBlockIndex()
             val owner = indexed.ownerOf(targetId) ?: return null
             val block = indexed.blockOrNull(targetId) ?: return null
-            val postId = indexed.posts.filter { post ->
-                post.blocks.any { it.id == targetId } || post.frames.any { it.blockId == targetId }
-            }.minByOrNull { it.createdAt }?.id
+            val postId = indexed.postsLinking(targetId).minByOrNull { it.createdAt }?.id
             ResolvedTarget(
                 ownerId = owner,
-                text = block.reportText(),
+                text = block.toNoteBlock().reportText(),
                 postId = postId,
-                privateContent = block.visibility == Visibility.Private,
+                privateContent = block.visibility == com.arch.sns.core.domain.model.Visibility.Private,
             )
         }
         ReportTargetKind.Comment -> comments.find { it.id == targetId }?.let { comment ->

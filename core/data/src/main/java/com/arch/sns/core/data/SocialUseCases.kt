@@ -25,6 +25,12 @@ class ObserveFeedUseCase(
     operator fun invoke(): Flow<List<Post>> = repository.observeFeed()
 }
 
+class ObserveFeedReadUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<PostRead>> = repository.observeFeedRead()
+}
+
 class ObserveSearchCorpusUseCase(
     private val repository: SocialRepository,
 ) {
@@ -35,6 +41,12 @@ class ObservePostUseCase(
     private val repository: SocialRepository,
 ) {
     operator fun invoke(postId: String): Flow<Post?> = repository.observePost(postId)
+}
+
+class ObservePostReadUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(postId: String): Flow<PostRead?> = repository.observePostRead(postId)
 }
 
 class ObserveCommentsUseCase(

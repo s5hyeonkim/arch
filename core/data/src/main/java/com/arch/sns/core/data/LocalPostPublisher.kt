@@ -9,12 +9,10 @@ import com.arch.sns.core.domain.composer.PublishResult
 import com.arch.sns.core.domain.model.BlockId
 import com.arch.sns.core.domain.model.FieldValue
 import com.arch.sns.core.domain.model.PostId
-import com.arch.sns.core.domain.model.Visibility as DomainVisibility
 import com.arch.sns.core.domain.rules.Values
 import com.arch.sns.core.model.DraftFrame
 import com.arch.sns.core.model.FilledField
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.Visibility
 import java.time.Instant
 import java.util.UUID
 
@@ -61,7 +59,7 @@ class LocalPostPublisher(
 internal fun PublishRequest.toNoteDraft(): NoteDraft = NoteDraft(
     title = title,
     body = body,
-    visibility = if (visibility == DomainVisibility.Public) Visibility.Public else Visibility.Private,
+    visibility = visibility.toModel(),
     frames = frames.mapIndexed { index, frame ->
         when (frame) {
             is PublishFrame.Photo -> DraftFrame.Photo("photo-$index", frame.path, frame.caption)

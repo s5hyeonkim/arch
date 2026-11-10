@@ -74,7 +74,7 @@ fun FeedRoute(
         factory = viewModelFactory {
             initializer {
                 FeedViewModel(
-                    observeFeed = graph.observeFeed,
+                    observeFeedRead = graph.observeFeedRead,
                     observeFollowingIds = graph.observeFollowingIds,
                     observeProfile = graph.observeProfile,
                     meId = graph.currentUserId,

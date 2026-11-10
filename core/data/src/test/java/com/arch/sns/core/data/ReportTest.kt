@@ -79,14 +79,21 @@ class ReportTest {
 
     @Test
     fun commentAndBlockHideAndAppealOnce() = runBlocking {
-        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집")
+        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집", ownerId = "me")
         val store = InMemorySocialStore(
             base().copy(
                 currentUserId = "jun",
                 posts = listOf(
-                    StoredPost("p", "me", "글", now, blocks = listOf(block)),
+                    StoredPost(
+                        "p",
+                        "me",
+                        "글",
+                        now,
+                        frames = listOf(com.arch.sns.core.domain.model.Frame.BlockRef(com.arch.sns.core.domain.model.BlockId("b"))),
+                    ),
                 ),
                 comments = listOf(StoredComment("c", "p", "mina", "싫어요", now)),
+                blocks = mapOf("b" to block.toDomainBlock()),
             ),
         )
         val repo = SocialRepositoryImpl(store)

@@ -1,7 +1,8 @@
 package com.arch.sns.core.data
 
+import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.Frame
 import com.arch.sns.core.model.NoteBlock
-import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.User
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -18,22 +19,20 @@ class AccountPurgeTest {
     fun expiredAccountDropsPostsReactionsAndForeignFrames() {
         val me = User("me", "me", "나", "", deleteRequestedAt = now.minus(31, ChronoUnit.DAYS))
         val other = User("other", "other", "남", "")
-        val block = NoteBlock(id = "b1", keyword = "방문", fields = emptyList(), title = "집")
+        val block = NoteBlock(id = "b1", keyword = "방문", fields = emptyList(), title = "집", ownerId = "me")
         val mine = StoredPost(
             id = "p1",
             authorId = "me",
             body = "내 글",
             createdAt = now,
-            blocks = listOf(block),
-            frames = listOf(NoteFrame(id = "f1", blockId = "b1")),
+            frames = listOf(Frame.BlockRef(BlockId("b1"))),
         )
         val theirs = StoredPost(
             id = "p2",
             authorId = "other",
             body = "남의 글",
             createdAt = now,
-            blocks = listOf(block),
-            frames = listOf(NoteFrame(id = "f2", blockId = "b1"), NoteFrame(id = "photo", photoKey = "a")),
+            frames = listOf(Frame.BlockRef(BlockId("b1")), Frame.Photo("a")),
         )
         val snapshot = SocialSnapshot(
             currentUserId = "me",
@@ -46,6 +45,7 @@ class AccountPurgeTest {
             likes = setOf("me" to "p2", "other" to "p1"),
             bookmarks = setOf("me" to "p2", "other" to "p1"),
             follows = setOf("me" to "other", "other" to "me"),
+            blocks = mapOf("b1" to block.toDomainBlock()),
         )
 
         val purged = snapshot.withoutExpiredAccounts(now)
@@ -53,8 +53,11 @@ class AccountPurgeTest {
         assertNull(purged.users["me"])
         assertEquals(other, purged.users["other"])
         assertEquals("p2", kept.id)
-        assertEquals(listOf("photo"), kept.frames.map { it.id })
+        assertEquals(1, kept.frames.size)
+        assertTrue(kept.frames.single() is Frame.Photo)
+        assertEquals("a", (kept.frames.single() as Frame.Photo).storagePath)
         assertTrue(kept.blocks.isEmpty())
+        assertTrue(purged.blocks.isEmpty())
         assertTrue(purged.comments.isEmpty())
         assertTrue(purged.likes.isEmpty())
         assertTrue(purged.bookmarks.isEmpty())

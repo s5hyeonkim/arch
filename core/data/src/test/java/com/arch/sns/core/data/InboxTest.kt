@@ -53,7 +53,7 @@ class InboxTest {
         val now = Instant.parse("2026-10-29T00:00:00Z")
         val me = User("me", "me", "나", "")
         val mina = User("mina", "mina", "미나", "")
-        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집")
+        val block = NoteBlock(id = "b", keyword = "방문", fields = emptyList(), title = "집", ownerId = "me")
         val store = InMemorySocialStore(
             SocialSnapshot(
                 currentUserId = "mina",
@@ -64,12 +64,13 @@ class InboxTest {
                         authorId = "me",
                         body = "",
                         createdAt = now.minusSeconds(500),
-                        blocks = listOf(block),
+                        frames = listOf(com.arch.sns.core.domain.model.Frame.BlockRef(com.arch.sns.core.domain.model.BlockId("b"))),
                     ),
                 ),
                 comments = emptyList(),
                 likes = emptySet(),
                 follows = emptySet(),
+                blocks = mapOf("b" to block.toDomainBlock()),
             ),
         )
         val repo = SocialRepositoryImpl(store)

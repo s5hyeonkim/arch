@@ -1,7 +1,9 @@
 package com.arch.sns.core.data
 
+import com.arch.sns.core.domain.model.Block
+import com.arch.sns.core.domain.model.Frame
+import com.arch.sns.core.domain.model.Link
 import com.arch.sns.core.model.NoteBlock
-import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.NotificationKind
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportSeverity
@@ -24,8 +26,13 @@ data class StoredPost(
     val title: String = "",
     val visibility: Visibility = Visibility.Public,
     val rank: Int = 0,
+    /**
+     * 예전 임베디드 블록(읽을 때만 폴백).
+     * 본문은 [SocialSnapshot.blocks], 글과의 연결은 [frames]의 BlockRef.
+     */
     val blocks: List<NoteBlock> = emptyList(),
-    val frames: List<NoteFrame> = emptyList(),
+    /** 장 줄 순서(목표 domain [Frame]). */
+    val frames: List<Frame> = emptyList(),
 )
 
 interface SocialStore {
@@ -60,9 +67,14 @@ data class SocialSnapshot(
     val reports: List<StoredReport> = emptyList(),
     /**
      * 독립 블록 저장(목표 모델의 blocks 컬렉션).
-     * 글의 [StoredPost.blocks]는 당분간 피드 요약용으로 남기고, 조회·그래프는 이 맵을 우선한다.
+     * SNS UI는 [blocksForPost]로 [NoteBlock]에 투영한다.
      */
-    val blocks: Map<String, NoteBlock> = emptyMap(),
+    val blocks: Map<String, Block> = emptyMap(),
+    /**
+     * 글↔블록 역방향 링크(목표 모델의 links 컬렉션).
+     * 비어 있으면 [ensureLinkIndex]가 장의 BlockRef로 채운다.
+     */
+    val links: Set<Link> = emptySet(),
 )
 
 data class StoredNotification(

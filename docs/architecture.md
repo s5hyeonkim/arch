@@ -65,6 +65,7 @@ data class Block(
     val originPostId: PostId?,    // 처음 발행한 글. 글이 지워지면 null
     val version: Int,             // 다시 발행할 때마다 +1
     val updatedAt: Instant,
+    val archiveNo: Int? = null,   // 키워드별 아카이브 번호
 )
 
 sealed interface Frame {
@@ -110,14 +111,14 @@ data class IndexRow(
 
 | 지금 | 바뀜 | 이유 |
 | --- | --- | --- |
-| `Post.blocks: List<NoteBlock>` | `Block` 독립 + `Link` | 다시 발행·공개·삭제가 모든 링크에 퍼져야 한다. **진행(2026-11-10)**: local `SocialSnapshot.blocks` 맵 + `NoteBlock`↔domain `Block` 브리지. SNS 투영·Firestore `readFrames`는 장 blockId로 독립 블록을 조립(`blocksForPost` / `assemblePostBlocks`). `StoredPost.blocks`는 폴백·시드용 |
+| `Post.blocks: List<NoteBlock>` | `Block` 독립 + `Link` | 다시 발행·공개·삭제가 모든 링크에 퍼져야 한다. **진행(2026-11-10)**: local SoT는 `SocialSnapshot.blocks`+`links`(+장 `blockId`). Firestore는 `PostBlockRef`로 조립. SNS는 `NoteBlock` 투영. `StoredPost.blocks`는 예전 저장 폴백만 |
 | `NoteBlock`에 주인·타이틀 없음 | `ownerId`, `title`, `originPostId`, `version` | 유일성, 글 삭제 연쇄, 재검사. local 인덱스는 `ownerId`를 글 작성자로 채움 |
 | `LinkBlock(id, keyword, name)` | 없앨, `Block`으로 통합 | 같은 개체의 두 벌 |
 | `FieldForm` + 빈 칸 4개, `FieldKind.Link` | `FieldType` sealed, `Link` 없음 | 크기를 타입이 강제, 명세에서 빠진 자료형 제거 |
 | 값이 전부 `String` | `FieldValue` sealed, 통화는 `Long` | 검증·필터·인덱스를 타입으로, 소수 오차 없음 |
-| `NoteFrame(photoKey?, blockId?)` | `Frame` sealed | 둘 중 하나만 차는 것을 타입이 보장 |
-| `Post`, `Note`, `StoredPost` 세 벌 | `Post` 하나 + 화면용 `PostView` | 모델 중복 제거 |
-| `Post.rank`, `likedByMe` | 없앰, `PostView`에서 계산 | 랭킹은 보는 사람마다 다르다 |
+| `NoteFrame(photoKey?, blockId?)` | `Frame` sealed | 둘 중 하나만 차는 것을 타입이 보장. **진행(2026-11-10)**: local `StoredPost.frames`는 domain `Frame`(사진 캡션 포함). SNS UI는 `toNoteFrames()` 투영 |
+| `Post`, `Note`, `StoredPost` 세 벌 | `Post` 하나 + 화면용 `PostView` | 모델 중복 제거. **진행(2026-11-10)**: domain `Post`+`PostView`+data `PostRead`. 글 상세·피드는 `observe*Read`→`PostView`. 검색·카드 Compose는 당분간 `asModelPost`. visibility·moderation은 `StatusMapping` |
+| `Post.rank`, `likedByMe` | 없앰, `PostView`에서 계산 | 랭킹은 보는 사람마다 다르다. local은 `PostView.rank`·반응 수를 뷰에만 둠 |
 | `Profile.posts` 전체 | 프로필과 글 목록 페이징 분리 | 끝없이 커지지 않게 |
 | `tags`, `publishPost(body, tags)`, `MAX_LENGTH = 280` | 없앰. 댓글은 `Limits.COMMENT`(500) | 예전 단문 SNS의 흔적(2026-11-10) |
 

@@ -22,7 +22,7 @@ object SampleSocial {
                 visibility = note.visibility,
                 rank = note.rank,
                 blocks = note.blocks,
-                frames = note.frames,
+                frames = note.frames.toDomainFrames(),
             )
         } + file.posts.map { it.at(now) }
 
@@ -40,6 +40,6 @@ object SampleSocial {
             likes = file.likes,
             bookmarks = myBookmarks,
             follows = file.follows,
-        ).ensureBlockIndex().seedNotices(now)
+        ).ensureBlockIndex().ensureLinkIndex().withoutEmbeddedBlocks().seedNotices(now)
     }
 }

@@ -9,7 +9,6 @@ import com.arch.sns.core.domain.composer.PublishResult
 import com.arch.sns.core.domain.model.FieldType
 import com.arch.sns.core.domain.model.FieldValue
 import com.arch.sns.core.domain.model.PostId
-import com.arch.sns.core.domain.model.Visibility
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.tasks.await
@@ -100,10 +99,7 @@ internal fun PublishRequest.toWire(): Map<String, Any?> {
         "postId" to postId?.value.orEmpty(),
         "title" to title,
         "body" to body,
-        "visibility" to when (visibility) {
-            Visibility.Public -> "public"
-            Visibility.Private -> "private"
-        },
+        "visibility" to visibility.toWire(),
         "frames" to frames.map { frame ->
             when (frame) {
                 is PublishFrame.Photo -> if (frame.caption.isBlank()) {

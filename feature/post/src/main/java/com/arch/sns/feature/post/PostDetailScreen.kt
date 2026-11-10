@@ -108,7 +108,7 @@ fun PostDetailRoute(
             initializer {
                 PostDetailViewModel(
                     postId = postId,
-                    observePost = graph.observePost,
+                    observePostRead = graph.observePostRead,
                     observeComments = graph.observeComments,
                     toggleLike = graph.toggleLike,
                     toggleBookmark = graph.toggleBookmark,

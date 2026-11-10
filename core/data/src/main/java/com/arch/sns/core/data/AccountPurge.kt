@@ -20,15 +20,23 @@ internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
     val postIds = posts.filter { it.authorId == userId }.map { it.id }.toSet()
     val indexed = ensureBlockIndex()
     val blockIds = indexed.allBlocks()
-        .filter { it.ownerId == userId || (it.ownerId == null && indexed.ownerOf(it.id) == userId) }
-        .map { it.id }
+        .filter { block ->
+            val owner = block.ownerId.value.ifBlank { null } ?: indexed.ownerOf(block.id.value)
+            owner == userId
+        }
+        .map { it.id.value }
         .toSet()
-    return indexed.copy(
+    val withLinks = indexed.ensureLinkIndex()
+    return withLinks.copy(
         users = users - userId,
         posts = posts.filter { it.authorId != userId }.map { post ->
-            post.copy(
+            if (!blockIds.any { post.refersToBlock(it) }) post
+            else post.copy(
+                frames = post.frames.filterNot { frame ->
+                    val id = frame.blockIdOrNull()
+                    id != null && id in blockIds
+                },
                 blocks = post.blocks.filterNot { it.id in blockIds },
-                frames = post.frames.filterNot { it.blockId != null && it.blockId in blockIds },
             )
         },
         comments = comments.filter { it.authorId != userId && it.postId !in postIds },
@@ -48,6 +56,9 @@ internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
                 ownerId = if (report.ownerId == userId) "deleted" else report.ownerId,
             )
         },
-        blocks = indexed.blocks - blockIds,
+        blocks = withLinks.blocks - blockIds,
+        links = withLinks.links
+            .filterNot { it.postId.value in postIds || it.blockId.value in blockIds }
+            .toSet(),
     )
 }

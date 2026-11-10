@@ -21,6 +21,9 @@ interface SocialRepository {
 
     fun observeFeed(): Flow<List<Post>>
 
+    /** 피드용. [PostView]와 작성자·블록 조립을 함께 준다. */
+    fun observeFeedRead(): Flow<List<PostRead>>
+
     /**
      * 검색이 훑는 글(2026-11-06). 피드는 최근 14일·20개뿐이라 검색 대상으로 좁다.
      * 검색 엔진(Meilisearch, search.md)을 붙이기 전까지는 공개 글을 최근순으로 더 넓게 읽는다.
@@ -28,6 +31,9 @@ interface SocialRepository {
     fun observeSearchCorpus(): Flow<List<Post>> = observeFeed()
 
     fun observePost(postId: String): Flow<Post?>
+
+    /** 글 상세용. [PostView]와 작성자·블록 조립을 함께 준다. */
+    fun observePostRead(postId: String): Flow<PostRead?>
 
     fun observeComments(postId: String): Flow<List<Comment>>
 
