@@ -16,6 +16,19 @@ service firebase.storage {
         || firestore.get(/databases/(default)/documents/posts/$(postId)).data.listable == true
       );
     }
+    // 기록 사진(2026-11-10): users/{uid}/blocks/{blockId}/{file}. 원본(`x.jpg`)과 작은 사진(`x_t.jpg`).
+    // 기록을 만들기 전에 올리므로 기록 문서는 보지 않는다. 읽기는 내 것은 늘, 남은 그 기록이 남에게 보일 때(listable)만.
+    match /users/{uid}/blocks/{blockId}/{file} {
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null && (
+        request.auth.uid == uid
+        || firestore.get(/databases/(default)/documents/blocks/$(blockId)).data.listable == true
+      );
+    }
     // 그 밖의 경로는 막는다.
     match /{allPaths=**} {
       allow read, write: if false;

@@ -1,5 +1,6 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
+import { getStorage } from "firebase-admin/storage";
 import { fail, REGION } from "./common.js";
 import {
   allocateArchiveNos,
@@ -113,8 +114,12 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
     blockId?: string;
     title?: string;
     fields?: PublishField[];
+    photos?: unknown;
   };
   const { db, ref, snap } = await requireOwnedBlock(uid, data.blockId ?? "");
+  // 사진(2026-11-10): 보냈으면 확인해 바꾸고, 안 보냈으면 그대로. 뺀 사진 파일은 저장 뒤 지운다.
+  const oldPhotos = (snap.get("photos") as string[] | undefined) ?? [];
+  const photos = data.photos === undefined ? oldPhotos : photosValue(uid, ref.id, data.photos);
   const title = typeof data.title === "string" ? data.title.trim() : (snap.get("title") as string);
   if (!title) {
     throw fail("invalid-argument", "invalid_block");
@@ -187,12 +192,14 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
       titleKey: title,
       fields,
       parentId: parentIdOf(fields as StoredField[]),
+      photos,
       version,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },
   );
   await batch.commit();
+  await deletePhotoFiles(oldPhotos.filter((p) => !photos.includes(p)));
 
   const summary = {
     keyword,
@@ -296,6 +303,8 @@ export const deleteBlock = onCall({ region: REGION }, async (request) => {
     }, { merge: true });
   }
   await batch.commit();
+  // 기록 사진도 지운다(2026-11-10). 실패해도 기록 삭제는 끝난 것으로 둔다(정리 작업이 다시 지울 수 있음).
+  await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/blocks/${ref.id}/` }).catch(() => undefined);
   return { blockId: ref.id, deleted: true, foreignLinkCount: foreign, detachedChildren: children.size };
 });
 
@@ -326,6 +335,7 @@ export const createBlock = onCall({ region: REGION }, async (request) => {
     return { exists: s.exists, data: s.data() };
   };
   const fields = storedFields(await resolveBlockRefs(reader, uid, input.fields));
+  const photos = photosValue(uid, input.blockId, input.photos);
   const parentOf = async (id: string) => {
     const s = await db.collection("blocks").doc(id).get();
     return s.exists ? parentIdOf((s.get("fields") as StoredField[]) ?? []) : null;
@@ -342,6 +352,7 @@ export const createBlock = onCall({ region: REGION }, async (request) => {
     titleKey: input.title,
     fields,
     parentId: parentIdOf(fields),
+    photos,
     visibility: input.visibility,
     moderation: "normal",
     listable: false,
@@ -359,6 +370,35 @@ export const createBlock = onCall({ region: REGION }, async (request) => {
   return { blockId: input.blockId, archiveNo };
 });
 
+/** 기록 사진은 3장까지(2026-11-10). 첫 장이 대표 사진. */
+export const MAX_BLOCK_PHOTOS = 3;
+
+/**
+ * 기록 사진 값 읽기. 내 폴더의 이 기록 사진(`users/{uid}/blocks/{blockId}/{이름}.jpg`)만, 3장까지, 겹치지 않게.
+ * 맞지 않으면 photo_bad. 값이 없으면 빈 목록.
+ */
+export function photosValue(uid: string, blockId: string, value: unknown): string[] {
+  if (value == null) return [];
+  const prefix = `users/${uid}/blocks/${blockId}/`;
+  const ok = (p: unknown): p is string =>
+    typeof p === "string" && p.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}\.jpg$/.test(p.slice(prefix.length));
+  if (!Array.isArray(value) || value.length > MAX_BLOCK_PHOTOS || !value.every(ok) || new Set(value).size !== value.length) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "photos", problem: "photo_bad" }] });
+  }
+  return value as string[];
+}
+
+/** 뺀 사진 파일(원본과 작은 사진)을 지운다. 없거나 실패해도 넘어간다. */
+async function deletePhotoFiles(paths: string[]): Promise<void> {
+  const bucket = getStorage().bucket();
+  await Promise.all(paths.flatMap((p) => [p, thumbOf(p)]).map((p) => bucket.file(p).delete().catch(() => undefined)));
+}
+
+/** 작은 사진(원 표시용) 경로: `a.jpg` → `a_t.jpg`. 앱이 원본과 함께 올린다. */
+export function thumbOf(path: string): string {
+  return path.replace(/\.jpg$/, "_t.jpg");
+}
+
 export type CreateBlockInput = {
   blockId: string;
   keyword: string;
@@ -367,6 +407,8 @@ export type CreateBlockInput = {
   visibility: "public" | "private";
   /** 이름이 같은 내 블록이 있어도 같은 기록으로 추가한다. */
   asRecord?: boolean;
+  /** 사진 경로(확인 전 값). createBlock이 uid를 알고 나서 [photosValue]로 확인한다. */
+  photos?: unknown;
 };
 
 /**
@@ -415,5 +457,5 @@ export function readCreateBlock(data: unknown): CreateBlockInput {
   const lp = linkFieldProblem(fields);
   if (lp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: lp.key, problem: lp.reason }] });
   const visibility = d.visibility === "private" ? "private" : "public";
-  return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true };
+  return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true, photos: d.photos };
 }
