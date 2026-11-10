@@ -48,10 +48,10 @@ fun FieldView(
         FieldType.Items -> ItemsField(field, modifier)
         is FieldType.Table -> TableField(field, modifier)
         FieldType.Percent, FieldType.Number, is FieldType.Currency -> MetricField(field, modifier)
-        FieldType.Text -> TextField(field, modifier, compact)
+        FieldType.Text, FieldType.Date -> TextField(field, modifier, compact)
         FieldType.Link -> LinkField(field, modifier, compact)
         FieldType.Place -> PlaceField(field, modifier, compact)
-        FieldType.BlockRef -> BlockRefField(field, modifier, compact)
+        FieldType.BlockRef, FieldType.Parent -> BlockRefField(field, modifier, compact)
     }
 }
 
@@ -83,7 +83,7 @@ private fun BlockRefField(field: Field, modifier: Modifier, compact: Boolean) {
                 modifier = Modifier
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                     .background(if (ref.verified) colors.surfaceContainerLow else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable(enabled = ref.verified && opener != null, onClickLabel = "가리킨 블록 보기") { opener?.invoke(ref) }
+                    .clickable(enabled = ref.verified && opener != null, onClickLabel = "가리킨 기록 보기") { opener?.invoke(ref) }
                     .padding(horizontal = if (ref.verified) 8.dp else 0.dp, vertical = 3.dp),
             )
             if (!ref.verified) {

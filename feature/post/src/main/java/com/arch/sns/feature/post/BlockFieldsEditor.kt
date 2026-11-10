@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -89,7 +90,7 @@ internal fun LiveBlock(
 
     // 칸 추가 전에 키 이름을 확인한다(2026-11-06). 잘못되면 더하지 않고 키 칸 바로 아래에 이유를 적는다.
     val keyError = draftKey.trim().removePrefix("#").takeIf { it.isNotEmpty() }
-        ?.let { com.arch.sns.core.domain.rules.Names.check(it) }
+        ?.let { com.arch.sns.core.domain.rules.Names.checkKey(it) }
     // 값은 막지 않고, 자료형에 안 맞으면 값 칸 바로 아래에 알린다(닫을 때 다시 확인).
     val draftValueError = draftValue.trim().takeIf { it.isNotEmpty() }?.let { raw ->
         val type = FieldType.parse(typeLabelOf(draftKind, draftUnit)) ?: return@let null
@@ -301,39 +302,81 @@ internal fun LiveBlock(
     }
 }
 
-/** 자료형 고르기. 한 번 누르면 정해진다(묶음 → 세부 두 단계를 없앰). */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * 자료형 고르기 판(2026-11-10, 새 블록·원자 보기 편집과 같은 모양). 묶음(글자·숫자·그 밖)마다 두 줄 타일,
+ * 타일은 기호 · 이름 · 값 예시, 지금 자료형은 채운 색과 ✓. 한 번 누르면 정해진다.
+ */
 @Composable
 private fun KindPicker(selected: FieldKind, onSelect: (FieldKind) -> Unit) {
-    val options = listOf(
-        FieldKind.Text to "텍스트",
-        FieldKind.List to "리스트",
-        FieldKind.Number to "숫자",
-        FieldKind.Percent to "백분율",
-        FieldKind.Score to "점수",
-        FieldKind.Currency to "통화",
-        FieldKind.Table to "테이블",
-        FieldKind.Link to "URL",
-        FieldKind.Place to "장소",
-        FieldKind.BlockRef to "블록",
+    val groups = listOf(
+        "글자" to listOf(FieldKind.Text, FieldKind.List, FieldKind.Link),
+        "숫자" to listOf(FieldKind.Number, FieldKind.Percent, FieldKind.Score, FieldKind.Currency),
+        "그 밖" to listOf(FieldKind.Date, FieldKind.Place, FieldKind.Table, FieldKind.BlockRef, FieldKind.Parent),
     )
-    FlowRow(
+    val colors = MaterialTheme.colorScheme
+    Column(
         Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .border(1.dp, MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f), MaterialTheme.shapes.medium)
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.surfaceContainerHigh.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp)
+            .padding(bottom = 4.dp),
     ) {
-        options.forEach { (kind, label) ->
-            DetailChip(label, selected = kind == selected) { onSelect(kind) }
+        groups.forEach { (group, kinds) ->
+            Text(group, color = colors.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 6.dp))
+            kinds.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pair.forEach { kind -> KindTile(kind, kind == selected, Modifier.weight(1f)) { onSelect(kind) } }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
 
-/** 빈 블록 카드의 키워드 칸. 아래 검색 목록(키워드 후보, 맨 아래 "새 블록 추가")에서 고르거나 완료하면 정한다. */
+private fun kindTileInfo(kind: FieldKind): Triple<String, String, String> = when (kind) {
+    FieldKind.Text -> Triple("Aa", "텍스트", "헤르만 헤세")
+    FieldKind.List -> Triple("≡", "리스트", "사과, 배")
+    FieldKind.Link -> Triple("↗", "URL", "https://…")
+    FieldKind.Number -> Triple("#", "숫자", "320")
+    FieldKind.Percent -> Triple("%", "백분율", "40%")
+    FieldKind.Score -> Triple("★", "점수", "4.5 / 5")
+    FieldKind.Currency -> Triple("₩", "통화", "18,000원")
+    FieldKind.Date -> Triple("◷", "날짜", "2025/04/03")
+    FieldKind.Place -> Triple("⌖", "장소", "경복궁")
+    FieldKind.Table -> Triple("▦", "테이블", "크기 = M")
+    FieldKind.BlockRef -> Triple("@", "기록", "@독서 데미안")
+    FieldKind.Parent -> Triple("↑", "상위", "@여행 스코틀랜드")
+}
+
+@Composable
+private fun KindTile(kind: FieldKind, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val (icon, name, example) = kindTileInfo(kind)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier
+            .clip(shape)
+            .background(if (selected) colors.secondaryContainer else colors.surface)
+            .border(1.dp, if (selected) colors.secondaryContainer else colors.surfaceContainerHigh, shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(if (selected) colors.surface else colors.secondaryContainer.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.Center,
+        ) { Text(icon, color = colors.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Text(name + if (selected) " ✓" else "", color = if (selected) colors.secondary else colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(example, color = colors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 빈 블록 카드의 키워드 칸. 아래 검색 목록(키워드 후보, 맨 아래 "+ 새 기록 추가")에서 고르거나 완료하면 정한다. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeywordPicker(
@@ -351,18 +394,18 @@ private fun KeywordPicker(
             GhostField(
                 value = draft,
                 onValueChange = { draft = it.removePrefix("@").take(Limits.NAME) },
-                placeholder = "키워드",
+                placeholder = "종류",
                 color = if (bad) colors.error else colors.onSurface,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
-                    // 엔터는 "새 블록 추가"와 같다. 키워드로 쓸 수 없는 글자면 아무것도 하지 않고 아래 목록이 이유를 보인다.
+                    // 엔터는 "+ 새 기록 추가"와 같다. 키워드로 쓸 수 없는 글자면 아무것도 하지 않고 아래 목록이 이유를 보인다.
                     if (query.isNotEmpty() && com.arch.sns.core.domain.rules.Names.check(query) == null) onKeyword(query)
                 }),
                 modifier = Modifier.weight(1f),
             )
         }
         if (bad) {
-            Text("키워드를 정해 주세요", color = colors.error, fontSize = 11.sp)
+            Text("종류를 정해 주세요", color = colors.error, fontSize = 11.sp)
         }
         KeywordSearchList(query = query, suggestions = suggestions, onPick = onKeyword)
     }
@@ -379,7 +422,14 @@ private fun TypeDetails(
     val chips = when (group) {
         TypeGroup.List -> listOf(FieldKind.List to "리스트", FieldKind.Table to "테이블")
         TypeGroup.Number -> listOf(FieldKind.Number to "숫자", FieldKind.Percent to "백분율", FieldKind.Score to "점수")
-        TypeGroup.Text -> listOf(FieldKind.Text to "텍스트", FieldKind.Link to "URL", FieldKind.Place to "장소", FieldKind.BlockRef to "블록")
+        TypeGroup.Text -> listOf(
+            FieldKind.Text to "텍스트",
+            FieldKind.Link to "URL",
+            FieldKind.Place to "장소",
+            FieldKind.Date to "날짜",
+            FieldKind.BlockRef to "기록",
+            FieldKind.Parent to "상위",
+        )
         TypeGroup.Money -> emptyList()
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -524,8 +574,8 @@ private fun BlockProperty(
                     )
                 }
             }
-            // 블록 자료형: `@`를 치면 가리킬 블록 후보, 고르면 확인된 블록(명세 "블록 자료형").
-            FieldKind.BlockRef -> Column {
+            // 기록·상위 자료형: `@`를 치면 가리킬 블록 후보, 고르면 확인된 블록.
+            FieldKind.BlockRef, FieldKind.Parent -> Column {
                 GhostField(
                     value = field.value,
                     onValueChange = onValue,
@@ -550,6 +600,14 @@ private fun BlockProperty(
                     )
                 }
             }
+            // 날짜(2026-11-10): 숫자 키패드, 치는 동안 `/`를 넣는다(예: 2025/04/03).
+            FieldKind.Date -> DateGhostField(
+                value = field.value,
+                onValueChange = onValue,
+                placeholder = example,
+                color = fieldColor,
+                modifier = fieldBox(bad, borderColor),
+            )
             else -> GhostField(
                 value = field.value,
                 onValueChange = onValue,
@@ -699,6 +757,40 @@ private fun AffixEditor(
     }
 }
 
+/** 날짜 칸: GhostField와 같은 모양, 치는 동안 `/`를 넣고 커서는 끝에 둔다(2026-11-10). */
+@Composable
+private fun DateGhostField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+    val shown = if (field.text == value) field else androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))
+    BasicTextField(
+        value = shown,
+        onValueChange = { next ->
+            val typed = com.arch.sns.core.domain.rules.Values.typingDate(next.text, adding = next.text.length > shown.text.length)
+            field = androidx.compose.ui.text.input.TextFieldValue(typed, androidx.compose.ui.text.TextRange(typed.length))
+            if (typed != value) onValueChange(typed)
+        },
+        singleLine = true,
+        textStyle = TextStyle(color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(placeholder, color = MaterialTheme.colorScheme.outlineVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
+                }
+                inner()
+            }
+        },
+    )
+}
+
 @Composable
 private fun GhostField(
     value: String,
@@ -757,6 +849,7 @@ private fun keyErrorText(error: com.arch.sns.core.domain.rules.NameError): Strin
     com.arch.sns.core.domain.rules.NameError.Empty -> "키 이름을 적어 주세요"
     com.arch.sns.core.domain.rules.NameError.TooLong -> "키는 20자까지입니다"
     com.arch.sns.core.domain.rules.NameError.BadStart -> "키는 글자로 시작해야 합니다"
+    com.arch.sns.core.domain.rules.NameError.OnlyDigits -> "키는 숫자만으로 쓸 수 없습니다"
     com.arch.sns.core.domain.rules.NameError.BadChar -> "키에는 띄어쓰기와 @ # : / , = ( ) [ ] 를 쓸 수 없습니다"
 }
 
@@ -764,6 +857,7 @@ private fun keyErrorText(error: com.arch.sns.core.domain.rules.NameError): Strin
 internal fun valueErrorText(error: com.arch.sns.core.domain.rules.ValueError): String = when (error) {
     com.arch.sns.core.domain.rules.ValueError.OutOfRange -> "범위를 벗어났습니다"
     com.arch.sns.core.domain.rules.ValueError.NotANumber -> "숫자를 적어 주세요"
+    com.arch.sns.core.domain.rules.ValueError.NotADate -> "날짜를 2025/04/03처럼 적어 주세요"
     else -> "값이 자료형에 맞지 않습니다"
 }
 
@@ -777,7 +871,9 @@ private fun typeLabelOf(kind: FieldKind, unit: String): String = when (kind) {
     FieldKind.Table -> "테이블(2*4)"
     FieldKind.Link -> "URL"
     FieldKind.Place -> "장소"
-    FieldKind.BlockRef -> "블록"
+    FieldKind.BlockRef -> "기록"
+    FieldKind.Parent -> "상위"
+    FieldKind.Date -> "날짜"
 }
 
 private fun encodeDraftValue(kind: FieldKind, value: String): String {

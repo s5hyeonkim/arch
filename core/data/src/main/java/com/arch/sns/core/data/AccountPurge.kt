@@ -18,13 +18,25 @@ internal fun SocialSnapshot.withoutExpiredAccounts(now: Instant): SocialSnapshot
 /** 글, 그 글의 반응, 내가 단 댓글·좋아요·담기, 팔로우, 남의 장에 올린 내 블록을 뺀다. */
 internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
     val postIds = posts.filter { it.authorId == userId }.map { it.id }.toSet()
-    val blockIds = posts.filter { it.authorId == userId }.flatMap { it.blocks.map { block -> block.id } }.toSet()
-    return copy(
+    val indexed = ensureBlockIndex()
+    val blockIds = indexed.allBlocks()
+        .filter { block ->
+            val owner = block.ownerId.value.ifBlank { null } ?: indexed.ownerOf(block.id.value)
+            owner == userId
+        }
+        .map { it.id.value }
+        .toSet()
+    val withLinks = indexed.ensureLinkIndex()
+    return withLinks.copy(
         users = users - userId,
         posts = posts.filter { it.authorId != userId }.map { post ->
-            post.copy(
+            if (!blockIds.any { post.refersToBlock(it) }) post
+            else post.copy(
+                frames = post.frames.filterNot { frame ->
+                    val id = frame.blockIdOrNull()
+                    id != null && id in blockIds
+                },
                 blocks = post.blocks.filterNot { it.id in blockIds },
-                frames = post.frames.filterNot { it.blockId != null && it.blockId in blockIds },
             )
         },
         comments = comments.filter { it.authorId != userId && it.postId !in postIds },
@@ -44,5 +56,9 @@ internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
                 ownerId = if (report.ownerId == userId) "deleted" else report.ownerId,
             )
         },
+        blocks = withLinks.blocks - blockIds,
+        links = withLinks.links
+            .filterNot { it.postId.value in postIds || it.blockId.value in blockIds }
+            .toSet(),
     )
 }

@@ -230,7 +230,7 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 | 앱 바탕 | `#fbf9f6`(위 표의 background·surface). Canvas `#f0eeeb`는 앱 바탕으로 쓰기엔 어두워 쓰지 않는다. 실행 화면·앱 아이콘 바탕도 `#fbf9f6` |
 | 글자·아이콘 | `#18181b`(Deep Charcoal) |
 | 뜬 면 | 카드·장은 흰색 `#ffffff`. 바탕 위의 칩·빈 자리는 surface-container |
-| 키워드 색 | 블록 키워드마다 파스텔 하나를 고정한다. 차례: Ice Melt, Raindrops on Roses, Lemon Icing, Peach Dust, Almost Aqua, Orchid Tint. 키워드(소문자, `@`·앞뒤 공백 제외)의 해시로 고르므로 같은 키워드는 어디서나 같은 색. 쓰는 곳: `@키워드` 칩, 장 줄 블록 pill, 블록 머리. 위 글자는 늘 `#18181b` |
+| 키워드 색 | 2026-11-10 다시 정함: **피드와 연결 화면이 같은 10색**(`KeywordPalette`). 차례: Ice Melt `#CCE2EE`, Raindrops on Roses `#F2D7D9`, Lemon Icing `#F8F1C8`, Peach Dust `#F5D8C6`, Almost Aqua `#C8DCC8`, Orchid Tint `#DED7E2`(디자인 시스템 파스텔 6) + Seafoam `#C6E6E1`, Periwinkle `#D4D9F3`, Pistachio `#DDE9C3`, Sand `#EBDFCC`(같은 밝기로 더한 4). 사용자가 새 종류에 고른 색(차례 번호)이 있으면 그 색, 없으면 키워드(`@`·앞뒤 공백 제외)의 해시 % 10. 쓰는 곳: `@키워드` 칩, 장 줄 블록 pill, 블록 머리, 연결 화면의 별·곡선·구름·핵, 종류 점. 파스텔 위 글자는 늘 `#18181b`. 색 고르기 동그라미는 흰 바탕에서 보이게 옅은 테두리 |
 | Nimbus Cloud | 구분용이 아니라 외곽선·볼 수 없는 블록 같은 빈 자리 |
 | 좋아요·담기 | 누른 상태는 하트 빨강 `#e5383b`, 담기 초록 `#1f8a4c`(팔레트 밖이지만 알아보기 쉬운 쪽을 택함). 누르지 않은 상태는 outline 회색 외곽선 |
 | 장의 경계 | 블록이 장 안에 있으면 테두리는 장에만 긋고(고스트 외곽선), 블록은 테두리·그림자·바탕 없이 장 세로 가운데에 놓는다. 장 밖에 홀로 놓인 블록 카드는 자기 테두리를 쓴다 |

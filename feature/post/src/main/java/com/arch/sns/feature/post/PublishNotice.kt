@@ -62,7 +62,7 @@ fun PublishNotice(
         ) {
             Column {
                 Text(
-                    text = if (keyword.isBlank()) "블록을 장 줄에 넣었습니다" else "@$keyword 블록을 장 줄에 넣었습니다",
+                    text = if (keyword.isBlank()) "기록을 장 줄에 넣었습니다" else "@$keyword 기록을 장 줄에 넣었습니다",
                     color = colors.inverseOnSurface,
                     style = MaterialTheme.typography.bodyMedium,
                 )

@@ -48,7 +48,10 @@ class ConnectionGraphTest {
         val g = ConnectionGraph(laphroaig)
         val clouds = g.galaxies[0].clouds
         assertEquals("시음", clouds.first().keyword) // 블록 수가 가장 많은 구름
-        assertEquals(setOf("증류소", "위스키", "시음", "구매", "요리"), clouds.map { it.keyword }.toSet())
+        // 최상위 부모(증류소)는 구름이 아니라 은하 핵(2026-11-10).
+        assertEquals("증류소", g.galaxies[0].core?.keyword)
+        assertEquals(setOf("위스키", "시음", "구매", "요리"), clouds.map { it.keyword }.toSet())
+        assertEquals(g.galaxies[0].size, g.galaxies[0].blocks.size)
     }
 
     @Test
@@ -66,8 +69,10 @@ class ConnectionGraphTest {
         val many = listOf(b("hub", "시음")) + (1..12).map { b("n$it", "시음", links = if (it <= 3) listOf("hub") else emptyList(), updated = it.toLong()) } +
             listOf(b("o", "요리", links = listOf("hub")))
         val g = ConnectionGraph(many)
+        // 상위가 없는 은하는 링크가 가장 많은 블록이 핵이 된다.
+        assertEquals("hub", g.galaxies[0].core?.id)
         val cloud = g.galaxies[0].clouds.first { it.keyword == "시음" }
-        assertEquals("hub", cloud.shells[0][0].id)
+        assertTrue(cloud.shells[0].all { it.id in setOf("n1", "n2", "n3") }) // 첫 껍질(2칸)은 링크가 있는 블록부터
     }
 
     @Test

@@ -102,7 +102,7 @@ internal fun InlineEditor(
         )
         InlineAssist.unknownTypes(field.text, field.selection.end).distinct().forEach { type ->
             Text(
-                text = "'$type'은 없는 자료형입니다. 이대로는 블록이 만들어지지 않습니다",
+                text = "'$type'은 없는 자료형입니다. 이대로는 기록이 만들어지지 않습니다",
                 fontSize = 12.sp,
                 color = colors.error,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -120,7 +120,7 @@ internal fun InlineEditor(
         }
         if (InlineAssist.needsKeyAfterHash(field.text, field.selection.end)) {
             Text(
-                text = "# 뒤에 키 이름을 글자로 적어 주세요",
+                text = "# 뒤에 키 이름을 적어 주세요 (숫자만은 안 돼요)",
                 fontSize = 12.sp,
                 color = colors.error,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -137,7 +137,7 @@ internal fun InlineEditor(
                     // 조합 중이던 글자까지 본문에 올린 뒤 블록을 연다.
                     if (field.text != value) onValueChange(field.text)
                     pendingCursor = lineStart + keyword.length + 2
-                    android.util.Log.d("ArchCompose", "새 블록: @$keyword line=$line")
+                    android.util.Log.d("ArchCompose", "새 기록: @$keyword line=$line")
                     onStartBlock(keyword, line)
                 },
             )
@@ -212,7 +212,7 @@ internal fun InlineEditor(
                         flush()
                         linker.onLinkLine(picked, linkQuery.line)
                     },
-                    emptyText = if (linkQuery.keyword.isNotBlank()) "@${linkQuery.keyword}${linkQuery.title?.let { " $it" }.orEmpty()} 블록을 찾지 못했습니다" else null,
+                    emptyText = if (linkQuery.keyword.isNotBlank()) "@${linkQuery.keyword}${linkQuery.title?.let { " $it" }.orEmpty()} 기록을 찾지 못했습니다" else null,
                 )
                 open == null && linkQuery.title != null -> BlockCandidateList(
                     linker = linker,
@@ -255,7 +255,7 @@ internal fun InlineEditor(
 }
 
 /**
- * `@조각`을 칠 때 아래에 뜨는 검색 목록. 위에는 그 글자로 시작하는 키워드, **맨 아래는 늘 "새 블록 추가"**.
+ * `@조각`을 칠 때 아래에 뜨는 검색 목록. 위에는 그 글자로 시작하는 키워드, **맨 아래는 늘 "+ 새 기록 추가"**.
  * 모바일에서는 엔터나 띄어쓰기를 거의 안 치므로, 고르는 것만으로 블록이 열린다.
  * 블록 카드의 키워드 칸(빈 카드)도 같은 목록을 쓴다.
  */
@@ -288,24 +288,24 @@ internal fun KeywordSearchList(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("@$keyword", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-                Text("내 키워드", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                Text("내 종류", fontSize = 11.sp, color = colors.onSurfaceVariant)
             }
         }
         if (trimmed.isEmpty() && matches.isEmpty()) {
             Text(
-                "키워드를 치세요",
+                "종류를 치세요",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             )
         }
         if (nameError != null && !exact) {
-            // 블록이 되지 않는 이유를 빨간 글씨로. "새 블록 추가"는 보이지 않는다.
+            // 블록이 되지 않는 이유를 빨간 글씨로. "+ 새 기록 추가"는 보이지 않는다.
             Text(
                 text = when (nameError) {
                     com.arch.sns.core.domain.rules.NameError.BadStart -> "@ 뒤에는 글자가 와야 합니다"
-                    com.arch.sns.core.domain.rules.NameError.TooLong -> "키워드는 20자까지입니다"
-                    else -> "키워드에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없습니다"
+                    com.arch.sns.core.domain.rules.NameError.TooLong -> "종류는 20자까지예요"
+                    else -> "종류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
                 },
                 fontSize = 12.sp,
                 color = colors.error,
@@ -321,7 +321,7 @@ internal fun KeywordSearchList(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("+ 새 블록 추가", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (newOk) colors.onSurface else colors.outline)
+                Text("+ 새 기록 추가", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (newOk) colors.onSurface else colors.outline)
                 Text("@$trimmed", fontSize = 14.sp, color = if (newOk) colors.secondary else colors.outline)
             }
         }
@@ -478,13 +478,13 @@ internal fun inlineHeadWarning(body: String): String? {
         if (!line.startsWith("@") || line.startsWith("\\@")) continue
         if (!lines[i + 1].trimStart().startsWith("#")) continue
         val keyword = line.drop(1).takeWhile { !it.isWhitespace() && it != ':' }
-        if (keyword.isEmpty()) return "@키워드 입력해주세요."
+        if (keyword.isEmpty()) return "종류를 입력해주세요"
         val error = com.arch.sns.core.domain.rules.Names.check(keyword) ?: continue
         return when (error) {
             com.arch.sns.core.domain.rules.NameError.BadStart -> "@ 뒤에는 글자가 와야 합니다"
-            com.arch.sns.core.domain.rules.NameError.TooLong -> "키워드는 20자까지입니다"
-            com.arch.sns.core.domain.rules.NameError.Empty -> "@키워드 입력해주세요."
-            else -> "키워드에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없습니다"
+            com.arch.sns.core.domain.rules.NameError.TooLong -> "종류는 20자까지예요"
+            com.arch.sns.core.domain.rules.NameError.Empty -> "종류를 입력해주세요"
+            else -> "종류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
         }
     }
     return null

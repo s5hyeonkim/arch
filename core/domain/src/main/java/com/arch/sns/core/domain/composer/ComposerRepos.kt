@@ -101,6 +101,8 @@ sealed interface PublishFrame {
         val fields: List<PublishField>,
         /** 복사해 고친 블록이면 원작 블록 id(2026-11-05). 서버가 원작자를 함께 적는다. */
         val forkOf: BlockId? = null,
+        /** 같은 이름의 내 블록이 있어도 같은 기록으로 추가(2026-11-10). */
+        val asRecord: Boolean = false,
     ) : PublishFrame
     data class Link(val blockId: BlockId) : PublishFrame
 }

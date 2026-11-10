@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
@@ -26,6 +27,9 @@ class FirestoreGraphRepository(
     private val db: FirebaseFirestore,
     private val functions: FirebaseFunctions?,
     private val uid: String,
+    /** 기록 사진 올리기(2026-11-10). 없으면 사진을 올리지 못한다. */
+    private val storage: com.google.firebase.storage.FirebaseStorage? = null,
+    private val context: android.content.Context? = null,
 ) : GraphRepository {
 
     override fun observeMine(): Flow<List<GraphBlock>> = callbackFlow {
@@ -51,24 +55,71 @@ class FirestoreGraphRepository(
 
     override fun newBlockId(): String = db.collection("blocks").document().id
 
+    // 종류 색(2026-11-10): users/{uid}/settings/keywordColors 문서 하나에 { colors: {종류: 0~9}, updatedAt }.
+    private val colorsDoc get() = db.collection("users").document(uid).collection("settings").document("keywordColors")
+
+    override fun observeKeywordColors(): Flow<Map<String, Int>> = callbackFlow {
+        val registration = colorsDoc.addSnapshotListener { snapshot, _ ->
+            val raw = snapshot?.get("colors") as? Map<*, *>
+            trySend(raw.orEmpty().mapNotNull { (k, v) -> (k as? String)?.let { key -> (v as? Number)?.toInt()?.let { key to it } } }.toMap())
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun setKeywordColor(keyword: String, index: Int) {
+        runCatching {
+            colorsDoc.set(
+                mapOf("colors" to mapOf(keyword to index), "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()),
+                com.google.firebase.firestore.SetOptions.merge(),
+            ).await()
+        }
+    }
+
     override suspend fun create(
         blockId: String,
         keyword: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        asRecord: Boolean,
+        photos: List<String>,
     ): GraphWriteResult = call(
         "createBlock",
-        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields),
+        mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "fields" to fields, "asRecord" to asRecord, "photos" to photos),
         blockId,
     )
+
+    override suspend fun delete(blockId: String): GraphWriteResult = call("deleteBlock", mapOf("blockId" to blockId), blockId)
+
+    /** 기록 사진: 줄인 원본(긴 변 2048px)과 작은 사진(256px)을 `users/{uid}/blocks/{blockId}/`에 올린다. */
+    override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
+        val st = storage ?: return null
+        val ctx = context ?: return null
+        return runCatching {
+            val (full, thumb) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PhotoShrinker.shrink(ctx, localPath) to PhotoShrinker.shrink(ctx, localPath, maxSide = PhotoShrinker.THUMB_SIDE)
+            }
+            if (full == null || thumb == null) return null
+            val name = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            val path = "users/$uid/blocks/$blockId/$name.jpg"
+            val meta = com.google.firebase.storage.StorageMetadata.Builder().setContentType("image/jpeg").build()
+            st.reference.child(path).putBytes(full, meta).await()
+            st.reference.child(GraphWire.thumbOf(path)).putBytes(thumb, meta).await()
+            path
+        }.onFailure { android.util.Log.w("ArchGraph", "기록 사진 올리기 실패", it) }.getOrNull()
+    }
 
     override suspend fun republish(
         blockId: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        photos: List<String>?,
     ): GraphWriteResult = call(
         "republishBlock",
-        mapOf("blockId" to blockId, "title" to title, "fields" to fields),
+        buildMap {
+            put("blockId", blockId); put("title", title); put("fields", fields)
+            // 사진을 고쳤을 때만 보낸다(안 보내면 서버가 그대로 둔다).
+            if (photos != null) put("photos", photos)
+        },
         blockId,
     )
 
@@ -84,7 +135,10 @@ class FirestoreGraphRepository(
                 problem = e.firstItem("problem"),
             )
         } catch (e: Exception) {
-            GraphWriteResult.Err("block_ops_failed")
+            // 서버에 닿기 전에 실패(2026-11-10): 대개 로그인 토큰을 못 얻은 것("2 underlying tasks failed").
+            // 에뮬레이터 데이터가 지워졌는데 앱에 예전 로그인이 남아 있을 때 난다.
+            android.util.Log.w("ArchGraph", "$name 실패(서버에 닿기 전)", e)
+            GraphWriteResult.Err(if (e.isAuthProblem()) "unauthenticated" else "block_ops_failed")
         }
     }
 }
@@ -95,48 +149,123 @@ class FirestoreGraphRepository(
  */
 class LocalGraphRepository(
     private val store: SocialStore,
+    /** 있으면 연결 화면에서 만들고 고친 기록·지운 기록·종류 색을 Room에 저장한다(2026-11-10). 없으면 메모리에만. */
+    private val dao: com.arch.sns.core.database.LocalDao? = null,
+    /** 기록 사진을 앱 폴더로 옮겨 둔다(고른 사진 주소는 앱을 다시 켜면 못 읽을 수 있다). */
+    private val context: android.content.Context? = null,
 ) : GraphRepository {
     private val edits = MutableStateFlow<Map<String, GraphBlock>>(emptyMap())
+    private val deleted = MutableStateFlow<Set<String>>(emptySet())
+    private val persistence = dao?.let { LocalGraphPersistence(it, store.currentUserId) }
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var loaded = false
 
-    override fun observeMine(): Flow<List<GraphBlock>> =
-        combine(store.snapshot(), edits) { snap, changed ->
+    /** 처음 한 번 Room에서 읽어 온다. 지운 기록은 글에서 온 블록도 숨기도록 덮어쓰기 표에 다시 적는다. */
+    private suspend fun ensureLoaded() {
+        if (loaded) return
+        loadLock.lock()
+        try {
+            if (loaded) return
+            persistence?.load()?.let { st ->
+                edits.value = st.blocks + edits.value
+                deleted.value = st.deleted + deleted.value
+                colors.value = st.colors + colors.value
+                st.deleted.forEach { LocalBlockOverrides.markDeleted(it) }
+            }
+            loaded = true
+        } finally {
+            loadLock.unlock()
+        }
+    }
+
+    private suspend fun persist() {
+        persistence?.save(LocalGraphPersistence.State(edits.value, deleted.value, colors.value))
+    }
+
+    override fun observeMine(): Flow<List<GraphBlock>> = kotlinx.coroutines.flow.flow {
+        ensureLoaded()
+        emitAll(observeLoaded())
+    }
+
+    private fun observeLoaded(): Flow<List<GraphBlock>> =
+        combine(store.snapshot(), edits, deleted) { snap, changed, gone ->
             val me = store.currentUserId
-            val fromPosts = snap.posts
-                .filter { it.authorId == me }
-                .flatMap { it.blocks }
-                .distinctBy { it.id }
-                .filterNot { LocalBlockOverrides.isDeleted(it.id) }
+            val indexed = snap.ensureBlockIndex()
+            val fromBlocks = indexed.allBlocks()
+                .filter { block ->
+                    val owner = block.ownerId.value.ifBlank { null } ?: indexed.ownerOf(block.id.value)
+                    owner == me
+                }
+                .filterNot { LocalBlockOverrides.isDeleted(it.id.value) }
                 .mapIndexed { i, b ->
+                    val note = b.toNoteBlock()
                     GraphBlock(
-                        id = b.id,
-                        keyword = b.keyword,
-                        title = LocalBlockOverrides.titleOf(b.id, b.title),
-                        links = b.fields.mapNotNull { f ->
+                        id = note.id,
+                        keyword = note.keyword,
+                        title = LocalBlockOverrides.titleOf(note.id, note.title),
+                        links = note.fields.mapNotNull { f ->
                             f.blockRef?.let { GraphLink(f.form.key, listOf(it.blockId), f.value) }
                         },
-                        fields = b.fields.filter { it.blockRef == null }.map { GraphField(it.form.key, it.value) },
+                        fields = note.fields.filter { it.blockRef == null }.map { GraphField(it.form.key, it.value) },
                         updatedAt = i.toLong(),
                         createdAt = i.toLong(),
+                        archiveNo = note.archiveNo,
                     )
                 }
-            val byId = fromPosts.associateBy { it.id }.toMutableMap()
+            val byId = fromBlocks.associateBy { it.id }.toMutableMap()
             byId.putAll(changed)
-            byId.values.toList()
+            // 지운 기록은 빼고, 남은 기록에서 그 기록을 가리키던 상위·링크를 뗀다(서버 deleteBlock과 같게).
+            byId.values.filter { it.id !in gone }.map { b ->
+                if (b.parentId in gone || b.links.any { l -> l.targetIds.any { it in gone } }) {
+                    b.copy(parentId = b.parentId.takeIf { it !in gone }, links = b.links.map { l -> l.copy(targetIds = l.targetIds.filterNot { it in gone }) })
+                } else b
+            }
         }
 
     override fun newBlockId(): String = "local-" + UUID.randomUUID().toString().take(12)
+
+    private val colors = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    override fun observeKeywordColors(): Flow<Map<String, Int>> = kotlinx.coroutines.flow.flow {
+        ensureLoaded()
+        emitAll(colors)
+    }
+
+    override suspend fun setKeywordColor(keyword: String, index: Int) {
+        ensureLoaded()
+        colors.update { it + (keyword to index) }
+        persist()
+    }
+
+    /** 기록 사진: 앱 폴더(`files/blocks/{blockId}/`)에 줄여서 옮긴다. 옮기지 못하면 고른 주소 그대로. */
+    override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
+        val ctx = context ?: return localPath
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bytes = PhotoShrinker.shrink(ctx, localPath) ?: error("shrink")
+                val dir = java.io.File(ctx.filesDir, "blocks/$blockId").apply { mkdirs() }
+                val file = java.io.File(dir, UUID.randomUUID().toString().take(12) + ".jpg")
+                file.writeBytes(bytes)
+                file.absolutePath
+            }.getOrDefault(localPath)
+        }
+    }
 
     override suspend fun create(
         blockId: String,
         keyword: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        asRecord: Boolean,
+        photos: List<String>,
     ): GraphWriteResult {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val no = edits.value.values.count { it.keyword == keyword } + 1
         edits.update {
-            it + (blockId to GraphWire.block(blockId, mapOf("keyword" to keyword, "title" to title, "fields" to fields, "archiveNo" to no), now, now))
+            it + (blockId to GraphWire.block(blockId, mapOf("keyword" to keyword, "title" to title, "fields" to fields, "archiveNo" to no, "photos" to photos), now, now))
         }
+        persist()
         return GraphWriteResult.Ok(blockId)
     }
 
@@ -144,7 +273,9 @@ class LocalGraphRepository(
         blockId: String,
         title: String,
         fields: List<Map<String, Any?>>,
+        photos: List<String>?,
     ): GraphWriteResult {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val current = observeCurrent(blockId)
         LocalBlockOverrides.putTitle(blockId, title)
@@ -152,17 +283,38 @@ class LocalGraphRepository(
             it + (
                 blockId to GraphWire.block(
                     blockId,
-                    mapOf("keyword" to (current?.keyword ?: ""), "title" to title, "fields" to fields, "archiveNo" to current?.archiveNo),
+                    mapOf("keyword" to (current?.keyword ?: ""), "title" to title, "fields" to fields, "archiveNo" to current?.archiveNo, "photos" to (photos ?: current?.photos.orEmpty())),
                     current?.createdAt ?: now,
                     now,
                 )
                 )
         }
+        persist()
+        return GraphWriteResult.Ok(blockId)
+    }
+
+    override suspend fun delete(blockId: String): GraphWriteResult {
+        ensureLoaded()
+        LocalBlockOverrides.markDeleted(blockId)
+        edits.update { it - blockId }
+        // 지운 id를 남겨 두고, 보일 때 상위·링크를 뗀다(observeLoaded).
+        deleted.update { it + blockId }
+        persist()
+        // 기록 사진 파일도 지운다.
+        context?.let { ctx -> runCatching { java.io.File(ctx.filesDir, "blocks/$blockId").deleteRecursively() } }
         return GraphWriteResult.Ok(blockId)
     }
 
     private fun observeCurrent(blockId: String): GraphBlock? =
-        edits.value[blockId] ?: store.current().posts.flatMap { it.blocks }.firstOrNull { it.id == blockId }?.let {
-            GraphBlock(it.id, it.keyword, it.title)
+        edits.value[blockId] ?: store.current().ensureBlockIndex().blockOrNull(blockId)?.let {
+            GraphBlock(it.id.value, it.keyword, it.title, archiveNo = it.archiveNo)
         }
 }
+
+/** 로그인 토큰을 못 얻어 실패했는가(원인 사슬에 인증 오류가 있거나, 호출 준비 작업이 실패). */
+private fun Throwable.isAuthProblem(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { t ->
+        t is com.google.firebase.auth.FirebaseAuthException ||
+            t.message?.contains("underlying tasks", ignoreCase = true) == true ||
+            t.javaClass.simpleName.contains("FirebaseAuth")
+    }

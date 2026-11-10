@@ -103,8 +103,8 @@ fun BlockEditScreen(
     val scope = rememberCoroutineScope()
 
     fun messageOf(result: BlockOpsResult.Err): String = when (result.code) {
-        "not_owner" -> "내 블록만 바꿀 수 있어요"
-        "name_taken" -> "같은 키워드·타이틀이 이미 있어요"
+        "not_owner" -> "내 기록만 바꿀 수 있어요"
+        "name_taken" -> "같은 종류·타이틀이 이미 있어요"
         "invalid_block" -> "타이틀을 확인해 주세요"
         "unauthenticated" -> "로그인이 필요해요"
         else -> result.message.ifBlank { "잠시 후 다시 시도해 주세요" }
@@ -150,7 +150,7 @@ fun BlockEditScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("블록 편집") },
+                title = { Text("기록 편집") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
@@ -198,7 +198,7 @@ fun BlockEditScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("블록을 찾지 못했어요", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("기록을 찾지 못했어요", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             Column(
@@ -210,7 +210,7 @@ fun BlockEditScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("키워드", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("종류", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         text = "@${detail!!.keyword}",
                         style = MaterialTheme.typography.titleMedium,
@@ -306,7 +306,7 @@ fun BlockEditScreen(
                     Text("링크한 글", style = MaterialTheme.typography.titleMedium)
                     if (linked.isEmpty()) {
                         Text(
-                            "아직 이 블록을 담은 글이 없습니다",
+                            "아직 이 기록을 담은 글이 없습니다",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -355,7 +355,7 @@ fun BlockEditScreen(
                     },
                     enabled = !busy,
                 ) {
-                    Text("블록 삭제", color = MaterialTheme.colorScheme.error)
+                    Text("기록 삭제", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -366,7 +366,7 @@ fun BlockEditScreen(
             onDismissRequest = { pendingVisibility = null },
             title = { Text("비공개로 바꿀까요?") },
             text = {
-                Text("남의 글 ${visibilityForeign}곳에서 이 블록을 보고 있어요. 비공개면 ‘볼 수 없는 블록’으로 바뀝니다.")
+                Text("남의 글 ${visibilityForeign}곳에서 이 기록을 보고 있어요. 비공개면 ‘볼 수 없는 기록’으로 바뀝니다.")
             },
             confirmButton = {
                 TextButton(
@@ -395,13 +395,13 @@ fun BlockEditScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("블록을 삭제할까요?") },
+            title = { Text("기록을 삭제할까요?") },
             text = {
                 Text(
                     if (deleteForeign > 0) {
-                        "남의 글 ${deleteForeign}곳에서 이 블록을 보고 있어요. 삭제하면 그 장에서 빠집니다."
+                        "남의 글 ${deleteForeign}곳에서 이 기록을 보고 있어요. 삭제하면 그 장에서 빠집니다."
                     } else {
-                        "이 블록과 이전 판이 사라지고, 링크한 내 글에서도 장이 빠집니다."
+                        "이 기록과 이전 판이 사라지고, 링크한 내 글에서도 장이 빠집니다."
                     },
                 )
             },
@@ -502,7 +502,8 @@ private fun FieldDraftRow(
                             FieldType.Items -> "[항목, 항목]"
                             is FieldType.Table -> "키=(값), 키=(값)"
                             FieldType.Place -> "장소 이름"
-                            FieldType.BlockRef -> "@키워드 타이틀"
+                            FieldType.BlockRef, FieldType.Parent -> "@종류 타이틀"
+                            FieldType.Date -> "예: 2025/04/03"
                             FieldType.Percent -> "0–100"
                             is FieldType.Score -> "0–${draft.type.max}"
                             else -> "값"

@@ -1,6 +1,7 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { fail, REGION } from "./common.js";
+import { releaseName } from "./blockOps.js";
 
 type DeleteRequest = {
   postId: string;
@@ -65,7 +66,7 @@ export const deletePost = onCall({ region: REGION }, async (request) => {
     const keyword = block.get("keyword") as string | undefined;
     const title = block.get("title") as string | undefined;
     if (keyword && title) {
-      batch.delete(db.collection("blockNames").doc(`${uid}_${keyword}_${title}`));
+      await releaseName(db, batch, uid, keyword, title, orphan.blockId);
     }
     const versions = await blockRef.collection("versions").get();
     for (const v of versions.docs) batch.delete(v.ref);

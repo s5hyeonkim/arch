@@ -163,10 +163,13 @@ object Grammar {
         val s = line.trim()
         if (s.length < 2 || s[0] != '#') return null
         val first = s.codePointAt(1)
-        if (!Character.isLetter(first) && s[1] != ':') return null
+        // 키는 숫자로 시작해도 된다(`#2차`, 2026-11-09). 숫자만인 키는 블록 규칙이 막는다.
+        if (!Character.isLetterOrDigit(first) && s[1] != ':') return null
         var end = 1
         while (end < s.length && !s[end].isWhitespace() && s[end] != ':') end++
         val key = s.substring(1, end)
+        // 숫자만인 `#1 순위`는 칸이 아니라 문장이다(키는 숫자만으로 쓸 수 없음).
+        if (key.isNotEmpty() && key.all { it.isDigit() }) return null
         if (end < s.length && s[end] == ':') {
             var typeEnd = end + 1
             var depth = 0

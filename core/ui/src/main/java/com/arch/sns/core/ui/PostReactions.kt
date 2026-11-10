@@ -80,7 +80,7 @@ fun PostReactions(
                 IconButton(onClick = onSaveTemplate, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = SaveTemplateIcon,
-                        contentDescription = "이 블록을 내 양식으로 저장",
+                        contentDescription = "이 기록을 내 양식으로 저장",
                         modifier = Modifier.size(22.dp),
                         tint = colors.outline,
                     )

@@ -31,7 +31,7 @@ import com.arch.sns.core.domain.model.FieldValue
 @Composable
 fun UnavailableBlock(modifier: Modifier = Modifier, outlined: Boolean = true) {
     Text(
-        text = "볼 수 없는 블록",
+        text = "볼 수 없는 기록",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
         modifier = modifier

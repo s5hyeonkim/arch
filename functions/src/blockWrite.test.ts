@@ -64,7 +64,8 @@ test("preview text uses labels and names", () => {
 test("keyword rules", () => {
   assert.equal(keywordProblem("시음"), null);
   assert.equal(keywordProblem(""), "keyword_empty");
-  assert.equal(keywordProblem("1시음"), "keyword_start");
+  assert.equal(keywordProblem("1시음"), null); // 숫자로 시작해도 된다(2026-11-11)
+  assert.equal(keywordProblem("2025"), null);
   assert.equal(keywordProblem("시 음"), "keyword_char");
   assert.equal(keywordProblem("가".repeat(21)), "keyword_long");
 });
@@ -86,4 +87,18 @@ test("deleting a parent leaves children with an unverified parent label", () => 
   assert.equal(out[1].value, "x");
   const other = detachParent([f("여행", "parent", { label: "@a", blockId: "q" })], "p");
   assert.deepEqual(other[0].value, { label: "@a", blockId: "q" });
+});
+
+import { photosValue, thumbOf } from "./blockOps.js";
+
+test("기록 사진: 내 폴더의 이 기록 사진만, 3장까지, 겹치지 않게", () => {
+  const p = (n: string) => `users/u1/blocks/b1/${n}.jpg`;
+  assert.deepEqual(photosValue("u1", "b1", undefined), []);
+  assert.deepEqual(photosValue("u1", "b1", [p("a"), p("b")]), [p("a"), p("b")]);
+  assert.throws(() => photosValue("u1", "b1", [p("a"), p("b"), p("c"), p("d")]));
+  assert.throws(() => photosValue("u1", "b1", ["users/u2/blocks/b1/a.jpg"]));
+  assert.throws(() => photosValue("u1", "b1", ["users/u1/blocks/b2/a.jpg"]));
+  assert.throws(() => photosValue("u1", "b1", [p("a"), p("a")]));
+  assert.throws(() => photosValue("u1", "b1", ["users/u1/blocks/b1/../x.jpg"]));
+  assert.equal(thumbOf(p("a")), "users/u1/blocks/b1/a_t.jpg");
 });

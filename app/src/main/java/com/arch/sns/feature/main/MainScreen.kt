@@ -42,6 +42,9 @@ import com.arch.sns.feature.profile.SettingsScreen
 import com.arch.sns.feature.search.SearchRoute
 
 private object Destinations {
+    /** 새 블록 만들기(연결 화면 +, 하위 블록 추가, 내 블록 +). parent가 있으면 하위 블록. */
+    const val NewBlock = "block/new?parent={parent}"
+    fun newBlock(parent: String? = null) = if (parent == null) "block/new" else "block/new?parent=$parent"
     /** 연결 화면. 앱의 첫 화면(2026-11-09). 하단 바 없음, 상단 바는 화면이 직접(블록 만들기 · 워드마크 · 피드). */
     const val Graph = "graph"
     const val Post = "post/{postId}?frame={frame}&saveBlock={saveBlock}"
@@ -104,6 +107,14 @@ fun MainScreen(
                         onCompose = { navController.navigate(Destinations.Compose) },
                         onNotifications = { navController.navigate(Destinations.Notifications) },
                         hasUnread = hasUnread,
+                        // 피드에서 연결 화면(첫 화면)으로 돌아가는 버튼(알림 왼쪽, 2026-11-09).
+                        onGraph = if (tab == AppTab.Feed) {
+                            {
+                                if (!navController.popBackStack(Destinations.Graph, inclusive = false)) {
+                                    navController.navigate(Destinations.Graph) { launchSingleTop = true }
+                                }
+                            }
+                        } else null,
                     )
                 }
             },
@@ -157,18 +168,45 @@ fun MainScreen(
                 startDestination = Destinations.Graph,
                 modifier = Modifier.padding(padding),
             ) {
-                composable(Destinations.Graph) {
+                composable(Destinations.Graph) { entry ->
                     val me by remember(graph) { graph.observeProfile(graph.currentUserId) }.collectAsState(initial = null)
+                    val focusBlock by entry.savedStateHandle.getStateFlow<String?>("focusBlock", null).collectAsState()
                     com.arch.sns.feature.graph.GraphRoute(
                         repository = graph.graph,
+                        placeSearch = graph.placeSearch,
                         author = me?.user?.handle.orEmpty(),
+                        onNewBlock = { parent -> navController.navigate(Destinations.newBlock(parent)) },
+                        focusRequest = focusBlock,
+                        onFocusConsumed = { entry.savedStateHandle["focusBlock"] = null },
                         topBar = { onNewBlock ->
                             AppTopBar(
                                 onCompose = onNewBlock,
                                 onNotifications = {},
                                 onFeed = { openTab(AppTab.Feed) },
-                                composeLabel = "블록 만들기",
+                                composeLabel = "기록 만들기",
                             )
+                        },
+                    )
+                }
+                composable(
+                    Destinations.NewBlock,
+                    arguments = listOf(
+                        androidx.navigation.navArgument("parent") {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
+                    com.arch.sns.feature.graph.NewBlockRoute(
+                        repository = graph.graph,
+                        placeSearch = graph.placeSearch,
+                        parentId = entry.arguments?.getString("parent"),
+                        onBack = { navController.popBackStack() },
+                        onCreated = { id ->
+                            // 연결 화면에서 열었으면 돌아가 그 블록을 원자 보기로.
+                            navController.previousBackStackEntry?.savedStateHandle?.set("focusBlock", id)
+                            navController.popBackStack()
                         },
                     )
                 }
@@ -254,6 +292,7 @@ fun MainScreen(
                 }
                 composable(Destinations.MyTemplates) {
                     MyTemplatesScreen(
+                        ownerId = graph.currentUserId,
                         onBack = { navController.popBackStack() },
                         modifier = screenInsets,
                     )
@@ -264,6 +303,7 @@ fun MainScreen(
                         onBack = { navController.popBackStack() },
                         onOpenBlock = { navController.navigate(Destinations.blockEdit(it)) },
                         modifier = screenInsets,
+                        onNewBlock = { navController.navigate(Destinations.newBlock()) },
                     )
                 }
                 composable(

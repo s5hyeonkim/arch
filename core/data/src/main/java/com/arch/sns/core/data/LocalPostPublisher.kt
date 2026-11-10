@@ -7,17 +7,12 @@ import com.arch.sns.core.domain.composer.PublishFrame
 import com.arch.sns.core.domain.composer.PublishRequest
 import com.arch.sns.core.domain.composer.PublishResult
 import com.arch.sns.core.domain.model.BlockId
-import com.arch.sns.core.domain.model.FieldType
 import com.arch.sns.core.domain.model.FieldValue
 import com.arch.sns.core.domain.model.PostId
-import com.arch.sns.core.domain.model.Visibility as DomainVisibility
 import com.arch.sns.core.domain.rules.Values
 import com.arch.sns.core.model.DraftFrame
-import com.arch.sns.core.model.FieldForm
-import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.Visibility
 import java.time.Instant
 import java.util.UUID
 
@@ -64,7 +59,7 @@ class LocalPostPublisher(
 internal fun PublishRequest.toNoteDraft(): NoteDraft = NoteDraft(
     title = title,
     body = body,
-    visibility = if (visibility == DomainVisibility.Public) Visibility.Public else Visibility.Private,
+    visibility = visibility.toModel(),
     frames = frames.mapIndexed { index, frame ->
         when (frame) {
             is PublishFrame.Photo -> DraftFrame.Photo("photo-$index", frame.path, frame.caption)
@@ -98,17 +93,4 @@ private fun PublishField.toFilled(): FilledField {
         place = (value as? FieldValue.Place)?.toRef(),
         blockRef = (value as? FieldValue.BlockRef)?.toRef(),
     )
-}
-
-private fun FieldType.toFieldForm(key: String): FieldForm = when (this) {
-    FieldType.Text -> FieldForm(key, FieldKind.Text)
-    FieldType.Link -> FieldForm(key, FieldKind.Link)
-    FieldType.Items -> FieldForm(key, FieldKind.List)
-    FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-    FieldType.Number -> FieldForm(key, FieldKind.Number)
-    is FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = max)
-    is FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = code.label)
-    is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = rows, cols = cols)
-    FieldType.Place -> FieldForm(key, FieldKind.Place)
-    FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
 }

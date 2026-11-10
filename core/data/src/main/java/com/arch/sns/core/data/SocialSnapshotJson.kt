@@ -1,5 +1,8 @@
 package com.arch.sns.core.data
 
+import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.Link
+import com.arch.sns.core.domain.model.PostId
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
@@ -28,6 +31,17 @@ object SocialSnapshotJson {
         put("currentUserId", s.currentUserId)
         put("users", JSONArray().apply { s.users.values.forEach { put(user(it)) } })
         put("posts", JSONArray().apply { s.posts.forEach { put(post(it)) } })
+        put("blocks", JSONArray().apply { s.blocks.values.forEach { put(block(it.toNoteBlock())) } })
+        put("links", JSONArray().apply {
+            s.links.forEach { link ->
+                put(
+                    JSONObject()
+                        .put("postId", link.postId.value)
+                        .put("blockId", link.blockId.value)
+                        .put("publishedHere", link.publishedHere),
+                )
+            }
+        })
         put("comments", JSONArray().apply {
             s.comments.forEach { c ->
                 put(JSONObject().put("id", c.id).put("postId", c.postId).put("authorId", c.authorId)
@@ -58,6 +72,18 @@ object SocialSnapshotJson {
 
     fun decode(text: String): SocialSnapshot? = runCatching {
         val o = JSONObject(text)
+        val savedBlocks = o.optJSONArray("blocks").objects()
+            .mapNotNull { runCatching { readBlock(it).toDomainBlock() }.getOrNull() }
+            .associateBy { it.id.value }
+        val savedLinks = o.optJSONArray("links").objects().mapNotNull {
+            runCatching {
+                Link(
+                    postId = PostId(it.getString("postId")),
+                    blockId = BlockId(it.getString("blockId")),
+                    publishedHere = it.optBoolean("publishedHere"),
+                )
+            }.getOrNull()
+        }.toSet()
         SocialSnapshot(
             currentUserId = o.getString("currentUserId"),
             users = o.optJSONArray("users").objects().mapNotNull { runCatching { readUser(it) }.getOrNull() }
@@ -106,7 +132,9 @@ object SocialSnapshotJson {
                     )
                 }.getOrNull()
             },
-        )
+            blocks = savedBlocks,
+            links = savedLinks,
+        ).ensureBlockIndex().ensureLinkIndex().withoutEmbeddedBlocks()
     }.getOrNull()
 
     private fun user(u: User) = JSONObject().put("id", u.id).put("handle", u.handle)
@@ -127,9 +155,10 @@ object SocialSnapshotJson {
     private fun post(p: StoredPost) = JSONObject().put("id", p.id).put("authorId", p.authorId)
         .put("body", p.body).put("createdAt", p.createdAt.toEpochMilli()).put("tags", JSONArray(p.tags))
         .put("title", p.title).put("visibility", p.visibility.name).put("rank", p.rank)
-        .put("blocks", JSONArray().apply { p.blocks.forEach { put(block(it)) } })
+        // 글에 묻힌 블록은 더 이상 쓰지 않는다. 본문은 스냅샷 최상위 blocks.
+        .put("blocks", JSONArray())
         .put("frames", JSONArray().apply {
-            p.frames.forEach { f -> put(JSONObject().put("id", f.id).putOpt("photoKey", f.photoKey).putOpt("blockId", f.blockId).putOpt("caption", f.caption)) }
+            p.frames.forEach { f -> put(frameJson(f)) }
         })
 
     private fun readPost(o: JSONObject) = StoredPost(
@@ -142,10 +171,36 @@ object SocialSnapshotJson {
         visibility = visibility(o.optString("visibility")),
         rank = o.optInt("rank"),
         blocks = o.optJSONArray("blocks").objects().mapNotNull { runCatching { readBlock(it) }.getOrNull() },
-        frames = o.optJSONArray("frames").objects().map {
-            NoteFrame(it.getString("id"), it.optStringOrNull("photoKey"), it.optStringOrNull("blockId"), it.optStringOrNull("caption"))
-        },
+        frames = o.optJSONArray("frames").objects().mapNotNull { runCatching { readFrame(it) }.getOrNull() },
     )
+
+    private fun frameJson(f: com.arch.sns.core.domain.model.Frame): JSONObject = when (f) {
+        is com.arch.sns.core.domain.model.Frame.Photo -> JSONObject()
+            .put("kind", "photo")
+            .put("path", f.storagePath)
+            .putOpt("caption", f.caption)
+        is com.arch.sns.core.domain.model.Frame.BlockRef -> JSONObject()
+            .put("kind", "block")
+            .put("blockId", f.blockId.value)
+    }
+
+    private fun readFrame(o: JSONObject): com.arch.sns.core.domain.model.Frame? {
+        // 새 형식: kind photo|block. 예전: photoKey/blockId.
+        return when (o.optString("kind")) {
+            "photo" -> (o.optStringOrNull("path") ?: o.optStringOrNull("photoKey"))?.let {
+                com.arch.sns.core.domain.model.Frame.Photo(it, o.optStringOrNull("caption"))
+            }
+            "block" -> o.optStringOrNull("blockId")?.let {
+                com.arch.sns.core.domain.model.Frame.BlockRef(com.arch.sns.core.domain.model.BlockId(it))
+            }
+            else -> NoteFrame(
+                id = o.optString("id"),
+                photoKey = o.optStringOrNull("photoKey"),
+                blockId = o.optStringOrNull("blockId"),
+                caption = o.optStringOrNull("caption"),
+            ).toDomainFrame()
+        }
+    }
 
     private fun block(b: NoteBlock) = JSONObject().put("id", b.id).put("keyword", b.keyword)
         .put("visibility", b.visibility.name).put("title", b.title).put("unavailable", b.unavailable)

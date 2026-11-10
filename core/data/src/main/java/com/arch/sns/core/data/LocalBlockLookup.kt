@@ -6,10 +6,11 @@ import com.arch.sns.core.domain.composer.BlockSummary
 import com.arch.sns.core.domain.composer.FakeComposerData
 import com.arch.sns.core.domain.composer.LinkedPostRef
 import com.arch.sns.core.domain.composer.PublishField
+import com.arch.sns.core.domain.model.Block
 import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.FieldValue
 import com.arch.sns.core.domain.model.PostId
 import com.arch.sns.core.domain.model.Visibility as DomainVisibility
-import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.Visibility as ModelVisibility
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -30,9 +31,13 @@ class SnapshotBlockLookup(
             .filter { match(it, keyword, title) }
 
     override suspend fun listMine(): List<BlockSummary> {
-        val fromStore = store.current().posts
-            .filter { it.authorId == store.currentUserId }
-            .flatMap { it.blocks }
+        val snap = store.current().ensureBlockIndex()
+        val me = store.currentUserId
+        val fromStore = snap.allBlocks()
+            .filter { block ->
+                val owner = block.ownerId.value.ifBlank { null } ?: snap.ownerOf(block.id.value)
+                owner == me
+            }
             .map { it.toSummary(mine = true) }
         return (fromStore + seedMine)
             .distinctBy { it.id.value }
@@ -46,54 +51,43 @@ class SnapshotBlockLookup(
 
     override suspend fun getForCopy(blockId: BlockId): BlockDetail? {
         if (LocalBlockOverrides.isDeleted(blockId.value)) return null
-        val snapshot = store.current()
-        // 원작자: 이 블록을 처음 장에 넣은 글의 작성자
-        val first = snapshot.posts.filter { post -> post.blocks.any { it.id == blockId.value } }.minByOrNull { it.createdAt }
-        val owner = first?.authorId
-        return first?.blocks?.firstOrNull { it.id == blockId.value }?.toDetail()
-            ?.copy(ownerId = owner, ownerHandle = owner?.let { snapshot.users[it]?.handle })
-            ?: seedDetails[blockId.value]
+        val snapshot = store.current().ensureBlockIndex()
+        val block = snapshot.blockOrNull(blockId.value) ?: return seedDetails[blockId.value]
+        val owner = block.ownerId.value.ifBlank { null } ?: snapshot.ownerOf(blockId.value)
+        return block.toDetail()
+            .copy(ownerId = owner, ownerHandle = owner?.let { snapshot.users[it]?.handle })
     }
 
     override suspend fun findPostWithBlock(blockId: BlockId): String? =
-        store.current().posts
-            .filter { post ->
-                post.visibility == ModelVisibility.Public &&
-                    (post.frames.any { it.blockId == blockId.value } || post.blocks.any { it.id == blockId.value })
-            }
+        store.current().postsLinking(blockId.value)
+            .filter { it.visibility == ModelVisibility.Public }
             .maxByOrNull { it.createdAt }
             ?.id
 
     override suspend fun getMine(blockId: BlockId): BlockDetail? {
         if (LocalBlockOverrides.isDeleted(blockId.value)) return null
+        val snap = store.current().ensureBlockIndex()
         val me = store.currentUserId
-        val fromStore = store.current().posts
-            .filter { it.authorId == me }
-            .flatMap { it.blocks }
-            .firstOrNull { it.id == blockId.value }
+        val fromStore = snap.blockOrNull(blockId.value)
+            ?.takeIf { block ->
+                val owner = block.ownerId.value.ifBlank { null } ?: snap.ownerOf(block.id.value)
+                owner == me
+            }
         val base = fromStore?.toDetail()
             ?: seedDetails[blockId.value]
             ?: return null
         val fields = LocalBlockOverrides.fieldsOf(blockId.value) ?: base.fields
-        val modelVis = when (base.visibility) {
-            DomainVisibility.Public -> ModelVisibility.Public
-            DomainVisibility.Private -> ModelVisibility.Private
-        }
-        val nextVis = LocalBlockOverrides.visibilityOf(blockId.value, modelVis)
+        val nextVis = LocalBlockOverrides.visibilityOf(blockId.value, base.visibility.toModel())
         return base.copy(
             title = LocalBlockOverrides.titleOf(blockId.value, base.title),
-            visibility = when (nextVis) {
-                ModelVisibility.Public -> DomainVisibility.Public
-                ModelVisibility.Private -> DomainVisibility.Private
-            },
+            visibility = nextVis.toDomain(),
             fields = fields,
         )
     }
 
     override suspend fun listLinkedPosts(blockId: BlockId): List<LinkedPostRef> {
         val me = store.currentUserId
-        val fromStore = store.current().posts
-            .filter { post -> post.blocks.any { it.id == blockId.value } || post.frames.any { it.blockId == blockId.value } }
+        val fromStore = store.current().postsLinking(blockId.value)
             .map { post ->
                 LinkedPostRef(
                     postId = PostId(post.id),
@@ -108,9 +102,12 @@ class SnapshotBlockLookup(
 
     private fun publicFromStore(): List<BlockSummary> {
         val me = store.currentUserId
-        return store.current().posts
-            .filter { it.authorId != me && it.visibility == ModelVisibility.Public }
-            .flatMap { it.blocks }
+        val snap = store.current().ensureBlockIndex()
+        return snap.allBlocks()
+            .filter { block ->
+                val owner = block.ownerId.value.ifBlank { null } ?: snap.ownerOf(block.id.value)
+                owner != null && owner != me && block.visibility == DomainVisibility.Public
+            }
             .map { it.toSummary(mine = false) }
     }
 
@@ -194,7 +191,7 @@ class FirestoreBlockLookup(
             id = blockId,
             keyword = doc.getString("keyword").orEmpty(),
             title = doc.getString("title").orEmpty(),
-            visibility = if (doc.getString("visibility") == "private") DomainVisibility.Private else DomainVisibility.Public,
+            visibility = visibilityFromWire(doc.getString("visibility")),
             fields = parseWireFields(doc.get("fields")),
             ownerId = owner,
             ownerHandle = handle?.ifBlank { null },
@@ -221,15 +218,11 @@ class FirestoreBlockLookup(
         // 지워졌거나 남의 비공개 블록이면 규칙이 읽기를 거부한다.
         val doc = runCatching { db.collection("blocks").document(blockId.value).get().await() }.getOrNull()
         if (doc == null || !doc.exists() || doc.getString("ownerId") != uid) return null
-        val visibility = when (doc.getString("visibility")) {
-            "private" -> DomainVisibility.Private
-            else -> DomainVisibility.Public
-        }
         return BlockDetail(
             id = blockId,
             keyword = doc.getString("keyword").orEmpty(),
             title = doc.getString("title").orEmpty(),
-            visibility = visibility,
+            visibility = visibilityFromWire(doc.getString("visibility")),
             fields = parseWireFields(doc.get("fields")),
         )
     }
@@ -258,22 +251,21 @@ class FirestoreBlockLookup(
     }
 }
 
-private fun NoteBlock.toSummary(mine: Boolean) = BlockSummary(
-    id = BlockId(id),
+private fun Block.toSummary(mine: Boolean) = BlockSummary(
+    id = id,
     keyword = keyword,
     title = title,
     mine = mine,
     archiveNo = archiveNo,
 )
 
-private fun NoteBlock.toDetail() = BlockDetail(
-    id = BlockId(id),
+private fun Block.toDetail() = BlockDetail(
+    id = id,
     keyword = keyword,
     title = title,
-    visibility = when (visibility) {
-        ModelVisibility.Public -> DomainVisibility.Public
-        ModelVisibility.Private -> DomainVisibility.Private
+    visibility = visibility,
+    fields = fields.map { field ->
+        PublishField(field.key, field.type, field.value.takeUnless { it is FieldValue.Empty })
     },
-    fields = fields.map { it.toPublishField() },
     archiveNo = archiveNo,
 )

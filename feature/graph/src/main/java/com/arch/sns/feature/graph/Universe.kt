@@ -37,13 +37,15 @@ class Camera {
     var x by mutableFloatStateOf(0f)
     var y by mutableFloatStateOf(0f)
     var s by mutableFloatStateOf(1f)
+    /** 가장 멀리 볼 수 있는 배율. 전체 맞춤보다 조금 더 작게(블록이 아주 많아도 끝까지 축소되게, 2026-11-10). */
+    var minS = 0.02f
 
     fun toScreen(wx: Float, wy: Float, w: Float, h: Float) = Offset((wx - x) * s + w / 2, (wy - y) * s + h / 2)
 
     fun zoomAt(factor: Float, sx: Float, sy: Float, w: Float, h: Float) {
         val wx = (sx - w / 2) / s + x
         val wy = (sy - h / 2) / s + y
-        s = (s * factor).coerceIn(0.02f, 8f)
+        s = (s * factor).coerceIn(minS, 8f)
         x = wx - (sx - w / 2) / s
         y = wy - (sy - h / 2) / s
     }
@@ -196,14 +198,15 @@ fun Universe(
             shown++
             val links = graph.linkCount(b)
             val dust = layout.blocks[id]?.dust == true
-            val r = (if (dust) 1f else 1.6f + minOf(links, 8) * 0.45f) * sz * (if (level == Level.Far) 0.7f else 1f) * density
+            val core = layout.blocks[id]?.core == true
+            val r = (if (dust) 1f else 1.6f + minOf(links, 8) * 0.45f) * sz * (if (level == Level.Far) 0.7f else 1f) * (if (core) 1.8f else 1f) * density
             val col = GraphColors.keyword(b.keyword)
             if (id == highlight) drawCircle(GraphColors.label, r + 4 * density, o, style = Stroke(1.5f * density))
             if (level != Level.Far && links >= 3) {
                 drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = o, radius = r * 3), r * 3, o)
             }
             drawCircle(col, r, o)
-            if (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight))) {
+            if (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core))) {
                 val text = measurer.measure(b.title.take(24), labelStyle)
                 drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density))
             }

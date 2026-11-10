@@ -5,6 +5,12 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.Frame
+import com.arch.sns.core.domain.model.PostId
+import com.arch.sns.core.domain.model.PostView
+import com.arch.sns.core.domain.model.UserId
+import com.arch.sns.core.domain.model.Post as DomainPost
 import com.arch.sns.core.model.AppNotification
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.CommentPreview
@@ -13,10 +19,8 @@ import com.arch.sns.core.model.HotCover
 import com.arch.sns.core.model.HotItem
 import com.arch.sns.core.model.NotificationKind
 import com.arch.sns.core.model.FollowListEntry
-import com.arch.sns.core.model.Visibility
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.ReportReason
@@ -37,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -93,23 +98,27 @@ class FirestoreSocialRepository(
         .whereGreaterThanOrEqualTo("publishedAt", Timestamp(Date(System.currentTimeMillis() - FEED_WINDOW_MS)))
         .orderBy("publishedAt", Query.Direction.DESCENDING)
 
-    override fun observeFeed(): Flow<List<Post>> {
+    override fun observeFeed(): Flow<List<Post>> =
+        observeFeedRead().map { list -> list.map { it.asModelPost() } }
+
+    override fun observeFeedRead(): Flow<List<PostRead>> {
         ensureBlockedListener()
         ensureReportListener()
         ensureBookmarkListener()
-        return combine(rawFeed(), blockedIds, reportedKeys, likeOverride, savedIds) { posts, blocked, reported, likes, saved ->
-            posts.filter { post ->
-                post.author.id !in blocked &&
-                    reportKey(ReportTargetKind.Post, post.id) !in reported &&
-                    reportKey(ReportTargetKind.User, post.author.id) !in reported
-            }.map { post ->
+        return combine(rawFeedRead(), blockedIds, reportedKeys, likeOverride, savedIds) { reads, blocked, reported, likes, saved ->
+            reads.filter { read ->
+                read.author.id !in blocked &&
+                    reportKey(ReportTargetKind.Post, read.view.post.id.value) !in reported &&
+                    reportKey(ReportTargetKind.User, read.author.id) !in reported
+            }.map { read ->
                 // 내가 차단한 사람·신고한 댓글이 최근 댓글이면 그 줄은 숨긴다(명세).
-                val last = post.lastComment?.takeUnless { c ->
+                val last = read.lastComment?.takeUnless { c ->
                     c.authorId in blocked ||
                         reportKey(ReportTargetKind.Comment, c.id) in reported ||
                         reportKey(ReportTargetKind.User, c.authorId) in reported
                 }
-                post.withLikeOverride(likes).copy(bookmarkedByMe = post.id in saved, lastComment = last)
+                read.withOverrides(likes, bookmarked = read.view.post.id.value in saved)
+                    .copy(lastComment = last)
             }
         }
     }
@@ -132,9 +141,12 @@ class FirestoreSocialRepository(
         }
     }
 
-    private fun rawFeed(): Flow<List<Post>> = rawPosts(feedQuery().limit(PAGE_SIZE.toLong()))
+    private fun rawFeedRead(): Flow<List<PostRead>> = rawPostReads(feedQuery().limit(PAGE_SIZE.toLong()))
 
-    private fun rawPosts(query: Query): Flow<List<Post>> = callbackFlow {
+    private fun rawPosts(query: Query): Flow<List<Post>> =
+        rawPostReads(query).map { list -> list.map { it.asModelPost() } }
+
+    private fun rawPostReads(query: Query): Flow<List<PostRead>> = callbackFlow {
         val registration = query
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -144,26 +156,29 @@ class FirestoreSocialRepository(
                 val documents = snapshot?.documents.orEmpty()
                 launch {
                     // 피드도 블록의 모든 칸을 보이므로 블록 문서까지 읽는다(2026-11-05).
-                    trySend(documents.mapNotNull { it.asPost(currentUserId, withBlocks = true) })
+                    trySend(documents.mapNotNull { it.asPostRead(currentUserId, withBlocks = true) })
                 }
             }
         awaitClose { registration.remove() }
     }
 
-    override fun observePost(postId: String): Flow<Post?> {
+    override fun observePost(postId: String): Flow<Post?> =
+        observePostRead(postId).map { it?.asModelPost() }
+
+    override fun observePostRead(postId: String): Flow<PostRead?> {
         ensureBlockedListener()
         ensureReportListener()
         ensureBookmarkListener()
-        return combine(rawPost(postId), blockedIds, reportedKeys, likeOverride, savedIds) { post, blocked, reported, likes, saved ->
-            post?.withLikeOverride(likes)?.copy(bookmarkedByMe = postId in saved)?.takeUnless {
+        return combine(rawPostRead(postId), blockedIds, reportedKeys, likeOverride, savedIds) { read, blocked, reported, likes, saved ->
+            read?.withOverrides(likes, bookmarked = postId in saved)?.takeUnless {
                 it.author.id in blocked ||
-                    reportKey(ReportTargetKind.Post, it.id) in reported ||
+                    reportKey(ReportTargetKind.Post, it.view.post.id.value) in reported ||
                     reportKey(ReportTargetKind.User, it.author.id) in reported
             }
         }
     }
 
-    private fun rawPost(postId: String): Flow<Post?> = callbackFlow {
+    private fun rawPostRead(postId: String): Flow<PostRead?> = callbackFlow {
         val registration = db.collection("posts").document(postId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -172,7 +187,7 @@ class FirestoreSocialRepository(
                     return@addSnapshotListener
                 }
                 val current = snapshot
-                launch { trySend(current?.asPost(currentUserId, withBlocks = true)) }
+                launch { trySend(current?.asPostRead(currentUserId, withBlocks = true)) }
             }
         awaitClose { registration.remove() }
     }
@@ -813,15 +828,21 @@ private fun DocumentSnapshot.toUser(): User? {
     )
 }
 
+/** 글 문서 → [PostRead]. 목록·피드는 [asPost]로 model에 투영한다. */
+private suspend fun DocumentSnapshot.asPost(me: String, withBlocks: Boolean = false): Post? =
+    asPostRead(me, withBlocks)?.asModelPost()
+
 /**
- * 글 문서 → Post. [withBlocks]면(글 상세) 장의 블록마다 `blocks/{id}`를 읽어 모든 칸을 채운다.
+ * 글 문서 → [PostRead](domain [PostView] + 작성자·블록).
+ * [withBlocks]면(글 상세) 장의 블록마다 `blocks/{id}`를 읽어 모든 칸을 채운다.
  * 아니면(목록) 글 문서의 요약(keyword·title)만 쓴다. db.md: 글 상세는 블록 문서를 직접 읽는다.
  */
-private suspend fun DocumentSnapshot.asPost(me: String, withBlocks: Boolean = false): Post? {
+private suspend fun DocumentSnapshot.asPostRead(me: String, withBlocks: Boolean = false): PostRead? {
     if (!exists()) return null
     val authorId = getString("authorId") ?: return null
-    val review = getString("moderation") == "review"
-    if (getBoolean("listable") == false && !(review && authorId == me)) return null
+    val moderation = moderationFromWire(getString("moderation"))
+    val underReview = moderation.asUnderReview() && authorId == me
+    if (getBoolean("listable") == false && !underReview) return null
     val liked = runCatching {
         reference.collection("likes").document(me).get().await().exists()
     }.getOrDefault(false)
@@ -838,43 +859,63 @@ private suspend fun DocumentSnapshot.asPost(me: String, withBlocks: Boolean = fa
     } else {
         copied
     }
-    val published = instant("publishedAt")
-    return Post(
-        id = id,
-        author = author,
-        body = getString("body").orEmpty(),
-        createdAt = if (published == Instant.EPOCH) instant("createdAt") else published,
+    val published = instant("publishedAt").let { if (it == Instant.EPOCH) instant("createdAt") else it }
+    val updated = instant("updatedAt").let { if (it == Instant.EPOCH) published else it }
+    val (frames, blocks) = readFrames(withBlocks)
+    val view = PostView(
+        post = DomainPost(
+            id = PostId(id),
+            authorId = UserId(authorId),
+            title = getString("title").orEmpty(),
+            body = getString("body").orEmpty(),
+            frames = frames,
+            visibility = visibilityFromWire(getString("visibility")),
+            moderation = moderation,
+            publishedAt = published,
+            updatedAt = updated,
+        ),
         likeCount = (getLong("likeCount") ?: 0L).toInt(),
-        bookmarkCount = (getLong("bookmarkCount") ?: 0L).toInt(),
         likedByMe = liked,
+        bookmarkCount = (getLong("bookmarkCount") ?: 0L).toInt(),
         commentCount = (getLong("commentCount") ?: 0L).toInt(),
+        underReview = underReview,
+        appealNote = if (underReview) getString("appeal") else null,
+    )
+    return PostRead(
+        view = view,
+        author = author,
+        blocks = withOwnerHandles(blocks, authorId, author.handle),
         tags = stringList("tags").ifEmpty { stringList("keywords") },
-        title = getString("title").orEmpty(),
-        visibility = if (getString("visibility").equals("private", ignoreCase = true)) {
-            Visibility.Private
-        } else {
-            Visibility.Public
-        },
-        underReview = review && authorId == me,
-        appealNote = if (review && authorId == me) getString("appeal") else null,
         lastComment = (get("lastComment") as? Map<*, *>)?.let { m ->
-            val id = m["id"] as? String
+            val commentId = m["id"] as? String
             val by = m["authorId"] as? String
             val body = m["body"] as? String
-            if (id == null || by == null || body.isNullOrBlank()) null
-            else CommentPreview(id, by, (m["authorHandle"] as? String).orEmpty(), body)
+            if (commentId == null || by == null || body.isNullOrBlank()) null
+            else CommentPreview(commentId, by, (m["authorHandle"] as? String).orEmpty(), body)
         },
-    ).let { post ->
-        val (frames, blocks) = readFrames(withBlocks)
-        post.copy(frames = frames, blocks = withOwnerHandles(blocks, authorId, author.handle))
+    )
+}
+
+private fun PostRead.withOverrides(likes: Map<String, Boolean>, bookmarked: Boolean): PostRead {
+    val liked = likes[view.post.id.value]
+    val viewNext = if (liked == null || liked == view.likedByMe) {
+        view.copy(bookmarkedByMe = bookmarked)
+    } else {
+        val count = if (liked) view.likeCount + 1 else (view.likeCount - 1).coerceAtLeast(0)
+        view.copy(likedByMe = liked, likeCount = count, bookmarkedByMe = bookmarked)
     }
+    return copy(view = viewNext)
 }
 
 /**
  * 블록 원작자 아이디(2026-11-05). 글쓴이의 블록이면 글쓴이 아이디, 남의 블록을 빌려 왔으면
  * `users/{ownerId}`를 읽는다(앱이 떠 있는 동안 캐시). 아이디를 바꾸면 다음 읽기부터 새 아이디가 보인다.
  */
-private suspend fun DocumentSnapshot.withOwnerHandles(blocks: List<NoteBlock>, authorId: String, authorHandle: String): List<NoteBlock> {
+private suspend fun DocumentSnapshot.withOwnerHandles(
+    blocks: List<PostBlockRef>,
+    authorId: String,
+    authorHandle: String,
+): List<NoteBlock> {
     suspend fun handleOf(uid: String): String? =
         if (uid == authorId) {
             authorHandle.ifBlank { null }
@@ -883,33 +924,37 @@ private suspend fun DocumentSnapshot.withOwnerHandles(blocks: List<NoteBlock>, a
                 reference.firestore.collection("users").document(uid).get().await().getString("handle")
             }.getOrNull()?.ifBlank { null }?.also { ownerHandleCache[uid] = it }
         }
-    return blocks.map { block ->
-        val owner = block.ownerId
-        if (block.unavailable || owner == null) return@map block
-        block.copy(
-            ownerHandle = handleOf(owner),
-            originHandle = block.originOwnerId?.takeIf { it != owner }?.let { handleOf(it) },
-        )
+    return blocks.map { ref ->
+        val owner = ref.block.ownerId.value.ifBlank { null }
+        if (ref.unavailable || owner == null) {
+            ref.toNoteBlock()
+        } else {
+            ref.toNoteBlock(
+                ownerHandle = handleOf(owner),
+                originHandle = ref.originOwnerId?.takeIf { it != owner }?.let { handleOf(it) },
+            )
+        }
     }
 }
 
 private val ownerHandleCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-/** `posts.frames`(`{kind: "photo", path}` / `{kind: "block", blockId, summary}`)를 장과 블록으로. */
-private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List<NoteFrame>, List<NoteBlock>> {
-    val raw = get("frames") as? List<*> ?: return emptyList<NoteFrame>() to emptyList()
-    val frames = mutableListOf<NoteFrame>()
-    val blocks = mutableListOf<NoteBlock>()
-    raw.forEachIndexed { index, entry ->
-        val map = entry as? Map<*, *> ?: return@forEachIndexed
+/** `posts.frames`(`{kind: "photo", path}` / `{kind: "block", blockId, summary}`)를 domain 장·블록으로. */
+private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List<Frame>, List<PostBlockRef>> {
+    val raw = get("frames") as? List<*> ?: return emptyList<Frame>() to emptyList()
+    val frames = mutableListOf<Frame>()
+    val byId = linkedMapOf<String, PostBlockRef>()
+    val summaries = linkedMapOf<String, PostBlockRef>()
+    raw.forEach { entry ->
+        val map = entry as? Map<*, *> ?: return@forEach
         when (map["kind"]) {
             "photo" -> (map["path"] as? String)?.let {
-                frames += NoteFrame(id = "photo-$index", photoKey = it, caption = (map["caption"] as? String)?.ifBlank { null })
+                frames += Frame.Photo(it, (map["caption"] as? String)?.ifBlank { null })
             }
             "block" -> {
-                val blockId = map["blockId"] as? String ?: return@forEachIndexed
-                frames += NoteFrame(id = blockId, blockId = blockId)
-                if (blocks.any { it.id == blockId }) return@forEachIndexed
+                val blockId = map["blockId"] as? String ?: return@forEach
+                frames += Frame.BlockRef(BlockId(blockId))
+                if (blockId in byId || blockId in summaries) return@forEach
                 val summary = map["summary"] as? Map<*, *>
                 // 지워졌거나 남의 비공개 블록이면 규칙이 읽기를 거부한다.
                 val doc = if (fetchBlocks) {
@@ -917,25 +962,23 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
                 } else {
                     null
                 }
-                blocks += if (doc != null && doc.exists()) {
-                    NoteBlock(
-                        id = blockId,
-                        keyword = doc.getString("keyword").orEmpty(),
-                        title = doc.getString("title").orEmpty(),
-                        fields = parseWireFields(doc.get("fields")).map { it.toFilledField() },
-                        visibility = if (doc.getString("visibility") == "private") Visibility.Private else Visibility.Public,
-                        ownerId = doc.getString("ownerId"),
-                        archiveNo = doc.getLong("archiveNo")?.toInt(),
+                if (doc != null && doc.exists()) {
+                    byId[blockId] = PostBlockRef(
+                        block = doc.toDomainBlock(),
                         originOwnerId = (doc.get("forkOf") as? Map<*, *>)?.get("ownerId") as? String,
                     )
                 } else {
-                    NoteBlock(
-                        id = blockId,
-                        keyword = summary?.get("keyword") as? String ?: "",
-                        title = summary?.get("title") as? String ?: "",
-                        fields = emptyList(),
-                        ownerId = summary?.get("ownerId") as? String,
-                        archiveNo = (summary?.get("archiveNo") as? Number)?.toInt(),
+                    summaries[blockId] = PostBlockRef(
+                        block = blockFromWire(
+                            blockId = blockId,
+                            keyword = summary?.get("keyword") as? String ?: "",
+                            title = summary?.get("title") as? String ?: "",
+                            ownerId = summary?.get("ownerId") as? String,
+                            visibility = summary?.get("visibility") as? String,
+                            moderation = summary?.get("moderation") as? String,
+                            version = (summary?.get("version") as? Number)?.toInt() ?: 1,
+                            archiveNo = (summary?.get("archiveNo") as? Number)?.toInt(),
+                        ),
                         // 상세에서 읽지 못했으면 볼 수 없는 블록으로 보인다.
                         unavailable = fetchBlocks,
                     )
@@ -943,8 +986,28 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
             }
         }
     }
+    // 장 blockId 순서로 조립. 본문은 blocks/{id}, 없으면 프레임 summary(local의 임베디드 폴백과 같음).
+    val blocks = assemblePostBlocks(
+        frameBlockIds = frames.mapNotNull { it.blockIdOrNull() },
+        byId = byId,
+        fallback = summaries,
+    )
     return frames to blocks
 }
+
+private fun DocumentSnapshot.toDomainBlock() = blockFromWire(
+    blockId = id,
+    keyword = getString("keyword").orEmpty(),
+    title = getString("title").orEmpty(),
+    ownerId = getString("ownerId"),
+    visibility = getString("visibility"),
+    moderation = getString("moderation"),
+    fields = parseWireFields(get("fields")),
+    originPostId = getString("originPostId"),
+    version = (getLong("version") ?: 1L).toInt(),
+    updatedAt = instant("updatedAt"),
+    archiveNo = getLong("archiveNo")?.toInt(),
+)
 
 private suspend fun DocumentSnapshot.asComment(postId: String, me: String): Comment? {
     if (!exists()) return null
@@ -1026,11 +1089,11 @@ private fun notificationCopy(
         null,
     )
     NotificationKind.Comment -> Triple("댓글", "${lead}님이 댓글을 남겼습니다", null)
-    NotificationKind.BlockLink -> Triple("블록 링크", "${lead}님이 블록을 링크했습니다", null)
-    NotificationKind.LinkedBlockChanged -> Triple("블록 변경", "링크한 블록이 바뀌었습니다", null)
+    NotificationKind.BlockLink -> Triple("기록 링크", "${lead}님이 기록을 링크했습니다", null)
+    NotificationKind.LinkedBlockChanged -> Triple("기록 변경", "링크한 기록이 바뀌었습니다", null)
     NotificationKind.Report -> {
         val body = when {
-            targetBlockId != null -> "회원님의 블록이 검토 중입니다"
+            targetBlockId != null -> "회원님의 기록이 검토 중입니다"
             id.startsWith("report_comment_") -> "회원님의 댓글이 검토 중입니다"
             targetPostId != null -> "회원님의 글이 검토 중입니다"
             else -> "회원님의 프로필이 검토 중입니다"

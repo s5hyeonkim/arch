@@ -7,8 +7,8 @@ import com.arch.sns.core.model.CuratorCard
 import com.arch.sns.core.model.HotItem
 import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteDraft
+import com.arch.sns.core.domain.rules.Limits
 import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.PostRules
 import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.User
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +25,12 @@ class ObserveFeedUseCase(
     operator fun invoke(): Flow<List<Post>> = repository.observeFeed()
 }
 
+class ObserveFeedReadUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(): Flow<List<PostRead>> = repository.observeFeedRead()
+}
+
 class ObserveSearchCorpusUseCase(
     private val repository: SocialRepository,
 ) {
@@ -35,6 +41,12 @@ class ObservePostUseCase(
     private val repository: SocialRepository,
 ) {
     operator fun invoke(postId: String): Flow<Post?> = repository.observePost(postId)
+}
+
+class ObservePostReadUseCase(
+    private val repository: SocialRepository,
+) {
+    operator fun invoke(postId: String): Flow<PostRead?> = repository.observePostRead(postId)
 }
 
 class ObserveCommentsUseCase(
@@ -226,8 +238,8 @@ class AddCommentUseCase(
         if (trimmed.isEmpty()) {
             return Result.failure(IllegalArgumentException("댓글을 입력해 주세요."))
         }
-        if (trimmed.length > PostRules.MAX_LENGTH) {
-            return Result.failure(IllegalArgumentException("${PostRules.MAX_LENGTH}자까지 쓸 수 있어요."))
+        if (trimmed.codePointCount(0, trimmed.length) > Limits.COMMENT) {
+            return Result.failure(IllegalArgumentException("${Limits.COMMENT}자까지 쓸 수 있어요."))
         }
         repository.addComment(postId, trimmed)
         return Result.success(Unit)

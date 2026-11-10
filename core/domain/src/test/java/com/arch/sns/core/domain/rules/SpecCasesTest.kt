@@ -58,6 +58,7 @@ class SpecCasesTest {
             "number" -> FieldValue.Number(v["value"] as Double)
             "score" -> FieldValue.Score(v["value"] as Double)
             "money" -> FieldValue.Money((v["minor"] as Double).toLong())
+            "date" -> FieldValue.Date(v["value"] as String)
             "pairs" -> FieldValue.Pairs((v["value"] as List<List<String>>).map { it[0] to it[1] })
             else -> error("모르는 kind ${v["kind"]}")
         }

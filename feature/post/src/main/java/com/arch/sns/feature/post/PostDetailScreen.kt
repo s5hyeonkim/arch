@@ -108,7 +108,7 @@ fun PostDetailRoute(
             initializer {
                 PostDetailViewModel(
                     postId = postId,
-                    observePost = graph.observePost,
+                    observePostRead = graph.observePostRead,
                     observeComments = graph.observeComments,
                     toggleLike = graph.toggleLike,
                     toggleBookmark = graph.toggleBookmark,
@@ -117,6 +117,7 @@ fun PostDetailRoute(
                     reportContent = graph.reportContent,
                     appealReport = graph.appealReport,
                     initialFrame = initialFrame,
+                    ownerId = graph.currentUserId,
                 )
             }
         },
@@ -329,7 +330,7 @@ fun PostDetailScreen(
                                     if (!uiState.deleting) onEvent(PostDetailEvent.CancelDelete)
                                 },
                                 title = { Text("글을 삭제할까요?") },
-                                text = { Text("이 글과 댓글이 사라지고, 이 글에만 있던 블록도 함께 지워질 수 있습니다.") },
+                                text = { Text("이 글과 댓글이 사라지고, 이 글에만 있던 기록도 함께 지워질 수 있습니다.") },
                                 confirmButton = {
                                     TextButton(
                                         onClick = { onEvent(PostDetailEvent.ConfirmDelete) },

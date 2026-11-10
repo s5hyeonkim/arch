@@ -7,6 +7,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,13 +48,14 @@ fun AtomView(
     hideOthers: Boolean,
     editing: Boolean,
     activeRow: Int?,
-    previous: Map<String, String>,
     topPad: Float,
     bottomPad: Float,
     onTap: (AtomTap) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
+    val cover = atom.core.cover
+    val hasCover = cover != null
     val keyStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     val valStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp)
     val subStyle = TextStyle(color = GraphColors.muted, fontSize = 10.sp)
@@ -72,7 +75,9 @@ fun AtomView(
         var used = 0
         while (used + Bohr.capacity(maxN) < atom.electrons.size) { used += Bohr.capacity(maxN); maxN++ }
         val step = min(46f * density, base * 0.2f / maxN)
-        val ring = min(base * 0.44f, step * maxN + 70f * density)
+        // 대표 사진이 있으면 핵이 지름 56dp라 전자 껍질을 그만큼 바깥으로 민다(2026-11-10).
+        val inner = if (hasCover) 24f * density else 0f
+        val ring = min(base * 0.44f + inner, inner + step * maxN + 70f * density)
         val electrons = mutableListOf<Pair<Offset, Float>>()
         var n = 1
         var u = 0
@@ -80,17 +85,18 @@ fun AtomView(
             while (u + Bohr.capacity(n) <= i) { u += Bohr.capacity(n); n++ }
             val inShell = min(Bohr.capacity(n), atom.electrons.size - u)
             val a = -PI.toFloat() / 2 + n * 0.7f + 2 * PI.toFloat() * (i - u) / inShell + (if (motion) t * 2 * PI.toFloat() / (20f * n) else 0f)
-            electrons += Offset(cx + cos(a) * step * n, cy + sin(a) * step * n) to a
+            electrons += Offset(cx + cos(a) * (inner + step * n), cy + sin(a) * (inner + step * n)) to a
         }
         val outerPos = outers.mapIndexed { i, _ ->
             val a = -PI.toFloat() / 2 + 2 * PI.toFloat() * i / maxOf(1, outers.size) + (if (motion) t * 2 * PI.toFloat() / 150f else 0f)
             Offset(cx + cos(a) * ring, cy + sin(a) * ring)
         }
-        return Geometry(Offset(cx, cy), step, maxN, ring, electrons, outerPos)
+        return Geometry(Offset(cx, cy), step, maxN, ring, electrons, outerPos, inner)
     }
 
+    androidx.compose.foundation.layout.Box(modifier) {
     Canvas(
-        modifier.pointerInput(atom, editing, hideOthers) {
+        Modifier.matchParentSize().pointerInput(atom, editing, hideOthers) {
             detectTapGestures { p ->
                 val g = geometry(size.width.toFloat(), size.height.toFloat(), atomT.value, density)
                 var best: AtomTap? = null
@@ -108,7 +114,7 @@ fun AtomView(
                 }
                 if (!editing) {
                     g.outer.forEachIndexed { i, o -> consider(o, 24f, AtomTap.Block(outers[i].block.id)) }
-                    consider(g.center, 26f, AtomTap.Core)
+                    consider(g.center, if (hasCover) 32f else 26f, AtomTap.Core)
                 }
                 best?.let(tap)
             }
@@ -121,7 +127,7 @@ fun AtomView(
         val col = GraphColors.keyword(atom.core.keyword)
         val (cx, cy) = g.center
         drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.18f), col.copy(alpha = 0.06f), col.copy(alpha = 0f)), center = g.center, radius = g.ring * 1.1f), g.ring * 1.1f, g.center)
-        for (n in 1..g.shells) drawCircle(col.copy(alpha = 0.18f), g.step * n, g.center, style = Stroke(0.6f * density))
+        for (n in 1..g.shells) drawCircle(col.copy(alpha = 0.18f), g.inner + g.step * n, g.center, style = Stroke(0.6f * density))
         if (!hideOthers) {
             drawCircle(GraphColors.edge.copy(alpha = 0.12f), g.ring, g.center, style = Stroke(1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 10f))))
         }
@@ -158,11 +164,10 @@ fun AtomView(
             if (e.isLink) drawCircle(vc, 6 * density, o, style = Stroke(1f * density))
             if (editing && e.row == activeRow) drawCircle(Color.White, 10 * density, o, style = Stroke(1.5f * density))
             val k = measurer.measure("#${e.key}", keyStyle.copy(color = if (e.bad) Color(0xFFFF8A8A) else col))
-            val v = measurer.measure(e.text.take(22) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink) vc else GraphColors.label))
-            val prev = previous[e.key]?.takeIf { !editing && !e.isLink && it != e.text }?.let { measurer.measure("지난번 ${it.take(16)}", subStyle) }
+            val v = measurer.measure(clip16(e.text) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink) vc else GraphColors.label))
             val lx = o.x + cos(a) * 14 * density
             val ly = o.y + sin(a) * 14 * density - k.size.height / 2f
-            val wMax = maxOf(k.size.width, v.size.width, prev?.size?.width ?: 0)
+            val wMax = maxOf(k.size.width, v.size.width)
             val left = when {
                 cos(a) > 0.3f -> lx
                 cos(a) < -0.3f -> lx - wMax
@@ -175,28 +180,53 @@ fun AtomView(
             }
             drawText(k, topLeft = Offset(xOf(k.size.width), ly))
             drawText(v, topLeft = Offset(xOf(v.size.width), ly + k.size.height))
-            prev?.let { drawText(it, topLeft = Offset(xOf(it.size.width), ly + k.size.height + v.size.height)) }
         }
         // 핵
-        drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.9f), col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = g.center, radius = 22 * density), 22 * density, g.center)
-        drawCircle(col, 8 * density, g.center)
+        if (hasCover) {
+            // 대표 사진 핵: 종류 색 빛 + 고리(사진은 위에 겹친 원 사진, 지름 56dp).
+            drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.55f), col.copy(alpha = 0f)), center = g.center, radius = 46 * density), 46 * density, g.center)
+            drawCircle(col, 30.5f * density, g.center, style = Stroke(3f * density))
+        } else {
+            drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.9f), col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = g.center, radius = 22 * density), 22 * density, g.center)
+            drawCircle(col, 8 * density, g.center)
+        }
         val note = when {
-            atom.electrons.isEmpty() -> "칸이 없는 블록"
+            atom.electrons.isEmpty() -> "칸이 없는 기록"
             else -> null
         }
         note?.let {
             val m = measurer.measure(it, subStyle)
-            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + 26 * density))
+            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + (if (hasCover) 38 else 26) * density))
         }
         val bottomNote = when {
-            hideOthers && atom.outers.isNotEmpty() -> "링크된 블록 ${atom.outers.size}개 숨김"
-            atom.outers.isEmpty() -> "이어진 블록이 없어요"
+            atom.outers.isEmpty() -> "이어진 기록이 없어요"
             else -> null
         }
         bottomNote?.let {
             val m = measurer.measure(it, subStyle)
-            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + (if (hideOthers) g.step * g.shells else g.ring) + 18 * density))
+            drawText(m, topLeft = Offset(cx - m.size.width / 2f, cy + g.ring + 18 * density))
         }
+    }
+    // 대표 사진(2026-11-10): 핵 자리에 지름 56dp 원으로 잘라 겹친다. 작은 사진(256px)을 쓴다.
+    if (cover != null) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.foundation.layout.Box(
+            Modifier.matchParentSize().layout { m, c ->
+                val size = (56 * d.density).toInt()
+                val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(size, size))
+                layout(c.maxWidth, c.maxHeight) {
+                    val cy = topPad + (c.maxHeight - bottomPad - topPad) / 2f
+                    p.place((c.maxWidth / 2f - size / 2f).toInt(), (cy - size / 2f).toInt())
+                }
+            },
+        ) {
+            com.arch.sns.core.ui.RemoteImage(
+                com.arch.sns.core.domain.graph.GraphWire.thumbOf(cover).takeIf { cover.startsWith("users/") } ?: cover,
+                Modifier.matchParentSize().clip(androidx.compose.foundation.shape.CircleShape),
+                contentDescription = "${atom.core.title} 대표 사진",
+            )
+        }
+    }
     }
 }
 
@@ -207,4 +237,13 @@ internal data class Geometry(
     val ring: Float,
     val electrons: List<Pair<Offset, Float>>,
     val outer: List<Offset>,
+    /** 대표 사진 때문에 껍질을 바깥으로 민 거리(사진이 없으면 0). */
+    val inner: Float = 0f,
 )
+
+/** 전자 값은 16자까지, 넘으면 …(2026-11-10). 전체 값은 블록 시트에서 본다. */
+internal fun clip16(text: String): String {
+    val cps = text.codePointCount(0, text.length)
+    if (cps <= 16) return text
+    return text.substring(0, text.offsetByCodePoints(0, 15)) + "…"
+}

@@ -2,15 +2,16 @@ package com.arch.sns.feature.feed
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.arch.sns.core.data.ObserveFeedUseCase
+import com.arch.sns.core.data.ObserveFeedReadUseCase
 import com.arch.sns.core.data.ObserveFollowingIdsUseCase
 import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.data.PostRead
 import com.arch.sns.core.data.ToggleBookmarkUseCase
 import com.arch.sns.core.data.ToggleFollowUseCase
 import com.arch.sns.core.data.ToggleLikeUseCase
+import com.arch.sns.core.domain.model.Visibility
 import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.User
-import com.arch.sns.core.model.Visibility
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,9 +23,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.ln
 
 data class FeedCard(
-    val post: Post,
+    val read: PostRead,
     val followingAuthor: Boolean,
-)
+) {
+    /** 카드 Compose가 아직 model [Post]를 받을 때. */
+    val post: Post get() = read.asModelPost()
+}
 
 /** 팔로우한 사람 중 새 글이 있는 프로필. [postId]는 그 사람의 가장 최근 글. */
 data class FollowedStory(
@@ -39,7 +43,7 @@ sealed interface FeedUiState {
 }
 
 class FeedViewModel(
-    observeFeed: ObserveFeedUseCase,
+    observeFeedRead: ObserveFeedReadUseCase,
     observeFollowingIds: ObserveFollowingIdsUseCase,
     observeProfile: ObserveProfileUseCase,
     meId: String,
@@ -48,16 +52,16 @@ class FeedViewModel(
     private val toggleFollow: ToggleFollowUseCase,
 ) : ViewModel() {
     val uiState: StateFlow<FeedUiState> = combine(
-        observeFeed(),
+        observeFeedRead(),
         observeFollowingIds(),
         observeProfile(meId),
-    ) { posts, followingIds, profile ->
+    ) { reads, followingIds, profile ->
         FeedUiState.Ready(
-            cards = rankFeed(posts).map { post ->
-                FeedCard(post = post, followingAuthor = post.author.id in followingIds)
+            cards = rankFeed(reads).map { read ->
+                FeedCard(read = read, followingAuthor = read.author.id in followingIds)
             },
             // 오늘의 기록(2026-11-06 A안): 팔로우한 사람만. 내 칸은 두지 않는다(글쓰기는 상단 +).
-            stories = followedStories(posts, followingIds),
+            stories = followedStories(reads, followingIds),
         ) as FeedUiState
     }
         .catch { emit(FeedUiState.Error(it.message ?: "피드를 불러오지 못했어요.")) }
@@ -77,34 +81,37 @@ class FeedViewModel(
 }
 
 /** 공개·14일 이내, 반응 점수 + 랭크 내림차순. */
-internal fun rankFeed(posts: List<Post>, now: Instant = Instant.now()): List<Post> {
+internal fun rankFeed(reads: List<PostRead>, now: Instant = Instant.now()): List<PostRead> {
     val cutoff = now.minus(14, ChronoUnit.DAYS)
-    return posts
-        .filter { it.visibility == Visibility.Public && !it.createdAt.isBefore(cutoff) }
+    return reads
+        .filter {
+            it.view.post.visibility == Visibility.Public &&
+                !it.view.post.publishedAt.isBefore(cutoff)
+        }
         .sortedWith(
-            compareByDescending<Post> { reactionScore(it) }
-                .thenByDescending { it.rank }
-                .thenByDescending { it.createdAt },
+            compareByDescending<PostRead> { reactionScore(it) }
+                .thenByDescending { it.view.rank }
+                .thenByDescending { it.view.post.publishedAt },
         )
 }
 
 /** 팔로우한 사람의 공개 글. 사람마다 가장 최근 글 하나, 그 시각이 최근인 순. */
 internal fun followedStories(
-    posts: List<Post>,
+    reads: List<PostRead>,
     followingIds: Set<String>,
     now: Instant = Instant.now(),
 ): List<FollowedStory> {
     val cutoff = now.minus(24, ChronoUnit.HOURS)
-    return posts
-        .filter { post ->
-            post.author.id in followingIds &&
-                post.visibility == Visibility.Public &&
-                !post.createdAt.isBefore(cutoff)
+    return reads
+        .filter { read ->
+            read.author.id in followingIds &&
+                read.view.post.visibility == Visibility.Public &&
+                !read.view.post.publishedAt.isBefore(cutoff)
         }
         .groupBy { it.author.id }
-        .map { (_, authored) -> authored.maxBy { it.createdAt } }
-        .sortedByDescending { it.createdAt }
-        .map { FollowedStory(user = it.author, postId = it.id) }
+        .map { (_, authored) -> authored.maxBy { it.view.post.publishedAt } }
+        .sortedByDescending { it.view.post.publishedAt }
+        .map { FollowedStory(user = it.author, postId = it.view.post.id.value) }
 }
 
 /** 팔로우한 사람 줄의 맨 왼쪽은 내 프로필. */
@@ -114,8 +121,7 @@ internal fun pinMe(me: User?, stories: List<FollowedStory>): List<FollowedStory>
     return listOf(mine) + stories.filter { it.user.id != me.id }
 }
 
-private fun reactionScore(post: Post): Double {
-    val bookmarks = if (post.bookmarkedByMe) 1 else 0
-    // like/bookmark/comment counts만으로. 담기는 서버 집계 전이라 로컬에선 0에 가깝다.
-    return ln(1.0 + bookmarks * 3 + post.commentCount * 2 + post.likeCount)
+private fun reactionScore(read: PostRead): Double {
+    val bookmarks = if (read.view.bookmarkedByMe) 1 else 0
+    return ln(1.0 + bookmarks * 3 + read.view.commentCount * 2 + read.view.likeCount)
 }

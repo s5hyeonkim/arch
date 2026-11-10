@@ -22,6 +22,16 @@ class InlineAssistTest {
         val typed = "#출처:u"
         val link = InlineAssist.hint(typed, typed.length)
         assertEquals(listOf("URL"), link.types)
+        val parent = "#여행:상"
+        assertEquals(listOf("상위"), InlineAssist.hint(parent, parent.length).types)
+    }
+
+    @Test
+    fun decidedParentShowsTheBlockRefShape() {
+        val body = "#여행:상위 "
+        val hint = InlineAssist.hint(body, body.length)
+        assertTrue(hint.types.isEmpty())
+        assertEquals("@종류 타이틀을 치고 고르세요", hint.valueExample)
     }
 
     @Test

@@ -9,11 +9,16 @@ import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.CuratorCard
 import com.arch.sns.core.model.HotItem
 import com.arch.sns.core.model.hotItems
+import com.arch.sns.core.domain.model.Block
+import com.arch.sns.core.domain.model.BlockId
+import com.arch.sns.core.domain.model.Frame
+import com.arch.sns.core.domain.model.Link
+import com.arch.sns.core.domain.model.PostId
+import com.arch.sns.core.domain.model.Visibility as DomainVisibility
 import com.arch.sns.core.model.DraftFrame
 import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.ReportReason
@@ -40,15 +45,21 @@ class SocialRepositoryImpl(
     }.flow
 
     override fun observeFeed(): Flow<List<Post>> =
+        observeFeedRead().map { list -> list.map { it.asModelPost() } }
+
+    override fun observeFeedRead(): Flow<List<PostRead>> =
         store.snapshot().map { snapshot ->
             snapshot.posts
                 .sortedByDescending { it.createdAt }
-                .mapNotNull(snapshot::toPost)
+                .mapNotNull(snapshot::toPostRead)
         }
 
     override fun observePost(postId: String): Flow<Post?> =
+        observePostRead(postId).map { it?.asModelPost() }
+
+    override fun observePostRead(postId: String): Flow<PostRead?> =
         store.snapshot().map { snapshot ->
-            snapshot.posts.firstOrNull { it.id == postId }?.let(snapshot::toPost)
+            snapshot.posts.firstOrNull { it.id == postId }?.let(snapshot::toPostRead)
         }
 
     override fun observeComments(postId: String): Flow<List<Comment>> =
@@ -119,82 +130,112 @@ class SocialRepositoryImpl(
 
     override suspend fun deletePost(postId: String) {
         edit { snapshot ->
-            if (snapshot.posts.none { it.id == postId && it.authorId == snapshot.currentUserId }) {
-                snapshot
-            } else {
-                snapshot.copy(
-                    posts = snapshot.posts.filterNot { it.id == postId },
-                    comments = snapshot.comments.filterNot { it.postId == postId },
-                    likes = snapshot.likes.filterNot { it.second == postId }.toSet(),
-                    bookmarks = snapshot.bookmarks.filterNot { it.second == postId }.toSet(),
-                )
-            }
+            val deleted = snapshot.posts.find { it.id == postId && it.authorId == snapshot.currentUserId }
+                ?: return@edit snapshot
+            val indexed = snapshot.ensureLinkIndex()
+            val deletedLinks = indexed.links.filter { it.postId.value == postId }
+            val remainingLinks = indexed.links.filterNot { it.postId.value == postId }.toSet()
+            val stillUsed = remainingLinks.map { it.blockId.value }.toSet()
+            val orphanIds = deletedLinks
+                .filter { it.publishedHere }
+                .map { it.blockId.value }
+                .filterNot { it in stillUsed }
+                .ifEmpty {
+                    // 링크 인덱스가 시드만 있을 때 프레임 폴백.
+                    val remaining = indexed.posts.filterNot { it.id == postId }
+                    val used = remaining.flatMap { it.linkedBlockIds() }.toSet()
+                    deleted.linkedBlockIds().filterNot { it in used }
+                }
+                .toSet()
+            indexed.copy(
+                posts = indexed.posts.filterNot { it.id == postId },
+                comments = indexed.comments.filterNot { it.postId == postId },
+                likes = indexed.likes.filterNot { it.second == postId }.toSet(),
+                bookmarks = indexed.bookmarks.filterNot { it.second == postId }.toSet(),
+                links = remainingLinks,
+            ).removeBlockIds(orphanIds)
         }
     }
 
     override suspend fun publishNote(draft: NoteDraft) {
         edit { snapshot ->
-            val known = snapshot.posts.flatMap { it.blocks }.associateBy { it.id }
+            val indexed = snapshot.ensureBlockIndex()
+            val withLinks = indexed.ensureLinkIndex()
+            val known = withLinks.blocks
             val promoted = mutableSetOf<String>()
-            val blocks = mutableListOf<NoteBlock>()
+            val publishedHere = mutableSetOf<String>()
+            val published = mutableListOf<Block>()
             val frames = draft.frames.mapNotNull { frame ->
                 when (frame) {
-                    is DraftFrame.Photo -> NoteFrame(id = frame.id, photoKey = frame.photoKey, caption = frame.caption.ifBlank { null })
+                    is DraftFrame.Photo -> Frame.Photo(frame.photoKey, frame.caption.ifBlank { null })
                     is DraftFrame.Block -> {
                         val blockId = if (frame.linked) frame.id else UUID.randomUUID().toString()
-                        val owner = snapshot.ownerOf(blockId)
+                        val owner = withLinks.ownerOf(blockId)
                         if (frame.linked && owner != null &&
-                            (snapshot.hides(owner) || snapshot.withheld(ReportTargetKind.Block, blockId))
+                            (withLinks.hides(owner) || withLinks.withheld(ReportTargetKind.Block, blockId))
                         ) {
                             return@mapNotNull null
                         }
+                        if (!frame.linked) publishedHere += blockId
                         val existing = known[blockId]
                         val visibility = if (draft.visibility == Visibility.Public) {
-                            if (existing?.visibility == Visibility.Private) promoted += blockId
+                            if (existing?.visibility == DomainVisibility.Private) promoted += blockId
                             Visibility.Public
                         } else {
-                            existing?.visibility ?: Visibility.Private
+                            existing?.visibility?.toModel() ?: Visibility.Private
                         }
-                        if (blocks.none { it.id == blockId }) {
-                            blocks += NoteBlock(
+                        if (published.none { it.id.value == blockId }) {
+                            published += NoteBlock(
                                 id = blockId,
                                 keyword = frame.keyword,
                                 fields = frame.fields,
                                 visibility = visibility,
                                 title = frame.title,
+                                ownerId = owner ?: withLinks.currentUserId,
+                            ).toDomainBlock(
+                                originPostId = if (frame.linked) existing?.originPostId?.value else null,
                             )
                         }
-                        NoteFrame(id = frame.id, blockId = blockId)
+                        Frame.BlockRef(BlockId(blockId))
                     }
-                }
-            }
-            val posts = snapshot.posts.map { post ->
-                if (post.blocks.none { it.id in promoted }) {
-                    post
-                } else {
-                    post.copy(
-                        blocks = post.blocks.map { block ->
-                            if (block.id in promoted) block.copy(visibility = Visibility.Public) else block
-                        },
-                    )
                 }
             }
             val created = StoredPost(
                 id = UUID.randomUUID().toString(),
-                authorId = snapshot.currentUserId,
+                authorId = withLinks.currentUserId,
                 body = draft.body,
                 createdAt = Instant.now(),
-                tags = blocks.map { it.keyword }.distinct(),
+                tags = published.map { it.keyword }.distinct(),
                 title = draft.title,
                 visibility = draft.visibility,
-                blocks = blocks.toList(),
                 frames = frames,
             )
-            var next = snapshot.copy(posts = posts + created)
+            val promotedBlocks = withLinks.blocks.mapValues { (id, block) ->
+                if (id in promoted) block.copy(visibility = DomainVisibility.Public) else block
+            }
+            val savedBlocks = published.associate { block ->
+                val id = block.id.value
+                id to if (id in publishedHere) block.copy(originPostId = PostId(created.id)) else block
+            }
+            val newLinks = frames.mapNotNull { frame ->
+                val ref = frame as? Frame.BlockRef ?: return@mapNotNull null
+                Link(
+                    postId = PostId(created.id),
+                    blockId = ref.blockId,
+                    publishedHere = ref.blockId.value in publishedHere,
+                )
+            }.toSet()
+            var next = withLinks.copy(
+                posts = withLinks.posts + created,
+                blocks = promotedBlocks + savedBlocks,
+                links = withLinks.links + newLinks,
+            )
             val now = created.createdAt
-            created.blocks.forEach { block ->
-                val owner = next.ownerOf(block.id) ?: return@forEach
-                if (owner != created.authorId) next = next.addLinkNotice(owner, created, block, now)
+            published.forEach { block ->
+                val owner = next.ownerOf(block.id.value) ?: return@forEach
+                if (owner != created.authorId) {
+                    next = next.addLinkNotice(owner, created, block.toNoteBlock(), now)
+                }
             }
             next
         }
@@ -358,41 +399,52 @@ private fun SocialSnapshot.hiddenPost(stored: StoredPost): Boolean {
     return withheld(ReportTargetKind.Post, stored.id) || withheld(ReportTargetKind.User, stored.authorId)
 }
 
-private fun SocialSnapshot.toPost(stored: StoredPost): Post? {
+private fun SocialSnapshot.toPost(stored: StoredPost): Post? = toPostRead(stored)?.asModelPost()
+
+internal fun SocialSnapshot.toPostRead(stored: StoredPost): PostRead? {
     val author = users[stored.authorId] ?: return null
     if (author.deleteRequestedAt != null) return null
     if (hides(stored.authorId)) return null
     if (hiddenPost(stored)) return null
-    val review = stored.authorId == currentUserId && withheld(ReportTargetKind.Post, stored.id)
-    return Post(
-        id = stored.id,
+    val view = toPostView(stored) ?: return null
+    val lastComment = comments.filter { it.postId == stored.id && toComment(it) != null }
+        .maxByOrNull { it.createdAt }
+        ?.let { c ->
+            com.arch.sns.core.model.CommentPreview(
+                id = c.id,
+                authorId = c.authorId,
+                authorHandle = users[c.authorId]?.handle.orEmpty(),
+                body = c.body.trim().take(80),
+            )
+        }
+    return PostRead(
+        view = view,
         author = author,
-        body = stored.body,
-        createdAt = stored.createdAt,
+        blocks = maskBlocks(stored),
+        tags = stored.tags,
+        lastComment = lastComment,
+    )
+}
+
+/** 보는 사람 기준 반응·신고 상태를 얹은 [com.arch.sns.core.domain.model.PostView]. */
+internal fun SocialSnapshot.toPostView(stored: StoredPost): com.arch.sns.core.domain.model.PostView? {
+    val review = stored.authorId == currentUserId && withheld(ReportTargetKind.Post, stored.id)
+    return com.arch.sns.core.domain.model.PostView(
+        post = stored.toDomainPost(
+            moderation = if (review) {
+                com.arch.sns.core.domain.model.Moderation.Review
+            } else {
+                com.arch.sns.core.domain.model.Moderation.Normal
+            },
+        ),
         likeCount = likes.count { it.second == stored.id },
         likedByMe = (currentUserId to stored.id) in likes,
         bookmarkedByMe = (currentUserId to stored.id) in bookmarks,
         bookmarkCount = bookmarks.count { it.second == stored.id },
         commentCount = comments.count { it.postId == stored.id && toComment(it) != null },
-        tags = stored.tags,
-        title = stored.title,
-        visibility = stored.visibility,
-        rank = stored.rank,
-        blocks = maskBlocks(stored),
-        frames = stored.frames,
         underReview = review,
         appealNote = if (review) appealOf(ReportTargetKind.Post, stored.id) else null,
-        // 최근 댓글 한 줄: 내가 볼 수 있는 댓글 중 가장 최근 것
-        lastComment = comments.filter { it.postId == stored.id && toComment(it) != null }
-            .maxByOrNull { it.createdAt }
-            ?.let { c ->
-                com.arch.sns.core.model.CommentPreview(
-                    id = c.id,
-                    authorId = c.authorId,
-                    authorHandle = users[c.authorId]?.handle.orEmpty(),
-                    body = c.body.trim().take(80),
-                )
-            },
+        rank = stored.rank,
     )
 }
 
@@ -449,14 +501,15 @@ private fun SocialSnapshot.blockedWith(userId: String): Set<String> =
     }.toSet()
 
 internal fun SocialSnapshot.ownerOf(blockId: String): String? =
-    posts.filter { post -> post.blocks.any { it.id == blockId } }
-        .minByOrNull { it.createdAt }
-        ?.authorId
+    blocks[blockId]?.ownerId?.value?.ifBlank { null }
+        ?: posts.filter { it.refersToBlock(blockId) }
+            .minByOrNull { it.createdAt }
+            ?.authorId
 
 private fun SocialSnapshot.maskBlocks(stored: StoredPost): List<NoteBlock> {
     val hidden = blockedWith(currentUserId)
-    return stored.blocks.map { block ->
-        val owner = ownerOf(block.id)
+    return blocksForPost(stored).map { block ->
+        val owner = block.ownerId ?: ownerOf(block.id)
         val blockedOwner = owner != null && owner != currentUserId && owner in hidden
         val hiddenBlock = concealed(ReportTargetKind.Block, block.id) ||
             (owner != null && owner != currentUserId &&

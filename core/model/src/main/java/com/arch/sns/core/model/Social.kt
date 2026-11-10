@@ -73,7 +73,3 @@ data class FollowListEntry(
     val user: User,
     val following: Boolean,
 )
-
-object PostRules {
-    const val MAX_LENGTH = 280
-}

@@ -7,8 +7,8 @@ import com.arch.sns.core.data.ClearDraftUseCase
 import com.arch.sns.core.data.CuratorFormStore
 import com.arch.sns.core.data.ObserveDraftUseCase
 import com.arch.sns.core.data.ObservePostUseCase
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.data.SaveNoteDraftUseCase
+import com.arch.sns.core.data.toFieldForm
 import com.arch.sns.core.domain.composer.BlockLookup
 import com.arch.sns.core.domain.composer.BlockSummary
 import com.arch.sns.core.domain.composer.Composer
@@ -71,6 +71,8 @@ data class AskDuplicateUi(
     val keyword: String,
     val title: String,
     val existingId: String,
+    /** 발행 뒤 서버가 물었는가(그러면 같은 기록으로 추가를 고르면 바로 다시 발행한다). */
+    val fromServer: Boolean = false,
 )
 
 class ComposePostViewModel(
@@ -83,6 +85,8 @@ class ComposePostViewModel(
     private val photos: PhotoUploader,
     private val templates: TemplateRepository,
     private val blocks: BlockLookup,
+    /** 지금 로그인한 사람(양식 저장소 키). */
+    ownerId: String,
     private val editPostId: String? = null,
     private val placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
     /** 최근 작성 모드를 기기에 남기는 곳(2026-11-06). 없으면 앱이 떠 있는 동안만 기억. */
@@ -96,7 +100,7 @@ class ComposePostViewModel(
     suspend fun searchPlace(query: String): com.arch.sns.core.domain.composer.PlaceSearchResult =
         placeSearch.search(query)
 
-    private val formStore = CuratorFormStore.get(SampleSocial.ME)
+    private val formStore = CuratorFormStore.get(ownerId)
     private val keeper = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val draftStore: DraftStore = ComposerDraftStore(
         observeDraft = observeDraft,
@@ -234,25 +238,7 @@ class ComposePostViewModel(
             formStore.save(
                 event.keyword,
                 event.fields.map { field ->
-                    FieldForm(
-                        key = field.key,
-                        kind = when (field.type) {
-                            is com.arch.sns.core.domain.model.FieldType.Score -> FieldKind.Score
-                            is com.arch.sns.core.domain.model.FieldType.Currency -> FieldKind.Currency
-                            is com.arch.sns.core.domain.model.FieldType.Table -> FieldKind.Table
-                            com.arch.sns.core.domain.model.FieldType.Place -> FieldKind.Place
-                            com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldKind.BlockRef
-                            com.arch.sns.core.domain.model.FieldType.Items -> FieldKind.List
-                            com.arch.sns.core.domain.model.FieldType.Percent -> FieldKind.Percent
-                            com.arch.sns.core.domain.model.FieldType.Number -> FieldKind.Number
-                            com.arch.sns.core.domain.model.FieldType.Link -> FieldKind.Link
-                            else -> FieldKind.Text
-                        },
-                        scoreMax = (field.type as? com.arch.sns.core.domain.model.FieldType.Score)?.max,
-                        rows = (field.type as? com.arch.sns.core.domain.model.FieldType.Table)?.rows,
-                        cols = (field.type as? com.arch.sns.core.domain.model.FieldType.Table)?.cols,
-                        unit = (field.type as? com.arch.sns.core.domain.model.FieldType.Currency)?.code?.label,
-                    )
+                    field.type.toFieldForm(field.key).copy(tableKeys = field.tableKeys)
                 },
             )
             (templates as? com.arch.sns.core.data.LocalTemplateRepository)?.refresh()
@@ -267,8 +253,13 @@ class ComposePostViewModel(
         if (event is ComposerEvent.ProvideTitle) {
             state.update { it.copy(askTitleFor = null) }
         }
-        if (event is ComposerEvent.ResolveDuplicateLink || event is ComposerEvent.ResolveDuplicateRename) {
+        if (event is ComposerEvent.ResolveDuplicateLink || event is ComposerEvent.ResolveDuplicateRename || event is ComposerEvent.ResolveDuplicateRecord) {
+            val fromServer = state.value.askDuplicate?.fromServer == true
             state.update { it.copy(askDuplicate = null) }
+            // 발행 뒤 서버가 물었고 같은 기록으로 추가를 골랐으면 바로 다시 발행한다.
+            if (event is ComposerEvent.ResolveDuplicateRecord && fromServer) {
+                retryPublished?.let { again -> retryPublished = null; publish(again) }
+            }
         }
         if (event is ComposerEvent.DismissTemplateSheet) {
             state.update { it.copy(templateKeyword = null) }
@@ -329,7 +320,7 @@ class ComposePostViewModel(
         viewModelScope.launch {
             val detail = runCatching { blocks.getForCopy(com.arch.sns.core.domain.model.BlockId(frame.blockId)) }.getOrNull()
             if (detail == null) {
-                state.update { it.copy(errorMessage = "원작 블록을 불러오지 못했습니다") }
+                state.update { it.copy(errorMessage = "원작 기록을 불러오지 못했습니다") }
                 return@launch
             }
             val fields = detail.fields.map { field ->
@@ -358,6 +349,9 @@ class ComposePostViewModel(
     fun dismissLinkCandidates() {
         state.update { it.copy(linkCandidates = emptyList()) }
     }
+
+    /** 서버가 이름 중복을 물었을 때 다시 발행할 콜백(2026-11-10). */
+    private var retryPublished: (() -> Unit)? = null
 
     fun publish(onPublished: () -> Unit) {
         if (state.value.phase != ComposePhase.Ready) return
@@ -418,10 +412,12 @@ class ComposePostViewModel(
                                         keyword = clash.keyword,
                                         title = clash.title,
                                         existingId = existingId,
+                                        fromServer = true,
                                     ),
                                     errorMessage = null,
                                 )
                             }
+                            retryPublished = onPublished
                             return@launch
                         }
                     }
@@ -486,8 +482,8 @@ class ComposePostViewModel(
 
     private fun publishErrorMessage(code: String, fallback: String): String = when (code) {
         "invalid_block" -> "값이 맞지 않는 칸이 있습니다"
-        "name_taken" -> "이미 같은 이름의 블록이 있습니다"
-        "block_unavailable" -> "링크한 블록을 쓸 수 없습니다"
+        "name_taken" -> "이미 같은 이름의 기록이 있습니다"
+        "block_unavailable" -> "링크한 기록을 쓸 수 없습니다"
         "photo_missing" -> "사진을 다시 올려 주세요"
         "post_invalid" -> "글을 발행할 수 없습니다"
         "not_owner" -> "이 글을 수정할 수 없습니다"
@@ -551,7 +547,7 @@ class ComposePostViewModel(
         val found = mine.ifEmpty { blocks.findPublic(keyword, title) }
         when {
             found.isEmpty() ->
-                state.update { it.copy(errorMessage = "@$keyword ${title.ifBlank { "(타이틀 없음)" }} 블록을 찾지 못했습니다") }
+                state.update { it.copy(errorMessage = "@$keyword ${title.ifBlank { "(타이틀 없음)" }} 기록을 찾지 못했습니다") }
             found.size == 1 -> {
                 val hit = found.first()
                 dispatch(
@@ -617,18 +613,7 @@ class ComposePostViewModel(
 private fun com.arch.sns.core.domain.rules.RawField.toForm(existing: FieldForm?): FieldForm {
     val type = typeLabel?.let { com.arch.sns.core.domain.model.FieldType.parse(it) }
     val base = when {
-        type != null -> when (type) {
-            com.arch.sns.core.domain.model.FieldType.Text -> FieldForm(key, FieldKind.Text)
-            com.arch.sns.core.domain.model.FieldType.Link -> FieldForm(key, FieldKind.Link)
-            com.arch.sns.core.domain.model.FieldType.Items -> FieldForm(key, FieldKind.List)
-            com.arch.sns.core.domain.model.FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-            com.arch.sns.core.domain.model.FieldType.Number -> FieldForm(key, FieldKind.Number)
-            is com.arch.sns.core.domain.model.FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = type.max)
-            is com.arch.sns.core.domain.model.FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = type.code.label)
-            is com.arch.sns.core.domain.model.FieldType.Table -> FieldForm(key, FieldKind.Table, rows = type.rows, cols = type.cols)
-            com.arch.sns.core.domain.model.FieldType.Place -> FieldForm(key, FieldKind.Place)
-            com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
-        }
+        type != null -> type.toFieldForm(key)
         existing != null -> existing
         else -> FieldForm(key, FieldKind.Text)
     }

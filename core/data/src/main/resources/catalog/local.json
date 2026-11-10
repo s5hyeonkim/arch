@@ -213,9 +213,6 @@
       ]
     }
   ],
-  "links": [
-    {"id": "link-majorbar", "keyword": "방문", "name": "메이저바"}
-  ],
   "openingDraft": [
     {"type": "photo", "id": "draft-photo-1", "photoKey": "composer_hero"},
     {"type": "block", "id": "draft-block-1", "keyword": "시음"}

@@ -18,6 +18,25 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 
+/** 마이 헤더 수 한 칸. */
+data class ProfileStat(
+    val value: String,
+    val label: String,
+)
+
+/** 마이 취향 칩(태그 상위). */
+data class ProfileTaste(
+    val label: String,
+    val tone: String,
+)
+
+/** 마이 목록 필터(전체 / @키워드). */
+data class ProfileFilter(
+    val id: String,
+    val label: String,
+    val count: String?,
+)
+
 data class MyProfileUi(
     val handle: String,
     val displayName: String,

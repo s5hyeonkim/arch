@@ -110,7 +110,7 @@ internal fun SocialSnapshot.addReportNotice(
     if (notifications.any { it.id == id }) return this
     val detail = when (kind) {
         ReportTargetKind.Post -> "회원님의 글이 검토 중입니다"
-        ReportTargetKind.Block -> "회원님의 블록이 검토 중입니다"
+        ReportTargetKind.Block -> "회원님의 기록이 검토 중입니다"
         ReportTargetKind.Comment -> "회원님의 댓글이 검토 중입니다"
         ReportTargetKind.User -> "회원님의 프로필이 검토 중입니다"
     }
@@ -150,7 +150,7 @@ internal fun SocialSnapshot.seedNotices(now: Instant): SocialSnapshot {
         next = next.addCommentNotice(comment)
     }
     posts.forEach { post ->
-        post.blocks.forEach { block ->
+        next.blocksForPost(post).forEach { block ->
             val owner = next.ownerOf(block.id) ?: return@forEach
             if (owner != post.authorId) next = next.addLinkNotice(owner, post, block, post.createdAt)
         }
@@ -186,8 +186,8 @@ private fun StoredNotification.toApp(snapshot: SocialSnapshot): AppNotification?
             null,
         )
         NotificationKind.Comment -> Triple("댓글", "${name}님: $detail", null)
-        NotificationKind.BlockLink -> Triple("블록 링크", "${name}님이 $detail 을 링크했습니다", null)
-        NotificationKind.LinkedBlockChanged -> Triple("블록 변경", detail, null)
+        NotificationKind.BlockLink -> Triple("기록 링크", "${name}님이 $detail 을 링크했습니다", null)
+        NotificationKind.LinkedBlockChanged -> Triple("기록 변경", detail, null)
         NotificationKind.Report -> Triple("신고", detail, null)
     }
     return AppNotification(

@@ -90,7 +90,12 @@ internal fun blockRefLineAt(body: String, cursor: Int, refKeys: Set<String>): Pa
     val match = Regex("^#([^:\\s#]+)(?::(\\S+))?[ \t]+(@.*)$").find(text) ?: return null
     val key = match.groupValues[1]
     val label = match.groupValues[2]
-    if (!(label == "블록" || (label.isEmpty() && key in refKeys))) return null
+    // 자료형 이름 "기록"·"상위"(예전 "블록"도). 양식에 있으면 자료형 생략 줄도 허용.
+    if (!(label == "기록" || label == "상위" || label == "블록" ||
+            (label.isEmpty() && key in refKeys))
+    ) {
+        return null
+    }
     return (lineStart + match.groups[3]!!.range.first) to match.groupValues[3]
 }
 
@@ -147,7 +152,7 @@ internal fun BlockCandidateList(
             .background(colors.surfaceContainerLowest),
     ) {
         Text(
-            text = if (forRef) "가리킬 블록 고르기" else "기존 블록 불러오기",
+            text = if (forRef) "가리킬 기록 고르기" else "기존 기록 불러오기",
             color = colors.onSurfaceVariant,
             fontSize = 11.sp,
             letterSpacing = 0.5.sp,
@@ -189,7 +194,7 @@ internal fun BlockCandidateList(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (block.mine) "내 블록" else "공개 블록",
+                    text = if (block.mine) "내 기록" else "공개 기록",
                     color = colors.onSurfaceVariant,
                     fontSize = 11.sp,
                 )

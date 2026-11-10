@@ -38,6 +38,7 @@ fun ComposePostRoute(
                     photos = graph.photoUploader,
                     templates = graph.templates,
                     blocks = graph.blocks,
+                    ownerId = graph.currentUserId,
                     editPostId = editPostId,
                     placeSearch = graph.placeSearch,
                     modeStore = PrefsModeStore(appContext),

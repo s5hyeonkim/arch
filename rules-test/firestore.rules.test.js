@@ -186,6 +186,18 @@ describe("내 데이터", () => {
     await assertFails(updateDoc(meta, { allPostCount: 99 }));
   });
 
+  test("종류 색은 내 것만, colors 지도와 updatedAt만", async () => {
+    const mine = doc(as(ALICE), "users/alice/settings/keywordColors");
+    await assertSucceeds(setDoc(mine, { colors: { 시음: 3 }, updatedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(mine, { colors: { 영화: 5 }, updatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(getDoc(mine));
+    await assertFails(getDoc(doc(as(BOB), "users/alice/settings/keywordColors")));
+    await assertFails(setDoc(doc(as(BOB), "users/alice/settings/keywordColors"), { colors: {}, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(mine, { colors: { 시음: 3 }, updatedAt: serverTimestamp(), extra: 1 }));
+    await assertFails(setDoc(mine, { colors: "빨강", updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as(ALICE), "users/alice/settings/other"), { colors: {}, updatedAt: serverTimestamp() }));
+  });
+
   test("프로필은 앱이 직접 고치지 못한다(함수만)", async () => {
     await assertFails(updateDoc(doc(as(ALICE), "users/alice"), { name: "새 이름" }));
   });

@@ -114,18 +114,7 @@ object FormPersistence {
         return next
     }
 
-    private fun formOf(key: String, type: FieldType): FieldForm = when (type) {
-        FieldType.Text -> FieldForm(key, FieldKind.Text)
-        FieldType.Link -> FieldForm(key, FieldKind.Link)
-        FieldType.Items -> FieldForm(key, FieldKind.List)
-        FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-        FieldType.Number -> FieldForm(key, FieldKind.Number)
-        is FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = type.max)
-        is FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = type.code.label)
-        is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = type.rows, cols = type.cols)
-        FieldType.Place -> FieldForm(key, FieldKind.Place)
-        FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
-    }
+    private fun formOf(key: String, type: FieldType): FieldForm = type.toFieldForm(key)
 
     fun encode(forms: List<CuratorForm>): String = JSONArray().apply {
         forms.forEach { form ->

@@ -49,9 +49,9 @@ internal fun SaveTemplateSheet(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = if (alreadyExists) {
-                        "같은 키워드 양식이 있습니다. 이름을 바꾸거나, 없는 키만 더할 수 있습니다."
+                        "같은 종류 양식이 있습니다. 이름을 바꾸거나, 없는 키만 더할 수 있습니다."
                     } else {
-                        "키워드 이름을 정하면 다음 글에서 이 칸 구성이 채워집니다."
+                        "종류 이름을 정하면 다음 글에서 이 칸 구성이 채워집니다."
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,

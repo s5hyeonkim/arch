@@ -26,7 +26,12 @@ data class GraphBlock(
     /** 저장된 칸 원본(서버 모양 {key, type, value}). 편집할 때 고치지 않은 칸을 그대로 돌려보낸다. */
     val wire: List<Map<String, Any?>> = emptyList(),
     val mine: Boolean = true,
-)
+    /** 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). 작은 사진은 [GraphWire.thumbOf]. */
+    val photos: List<String> = emptyList(),
+) {
+    /** 대표 사진(첫 장). */
+    val cover: String? get() = photos.firstOrNull()
+}
 
 /** 블록 자료형 칸 하나. 한 칸이 여러 블록을 가리킬 수 있다. */
 data class GraphLink(val key: String, val targetIds: List<String>, val label: String = "")
@@ -39,9 +44,11 @@ data class Galaxy(
     val index: Int,
     val isField: Boolean,
     val clouds: List<Cloud>,
+    /** 은하 핵(2026-11-10): 최상위 부모 중 하위가 가장 많은 블록(상위가 없으면 링크가 가장 많은 블록). 구름에는 넣지 않고 은하 가운데. 들판은 없음. */
+    val core: GraphBlock? = null,
 ) {
-    val blocks: List<GraphBlock> get() = clouds.flatMap { it.ordered }
-    val size: Int get() = clouds.sumOf { it.ordered.size }
+    val blocks: List<GraphBlock> get() = listOfNotNull(core) + clouds.flatMap { it.ordered }
+    val size: Int get() = clouds.sumOf { it.ordered.size } + (if (core != null) 1 else 0)
 }
 
 /** 은하 안의 키워드 구름. [shells]는 보어 껍질(안쪽부터), [overflow]는 280개를 넘친 먼지. */
@@ -184,7 +191,17 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
                 .thenByDescending { g -> g.maxOf { it.updatedAt } }
                 .thenBy { g -> g.minOf { it.id } },
         )
-        val out = ordered.mapIndexed { i, g -> Galaxy(i, false, clouds(g)) }.toMutableList()
+        val out = ordered.mapIndexed { i, g ->
+            val core = g.filter { b -> parentOf(b)?.let { p -> g.any { it.id == p.id } } != true }
+                .sortedWith(
+                    compareByDescending<GraphBlock> { descendantCount(it) }
+                        .thenByDescending { linkCount(it) }
+                        .thenBy { it.createdAt }
+                        .thenBy { it.id },
+                )
+                .firstOrNull()
+            Galaxy(i, false, clouds(g.filter { it.id != core?.id }), core)
+        }.toMutableList()
         val loose = blocks.filter { it.id !in linked }
         if (loose.isNotEmpty()) out += Galaxy(out.size, true, clouds(loose))
         return out

@@ -25,9 +25,19 @@ fun RemoteImage(
     modifier: Modifier = Modifier,
     contentDescription: String? = "사진",
     contentScale: ContentScale = ContentScale.Crop,
+    /**
+     * 작은 사진을 먼저 쓴다(피드·목록, 2026-11-10). Storage의 `x.jpg`면 `x_t.jpg`(긴 변 720px)를 받고,
+     * 없으면(예전 글) 원본으로 돌아간다.
+     */
+    thumb: Boolean = false,
 ) {
-    val model by produceState<Any?>(initialValue = localModel(path) ?: StorageUrls.cached(path), path) {
-        if (value == null) value = StorageUrls.resolve(path)
+    val thumbPath = if (thumb) thumbOf(path) else null
+    val model by produceState<Any?>(
+        initialValue = localModel(path) ?: thumbPath?.let { StorageUrls.cached(it) } ?: StorageUrls.cached(path),
+        path,
+        thumb,
+    ) {
+        if (value == null) value = thumbPath?.let { StorageUrls.resolve(it) } ?: StorageUrls.resolve(path)
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
         val current = model
@@ -42,6 +52,10 @@ fun RemoteImage(
     }
 }
 
+/** Storage 사진의 작은 사진 경로. 기기 파일이거나 jpg가 아니면 null. */
+fun thumbOf(path: String): String? =
+    if (path.startsWith("users/") && path.endsWith(".jpg") && !path.endsWith("_t.jpg")) path.removeSuffix(".jpg") + "_t.jpg" else null
+
 private fun localModel(path: String): Any? = when {
     path.startsWith("content://") || path.startsWith("file://") -> path
     path.startsWith("/") && File(path).isFile -> File(path)
@@ -54,12 +68,15 @@ private object StorageUrls {
 
     fun cached(path: String): String? = urls[path]
 
+    private val missing = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     suspend fun resolve(path: String): String? {
         urls[path]?.let { return it }
+        if (path in missing) return null
         // Firebase를 쓰지 않는 실행(예시 데이터 모드)에서는 Storage가 없다.
         val url = runCatching {
             FirebaseStorage.getInstance().reference.child(path).downloadUrl.await().toString()
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: run { missing += path; return null }
         urls[path] = url
         return url
     }

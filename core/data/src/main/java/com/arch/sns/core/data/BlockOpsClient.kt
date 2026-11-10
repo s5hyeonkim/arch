@@ -72,21 +72,18 @@ class LocalBlockOps(
         if (!owns(blockId)) return BlockOpsResult.Err("not_owner", "not owner")
         LocalBlockOverrides.putTitle(blockId, trimmed)
         if (fields.isNotEmpty()) LocalBlockOverrides.putFields(blockId, fields)
-        val filled = fields.map { it.toFilledField() }
         store.update { snap ->
-            snap.copy(
-                posts = snap.posts.map { post ->
-                    post.copy(
-                        blocks = post.blocks.map { block ->
-                            if (block.id != blockId) block
-                            else block.copy(
-                                title = trimmed,
-                                fields = if (filled.isNotEmpty()) filled else block.fields,
-                            )
-                        },
-                    )
+            val indexed = snap.ensureBlockIndex()
+            val current = indexed.blocks[blockId] ?: return@update indexed
+            val updated = current.copy(
+                title = trimmed,
+                fields = if (fields.isNotEmpty()) {
+                    fields.map { it.toFilledField().toDomainField() }
+                } else {
+                    current.fields
                 },
             )
+            indexed.copy(blocks = indexed.blocks + (blockId to updated))
         }
         return BlockOpsResult.Ok(version = 1)
     }
@@ -101,13 +98,11 @@ class LocalBlockOps(
         if (preview) return BlockOpsResult.Ok(foreignLinkCount = foreign)
         LocalBlockOverrides.putVisibility(blockId, visibility)
         store.update { snap ->
-            snap.copy(
-                posts = snap.posts.map { post ->
-                    post.copy(
-                        blocks = post.blocks.map { block ->
-                            if (block.id == blockId) block.copy(visibility = visibility) else block
-                        },
-                    )
+            val indexed = snap.ensureBlockIndex()
+            if (blockId !in indexed.blocks) return@update indexed
+            indexed.copy(
+                blocks = indexed.blocks.mapValues { (id, block) ->
+                    if (id == blockId) block.copy(visibility = visibility.toDomain()) else block
                 },
             )
         }
@@ -119,33 +114,31 @@ class LocalBlockOps(
         val foreign = foreignCount(blockId)
         if (preview) return BlockOpsResult.Ok(foreignLinkCount = foreign)
         LocalBlockOverrides.markDeleted(blockId)
-        store.update { snap ->
-            snap.copy(
-                posts = snap.posts.map { post ->
-                    post.copy(
-                        blocks = post.blocks.filterNot { it.id == blockId },
-                        frames = post.frames.filterNot { it.blockId == blockId },
-                    )
-                },
-            )
-        }
+        store.update { snap -> snap.removeBlockIds(setOf(blockId)) }
         return BlockOpsResult.Ok(foreignLinkCount = foreign)
     }
 
     private fun owns(blockId: String): Boolean {
         if (LocalBlockOverrides.isDeleted(blockId)) return false
         val me = store.currentUserId
-        val inStore = store.current().posts.any { post ->
-            post.authorId == me && post.blocks.any { it.id == blockId }
-        }
-        if (inStore) return true
+        val snap = store.current().ensureBlockIndex()
+        val owned = snap.blockOrNull(blockId)?.let { block ->
+            val owner = block.ownerId.value.ifBlank { null } ?: snap.ownerOf(blockId)
+            owner == me
+        } == true
+        if (owned) return true
         return com.arch.sns.core.domain.composer.FakeComposerData.myBlocks.any { it.id.value == blockId }
     }
 
     private fun foreignCount(blockId: String): Int {
         val me = store.currentUserId
-        return store.current().posts.count { post ->
-            post.authorId != me && post.blocks.any { it.id == blockId }
+        val snap = store.current().ensureLinkIndex()
+        val linkedPostIds = snap.linksForBlock(blockId).map { it.postId.value }.toSet()
+        if (linkedPostIds.isNotEmpty()) {
+            return snap.posts.count { it.id in linkedPostIds && it.authorId != me }
+        }
+        return snap.posts.count { post ->
+            post.authorId != me && post.refersToBlock(blockId)
         }
     }
 }
@@ -177,7 +170,7 @@ class CallableBlockOps(
             "setBlockVisibility",
             mapOf(
                 "blockId" to blockId,
-                "visibility" to if (visibility == Visibility.Public) "public" else "private",
+                "visibility" to visibility.toWire(),
                 "preview" to preview,
             ),
         ) { map ->

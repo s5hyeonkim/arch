@@ -2,6 +2,7 @@ package com.arch.sns.feature.graph
 
 import androidx.compose.ui.graphics.Color
 import com.arch.sns.core.domain.graph.ConnectionGraph
+import com.arch.sns.core.designsystem.KeywordPalette
 import com.arch.sns.core.domain.graph.GraphBlock
 
 /** 연결 화면 전용 색(디자인 시스템 "연결 화면" 토큰). 어두운 캔버스 위에서 읽히게 밝힌 키워드 색. */
@@ -13,14 +14,18 @@ object GraphColors {
     val muted = Color(0xFF9AA6C4)
     val edge = Color(0xFFC8D4F0)
     val fallback = Color(0xFFC9D2EA)
-    private val palette = listOf(
-        Color(0xFFF2A98E), Color(0xFFB7A6F0), Color(0xFFE8C77A), Color(0xFF8FD3AE), Color(0xFF86C2F2),
-        Color(0xFFF29BB8), Color(0xFFC6E27E), Color(0xFFF3CF9E), Color(0xFF9FE0DA), Color(0xFFD7B3F2),
-    )
+    /**
+     * 내가 고른 종류 색(종류 → 차례 번호). 피드와 같은 색표([KeywordPalette], 2026-11-10)에 둔다.
+     */
+    var assigned: Map<String, Int>
+        get() = KeywordPalette.assigned
+        set(value) { KeywordPalette.assigned = value }
 
-    /** 키워드마다 늘 같은 색(어느 은하에 있든 같다). */
-    fun keyword(keyword: String): Color =
-        if (keyword.isBlank()) fallback else palette[(keyword.hashCode() and 0x7fffffff) % palette.size]
+    /** 키워드마다 늘 같은 색. 피드의 키워드 파스텔과 같은 10색(2026-11-10). */
+    fun keyword(keyword: String): Color = if (keyword.isBlank()) fallback else KeywordPalette.color(keyword)
+
+    /** 차례 번호의 색(색 고르기 판). */
+    fun swatch(index: Int): Color = KeywordPalette.colors[index.coerceIn(0, KeywordPalette.colors.size - 1)]
 }
 
 /** 원자 보기의 전자 하나(칸). 링크 칸이면 [targets]가 있다. */
@@ -63,7 +68,7 @@ fun atomOf(state: GraphUiState): Atom? {
             val targets = r.targets.mapNotNull { graph.byId[it] }
             val text = when {
                 r.kind == "block" && targets.isNotEmpty() -> refText(targets)
-                r.kind == "block" -> r.text.ifBlank { "블록 고르기" }
+                r.kind == "block" -> r.text.ifBlank { "기록 고르기" }
                 else -> r.text.ifBlank { "값" }
             }
             electrons += Electron(r.key.ifBlank { "키" }, text, targets, i, bad = r.key.isBlank() || (bad != null && bad == r.key.trim()), unverified = r.kind == "block" && targets.isEmpty() && r.text.isNotBlank())

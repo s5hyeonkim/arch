@@ -74,4 +74,27 @@ class BlockRulesTest {
         assertTrue(PostRules.check("", "", 10, 0).isEmpty())
         assertEquals(listOf(PostProblem.TooManyPhotos), PostRules.check("", "", 11, 0))
     }
+
+    @Test
+    fun `상위 칸은 하나만`() {
+        val draft = BlockDraft(
+            keyword = "방문",
+            title = "메이저바",
+            fields = listOf(
+                RawField("여행", "상위", "@여행 스코틀랜드"),
+                RawField("소속", "상위", "@여행 에딘버러"),
+            ),
+        )
+        val bad = BlockRules.check(draft, emptyList()) as BlockCheck.Invalid
+        assertTrue(bad.problems.any { it is BlockProblem.TooManyParents })
+    }
+
+    @Test
+    fun `상위 한 칸은 통과한다`() {
+        val ok = BlockRules.check(
+            BlockDraft("방문", "메이저바", listOf(RawField("여행", "상위", "@여행 스코틀랜드"))),
+            emptyList(),
+        ) as BlockCheck.Ok
+        assertEquals(FieldType.Parent, ok.fields.single().type)
+    }
 }

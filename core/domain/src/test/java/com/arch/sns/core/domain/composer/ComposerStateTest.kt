@@ -238,6 +238,35 @@ class ComposerStateTest {
     }
 
     @Test
+    fun scenario8_duplicateNameAddsAsSameRecord() {
+        val open = ComposerState(
+            templates = listOf(tasting),
+            ownedBlocks = listOf(OwnedBlock("blk_mine_1", "시음", "글렌그란트")),
+        )
+        val asked = Composer.reduce(
+            open,
+            ComposerEvent.EditBody(
+                """
+                @시음 글렌그란트
+                #바틀명:텍스트 글렌그란트
+                #점수:점수(5) 4.5
+
+                다음
+                """.trimIndent() + "\n",
+            ),
+        )
+        val added = Composer.reduce(asked.state, ComposerEvent.ResolveDuplicateRecord("시음", "글렌그란트"))
+        assertTrue(added.state.pending is Pending.Notice)
+        val frame = added.state.frames.filterIsInstance<DraftFrame.PublishedBlock>().single()
+        assertTrue(frame.asRecord)
+        assertEquals("글렌그란트", frame.title)
+        // 발행 뒤 서버가 물은 경우: 이름이 같은 새 블록 장을 같은 기록으로 표시만 한다.
+        val plain = added.state.copy(pending = null, frames = added.state.frames.map { (it as? DraftFrame.PublishedBlock)?.copy(asRecord = false) ?: it })
+        val marked = Composer.reduce(plain, ComposerEvent.ResolveDuplicateRecord("시음", "글렌그란트"))
+        assertTrue(marked.state.frames.filterIsInstance<DraftFrame.PublishedBlock>().single().asRecord)
+    }
+
+    @Test
     fun scenario8_duplicateNameRenameMarksTheTitle() {
         val open = ComposerState(
             templates = listOf(tasting),

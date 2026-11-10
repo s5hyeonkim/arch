@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,19 +63,31 @@ import kotlin.math.min
 fun GraphRoute(
     repository: GraphRepository,
     author: String,
+    /** 새 블록 만들기 화면 열기. 하위 블록 추가면 부모 id. */
+    onNewBlock: (parentId: String?) -> Unit,
+    /** 새 블록 화면에서 발행하고 돌아왔을 때 그 블록을 원자 보기로 연다. */
+    focusRequest: String? = null,
+    onFocusConsumed: () -> Unit = {},
     topBar: @Composable (onNewBlock: () -> Unit) -> Unit,
+    placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
 ) {
     val vm = viewModel<GraphViewModel>(factory = viewModelFactory { initializer { GraphViewModel(repository) } })
     val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(focusRequest) {
+        focusRequest?.let { vm.open(it); onFocusConsumed() }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGraphPlaceSearch provides placeSearch) {
     Column(Modifier.fillMaxSize().background(GraphColors.canvas)) {
-        topBar { vm.startNew() }
-        GraphScreen(state, vm, author, Modifier.weight(1f))
+        // 전체 화면이면 상단 바를 가리고 캔버스가 상태 표시줄 아래부터 쓴다.
+        if (!state.immersive) topBar { onNewBlock(null) }
+        GraphScreen(state, vm, author, onNewBlock, Modifier.weight(1f).then(if (state.immersive) Modifier.statusBarsPadding() else Modifier))
+    }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifier: Modifier = Modifier) {
+fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBlock: (String?) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     // 기기 설정 "애니메이션 줄이기"면 돌지 않고 흐르는 점도 그리지 않는다.
@@ -87,6 +100,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
     val atomT = remember { mutableFloatStateOf(0f) }
     var size by remember { mutableStateOf(0f to 0f) }
     var fitted by remember { mutableStateOf(false) }
+    // 전체 화면을 켠 뒤 캔버스 크기가 바뀌면 전체를 맞춘다.
+    var fitPending by remember { mutableStateOf(false) }
     var counts by remember { mutableStateOf(Triple(0, 0, 0)) }
     var cardH by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -119,6 +134,20 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
         camera.s = min(w / (b[2] - b[0]), h / (b[3] - b[1])) * 0.92f
     }
 
+    /** 축소 한계: 전체 맞춤 배율의 절반(0.02보다 작아질 때만). 블록이 아주 많아도 끝까지 축소된다. */
+    LaunchedEffect(state.layout, size) {
+        val (w, h) = size
+        if (w > 0f) {
+            val b = state.layout.bounds()
+            val full = min(w / (b[2] - b[0]), h / (b[3] - b[1])) * 0.92f
+            camera.minS = min(0.02f, full * 0.5f)
+        }
+    }
+
+    LaunchedEffect(size, fitPending) {
+        if (fitPending && size.first > 0f) { fitAll(); fitPending = false }
+    }
+
     fun fitFirst() {
         val (w, h) = size
         val g = state.layout.galaxies.firstOrNull() ?: return
@@ -138,6 +167,14 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
             } else fitFirst()
             fitted = true
         }
+    }
+
+    // 기록을 지우면(2026-11-10) 배치가 새로 계산돼 은하 자리가 바뀐다. 카메라가 빈 곳을 보지 않게 전체를 맞춰 보인다.
+    var lastCount by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(state.layout) {
+        val n = state.layout.blocks.size
+        if (fitted && lastCount >= 0 && n in 1 until lastCount && size.first > 0f) fitAll()
+        lastCount = n
     }
 
     // 위치 보기: 그 블록을 가운데, 화면에 블록이 20개 안팎 보이게(0.4초).
@@ -165,7 +202,6 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
         when {
             atom != null -> {
                 val records = state.graph.sameRecords(atom.core).takeIf { state.edit == null }.orEmpty()
-                val prev = records.getOrNull(records.indexOfFirst { it.id == atom.core.id } - 1)?.fields?.associate { it.key to it.text }.orEmpty()
                 AtomView(
                     atom = atom,
                     atomT = atomT,
@@ -174,9 +210,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
                     hideOthers = state.hideOthers,
                     editing = state.edit != null,
                     activeRow = state.edit?.active,
-                    previous = prev,
                     topPad = cardH + 24 * density,
-                    bottomPad = (if (state.edit != null) size.second * 0.5f else if (records.isNotEmpty()) 96 * density else 36 * density),
+                    bottomPad = (if (state.edit != null) size.second * 0.5f else if (records.isNotEmpty()) 150 * density else 36 * density),
                     onTap = { t ->
                         when (t) {
                             AtomTap.Core -> vm.openSheet(atom.core.id)
@@ -193,18 +228,21 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
                     canBack = state.history.isNotEmpty(),
                     editing = state.edit != null,
                     onBack = vm::back,
-                    onEdit = { vm.startEdit() },
                     onLocate = { vm.locate(atom.core.id) },
+                    onDelete = { vm.askDelete(atom.core.id) },
                     onClose = vm::closeFocus,
                     onOpen = vm::open,
                     onSheet = { vm.openSheet(atom.core.id) },
                     modifier = Modifier.padding(12.dp).fillMaxWidth().onSizeChanged { cardH = it.height },
+                    onKeywordColor = { vm.setKeywordColor(atom.core.keyword, it) },
                 )
                 if (records.isNotEmpty()) {
-                    RecordLine(records, atom.core.id, vm::open, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 34.dp))
+                    // 아래 개수 줄(상위·하위·링크)과 겹치지 않게 그 위로(2026-11-10).
+                    RecordLine(records, atom.core.id, vm::open, Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 48.dp))
                 }
                 val (up, down, links) = atomCounts(state.graph, atom.core)
-                Hud("상위 $up · 하위 $down · 링크 $links", Modifier.align(Alignment.BottomStart))
+                // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
+                Hud("상위 $up · 하위 $down · 링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) " · 숨김" else "", Modifier.align(Alignment.BottomStart))
             }
             searchView != null || state.search != null -> {
                 if (searchView != null) {
@@ -224,7 +262,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
                 SearchBar(state.search ?: SearchState(), vm::query, vm::searchBack, vm::closeSearch, Modifier.padding(12.dp).fillMaxWidth())
             }
             state.loading -> Unit
-            state.graph.blocks.isEmpty() -> EmptyState(vm::startNew, Modifier.align(Alignment.Center))
+            state.graph.blocks.isEmpty() -> EmptyState({ onNewBlock(null) }, Modifier.align(Alignment.Center))
             else -> {
                 Universe(
                     graph = state.graph,
@@ -248,7 +286,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
                         Text(" 찾기", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
-                Hud("블록 ${counts.first} · 무리 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
+                Hud("기록 ${counts.first} · 묶음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
             }
         }
         // 보기 버튼(오른쪽 아래): 회전 멈추기, 다른 블록 숨기기(원자 보기) 또는 전체 보기.
@@ -256,16 +294,40 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
         if (showControls) {
             val hasRecords = atom != null && state.graph.sameRecords(atom.core).isNotEmpty()
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (hasRecords) 104.dp else 40.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (hasRecords) 156.dp else 40.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 멈추기" else "다시 돌리기", !state.rotating, vm::toggleRotate)
                 if (atom != null) {
-                    ViewButton(GraphIcons.Eye, if (state.hideOthers) "다른 블록 보이기" else "다른 블록 숨기기", state.hideOthers, vm::toggleHide)
-                } else {
-                    ViewButton(GraphIcons.Fit, "전체 보기", false) { fitAll() }
+                    ViewButton(GraphIcons.Eye, if (state.hideOthers) "다른 기록 보이기" else "다른 기록 숨기기", state.hideOthers, vm::toggleHide)
+                }
+                // 전체 화면(2026-11-10): 켜면 상단 바까지 가리고(우주 보기면 전체를 맞춰 보임), 다시 누르면 상단 바가 돌아온다.
+                ViewButton(if (state.immersive) GraphIcons.Shrink else GraphIcons.Fit, if (state.immersive) "전체 화면 끄기" else "전체 화면", state.immersive) {
+                    if (!state.immersive && atom == null) fitPending = true
+                    vm.toggleImmersive()
                 }
             }
+        }
+        // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
+        var introSeen by remember { mutableStateOf(sampleIntroSeen(context)) }
+        val sample = if (!introSeen && !state.loading && state.focus == null && state.edit == null) sampleRoot(state.graph) else null
+        if (sample != null) {
+            SampleIntro(
+                sample,
+                onShow = { markSampleIntroSeen(context); introSeen = true; vm.open(sample.id) },
+                onSkip = { markSampleIntroSeen(context); introSeen = true },
+            )
+        }
+        state.alert?.let { msg ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = vm::dismissAlert,
+                title = { Text("저장하지 못했어요", fontSize = 16.sp) },
+                text = { Text(msg, fontSize = 13.sp) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
+            )
+        }
+        state.confirmDelete?.let { id ->
+            state.graph.byId[id]?.let { b -> DeleteDialog(b, state.graph, onCancel = vm::cancelDelete, onDelete = vm::deleteBlock) }
         }
         state.toast?.let {
             Text(
@@ -292,28 +354,26 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, modifie
                 graph = state.graph,
                 block = sheetBlock,
                 author = author,
-                full = sheetState.currentValue == SheetValue.Expanded,
                 onOpen = { id -> vm.closeSheet(); vm.open(id) },
-                onEdit = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit() },
-                onParent = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(upFirst = true) },
-                onAddChild = { vm.closeSheet(); vm.startNew(sheetBlock.id) },
-                onClose = vm::closeSheet,
+                // 시트가 전체 화면이면 편집도 전체 화면으로(2026-11-10).
+                onEdit = {
+                    val full = sheetState.currentValue == SheetValue.Expanded
+                    vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(full = full)
+                },
+                onAddChild = { vm.closeSheet(); onNewBlock(sheetBlock.id) },
             )
         }
     }
 
-    // 편집 칸: 블록 시트와 같이 끌어 올리면 전체 화면, 내리면 닫힘(고친 게 있으면 묻는다).
+    // 편집 칸(2026-11-10): 위로 끌면 전체 화면, 아래로 끌어 내리면 저장하지 않고 닫힌다(묻지 않음).
+    // 기록 시트가 전체 화면일 때 편집을 누르면 처음부터 전체 화면.
     val draft = state.edit
     if (draft != null) {
-        val dirty by rememberUpdatedState(draft.dirty && (!draft.isNew || draft.title.isNotBlank() || draft.rows.any { it.kind != "parent" }))
-        val editState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-            confirmValueChange = { v ->
-                if (v == SheetValue.Hidden && dirty) { vm.requestCloseEdit(); false } else true
-            },
-        )
+        // 처음 열 때 정한다: 전체 화면으로 열면 절반 단계를 건너뛴다(시트가 여는 애니메이션이 expand()를 덮어써서, 상태를 처음부터 정한다).
+        val startFull = remember(draft.blockId) { draft.full }
+        val editState = androidx.compose.runtime.key(draft.blockId, startFull) { rememberModalBottomSheetState(skipPartiallyExpanded = startFull) }
         ModalBottomSheet(
-            onDismissRequest = { vm.requestCloseEdit() },
+            onDismissRequest = { vm.discardEdit() },
             sheetState = editState,
             containerColor = Paper.bg,
             scrimColor = Color.Transparent,

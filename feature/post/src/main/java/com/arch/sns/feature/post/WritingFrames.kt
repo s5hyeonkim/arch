@@ -95,7 +95,7 @@ internal fun WritingStage(
         if (frame == null) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 EmptyAddButton("사진", "+", photoEnabled, onAddPhoto, Modifier.weight(1f))
-                EmptyAddButton("블록", "@", blockEnabled, onAddBlock, Modifier.weight(1f))
+                EmptyAddButton("기록", "@", blockEnabled, onAddBlock, Modifier.weight(1f))
             }
             return@HorizontalPager
         }

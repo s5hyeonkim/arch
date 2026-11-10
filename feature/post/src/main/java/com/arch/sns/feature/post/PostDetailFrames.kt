@@ -17,8 +17,8 @@ fun Post.frameChips(): List<FrameChip> = displayFrames().map { frame ->
             FrameChip(
                 id = frame.id,
                 label = when {
-                    block == null -> "블록"
-                    block.unavailable -> "볼 수 없는 블록"
+                    block == null -> "기록"
+                    block.unavailable -> "볼 수 없는 기록"
                     else -> "@${block.keyword} ${block.title}".trim()
                 },
                 isPhoto = false,

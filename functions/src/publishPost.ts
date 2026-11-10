@@ -14,7 +14,20 @@ type FieldType =
   | { kind: "place" }
   | { kind: "block" }
   /** 상위 자료형: 이 블록이 속한 블록 하나(2026-11-09). 값 모양은 블록 자료형과 같다. */
-  | { kind: "parent" };
+  | { kind: "parent" }
+  /** 날짜(2026-11-10). 값은 `YYYY/MM/DD` 글자. */
+  | { kind: "date" };
+
+/** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
+export function dateValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  const ok = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  return ok ? `${m[1]}/${String(mo).padStart(2, "0")}/${String(d).padStart(2, "0")}` : null;
+}
 
 /** 예전에 쓰던 pct·num·pairs도 받아 db.md 이름으로 저장한다. 검색 색인 꼬리표는 바꾸지 않는다. */
 export function storedFields(fields: PublishField[]): PublishField[] {
@@ -27,6 +40,7 @@ export function storedFields(fields: PublishField[]): PublishField[] {
       return { ...field, type: { kind: "table", rows: type.rows ?? 2, cols: type.cols ?? 4 } };
     }
     if (type.kind === "place") return { ...field, type: { kind: "place" }, value: placeValue(field.value) };
+    if (type.kind === "date") return { ...field, type: { kind: "date" }, value: dateValue(field.value) };
     if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
     return field;
@@ -190,6 +204,8 @@ type PublishFrame =
       fields: PublishField[];
       /** 복사해 고친 블록이면 원작 블록 id. */
       forkOf?: string;
+      /** 이름이 같은 내 블록이 있어도 같은 기록으로 추가(2026-11-10). */
+      asRecord?: boolean;
     }
   | { kind: "link"; blockId: string };
 
@@ -201,7 +217,7 @@ type PublishRequest = {
   frames: PublishFrame[];
 };
 
-type WireBlock = { id: string; keyword: string; title: string; fields: PublishField[]; forkOf?: string };
+type WireBlock = { id: string; keyword: string; title: string; fields: PublishField[]; forkOf?: string; asRecord?: boolean };
 
 /**
  * api.md 발행 요청. frames는 `{photo}` 또는 `{block}`, 새로 발행하는 블록은 `blocks`에 있다.
@@ -232,13 +248,12 @@ export function sameTemplate(stored: TemplateField[], next: TemplateField[]): bo
   return norm(stored) === norm(next);
 }
 
-/** 키워드 규칙(명세 "키워드"): 글자로 시작, 20자까지, 띄어쓰기와 # @ , : 없음. */
+/** 키워드 규칙(명세 "키워드"): 20자까지, 띄어쓰기와 # @ , : 없음. 숫자로 시작하거나 숫자만이어도 된다(2026-11-11). */
 export function keywordProblem(keyword: string): string | null {
   const k = keyword.trim();
   if (!k) return "keyword_empty";
   if ([...k].length > 20) return "keyword_long";
   if (/[\s#@,:]/.test(k)) return "keyword_char";
-  if (!/^\p{L}/u.test(k)) return "keyword_start";
   return null;
 }
 
@@ -351,6 +366,7 @@ export function readPublishRequest(data: unknown): PublishRequest {
         title: block.title,
         fields: block.fields as PublishField[],
         ...(typeof block.forkOf === "string" ? { forkOf: block.forkOf } : {}),
+        ...(block.asRecord === true ? { asRecord: true } : {}),
       });
     }
   }
@@ -377,6 +393,7 @@ export function readPublishRequest(data: unknown): PublishRequest {
           title: owned.title,
           fields: owned.fields,
           ...(owned.forkOf ? { forkOf: owned.forkOf } : {}),
+          ...(owned.asRecord ? { asRecord: true } : {}),
         });
       } else {
         frames.push({ kind: "link", blockId: frame.block });
@@ -516,7 +533,7 @@ export const publishPost = onCall({ region: REGION }, async (request) => {
     const nameKey = `${uid}_${frame.keyword}_${frame.title}`;
     const nameRef = db.collection("blockNames").doc(nameKey);
     const nameSnap = await nameRef.get();
-    if (nameSnap.exists && nameSnap.get("blockId") !== blockId) {
+    if (nameSnap.exists && nameSnap.get("blockId") !== blockId && !frame.asRecord) {
       throw fail("already-exists", "name_taken", {
         items: [{ blockId, existingBlockId: nameSnap.get("blockId") }],
       });

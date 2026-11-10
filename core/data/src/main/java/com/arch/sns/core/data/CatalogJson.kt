@@ -3,7 +3,6 @@ package com.arch.sns.core.data
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
-import com.arch.sns.core.model.LinkBlock
 import com.arch.sns.core.model.Note
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
@@ -15,7 +14,6 @@ import java.time.temporal.ChronoUnit
 internal data class CatalogFile(
     val curators: List<User>,
     val forms: List<CatalogForm>,
-    val links: List<LinkBlock>,
     val opening: List<CatalogDraft>,
     val notes: List<CatalogNote>,
     val people: List<User>,
@@ -108,9 +106,6 @@ internal object CatalogJson {
             curators = root.objects("curators").map { it.user() },
             forms = root.objects("forms").map { form ->
                 CatalogForm(form.str("keyword"), form.objects("fields").map { it.fieldForm() })
-            },
-            links = root.objects("links").map { link ->
-                LinkBlock(link.str("id"), link.str("keyword"), link.str("name"))
             },
             opening = root.objects("openingDraft").map { frame ->
                 when (frame.str("type")) {

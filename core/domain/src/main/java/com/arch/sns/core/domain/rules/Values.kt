@@ -26,7 +26,9 @@ object Values {
             // 본문에는 이름만. 고른 장소의 주소·좌표는 작성 상태(ComposerState.places)가 따로 붙인다.
             FieldType.Place -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.Place(text))
             // 본문에는 `@키워드 타이틀` 글자만. 고른 블록의 id는 작성 상태(ComposerState.blockRefs)가 따로 붙인다.
-            FieldType.BlockRef -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.BlockRef(text))
+            FieldType.BlockRef, FieldType.Parent ->
+                if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.BlockRef(text))
+            FieldType.Date -> date(text)?.let { ValueResult.Ok(FieldValue.Date(it)) } ?: fail(ValueError.NotADate)
         }
     }
 
@@ -46,6 +48,44 @@ object Values {
         is FieldValue.Pairs -> value.pairs.joinToString(", ") { (k, v) -> "$k=($v)" }
         is FieldValue.Place -> value.name
         is FieldValue.BlockRef -> value.label
+        is FieldValue.Date -> value.value
+    }
+
+    private val dateParts = Regex("""^(\d{4})[.\-/ ]\s*(\d{1,2})[.\-/ ]\s*(\d{1,2})\.?$""")
+    private val dateCompact = Regex("""^(\d{4})(\d{2})(\d{2})$""")
+
+    /**
+     * 날짜를 치는 동안 `/`를 넣는다(2026-11-10). 숫자만 쳐도 `2025` → `2025/`, `202504` → `2025/04/`, `20250403` → `2025/04/03`.
+     * `.`·`-`은 `/`로 바꾼다. [adding]이 false(지우는 중)면 끝에 `/`를 붙이지 않아 지울 수 있다.
+     */
+    fun typingDate(raw: String, adding: Boolean): String {
+        val limits = intArrayOf(4, 2, 2)
+        val out = StringBuilder()
+        var seg = 0
+        var len = 0
+        for (ch in raw) {
+            val c = if (ch == '.' || ch == '-') '/' else ch
+            if (c == '/') {
+                if (len > 0 && seg < 2) { out.append('/'); seg++; len = 0 }
+                continue
+            }
+            if (!c.isDigit()) continue
+            if (len == limits[seg]) {
+                if (seg == 2) continue
+                out.append('/'); seg++; len = 0
+            }
+            out.append(c); len++
+        }
+        if (adding && seg < 2 && len == limits[seg] && !raw.endsWith("/") ) out.append('/')
+        return out.toString()
+    }
+
+    /** `2025.4.3`, `2025-04-03`, `2025/4/3`, `20250403` → `2025/04/03`. 없는 날짜면 null(2026-11-10). */
+    fun date(text: String): String? {
+        val m = dateParts.matchEntire(text.trim()) ?: dateCompact.matchEntire(text.trim()) ?: return null
+        val (y, mo, d) = m.destructured
+        val day = runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull() ?: return null
+        return "%04d/%02d/%02d".format(day.year, day.monthValue, day.dayOfMonth)
     }
 
     private fun plain(number: Double): String = BigDecimal.valueOf(number).stripTrailingZeros().toPlainString()
@@ -150,4 +190,5 @@ enum class ValueError(val code: String) {
     TooMany("too_many"),
     PairCount("pair_count"),
     NotAUrl("not_a_url"),
+    NotADate("not_a_date"),
 }

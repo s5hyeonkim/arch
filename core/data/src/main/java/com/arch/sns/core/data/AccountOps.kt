@@ -208,23 +208,25 @@ class CallableAccountOps(
 
 internal fun deletionPreview(snapshot: SocialSnapshot): DeletionPreview {
     val me = snapshot.currentUserId
-    val myBlockIds = snapshot.posts
-        .filter { it.authorId == me }
-        .flatMap { it.blocks }
-        .map { it.id }
+    val indexed = snapshot.ensureBlockIndex()
+    val myBlockIds = indexed.allBlocks()
+        .filter { block ->
+            val owner = block.ownerId.value.ifBlank { null } ?: indexed.ownerOf(block.id.value)
+            owner == me
+        }
+        .map { it.id.value }
         .toSet()
-    val foreignPosts = snapshot.posts.filter { post ->
-        post.authorId != me && post.linksBlock(myBlockIds)
+    val withLinks = indexed.ensureLinkIndex()
+    val foreignLinks = withLinks.links.filter { link ->
+        link.blockId.value in myBlockIds &&
+            withLinks.posts.find { it.id == link.postId.value }?.authorId?.let { it != me } == true
     }
-    val linked = foreignPosts
-        .flatMap { post -> post.blocks.map { it.id } + post.frames.mapNotNull { it.blockId } }
-        .filter { it in myBlockIds }
-        .toSet()
+    val foreignPosts = foreignLinks.map { it.postId.value }.toSet().mapNotNull { id ->
+        withLinks.posts.find { it.id == id }
+    }
+    val linked = foreignLinks.map { it.blockId.value }.toSet()
     return DeletionPreview(foreignPosts.size, linked.size)
 }
-
-private fun StoredPost.linksBlock(ids: Set<String>): Boolean =
-    blocks.any { it.id in ids } || frames.any { it.blockId != null && it.blockId in ids }
 
 private fun accountCode(error: FirebaseFunctionsException): String {
     val message = error.reason().orEmpty()

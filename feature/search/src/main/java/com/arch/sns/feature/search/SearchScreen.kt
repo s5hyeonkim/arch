@@ -488,7 +488,7 @@ private fun QueryField(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "@키워드, #키, 아이디로 찾기",
+                        text = "@종류, #키, 아이디로 찾기",
                         color = colors.outlineVariant,
                         fontSize = 15.sp,
                         maxLines = 1,
@@ -636,7 +636,8 @@ private fun FilterSheet(
                                 FieldKind.List -> "항목 (예: 복숭아)"
                                 FieldKind.Table -> "키=값 (예: 크기=M)"
                                 FieldKind.Place -> "동네 (예: 성수동)"
-                                FieldKind.BlockRef -> "가리킨 블록 이름"
+                                FieldKind.BlockRef, FieldKind.Parent -> "가리킨 기록 이름"
+                                FieldKind.Date -> "날짜 앞부분 (예: 2025/04)"
                                 else -> "들어간 글자"
                             },
                             onValueChange = { onEdit(field.copy(text = it)) },

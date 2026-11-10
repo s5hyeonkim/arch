@@ -16,10 +16,13 @@ data class Block(
     /** 다시 발행할 때마다 1씩 오른다 */
     val version: Int,
     val updatedAt: Instant,
+    /** 주인이 이 키워드로 발행한 몇 번째 블록(서버가 매김). 발행 전이면 null */
+    val archiveNo: Int? = null,
 )
 
 sealed interface Frame {
-    data class Photo(val storagePath: String) : Frame
+    /** 사진 장. [caption]은 선택(명세 40자). */
+    data class Photo(val storagePath: String, val caption: String? = null) : Frame
     data class BlockRef(val blockId: BlockId) : Frame
 }
 

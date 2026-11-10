@@ -8,18 +8,22 @@ import com.arch.sns.core.data.CuratorFormStore
 import com.arch.sns.core.data.DeletePostResult
 import com.arch.sns.core.data.DeletePostUseCase
 import com.arch.sns.core.data.ObserveCommentsUseCase
-import com.arch.sns.core.data.ObservePostUseCase
+import com.arch.sns.core.data.ObservePostReadUseCase
+import com.arch.sns.core.data.PostRead
 import com.arch.sns.core.data.ReportResult
 import com.arch.sns.core.data.ReportUseCase
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.data.ToggleBookmarkUseCase
 import com.arch.sns.core.data.ToggleLikeUseCase
+import com.arch.sns.core.domain.model.PostView
+import com.arch.sns.core.domain.rules.Limits
+import com.arch.sns.core.domain.rules.takeCodePoints
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.FieldForm
+import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.PostRules
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportTargetKind
+import com.arch.sns.core.model.User
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +36,9 @@ sealed interface PostDetailUiState {
     data object Loading : PostDetailUiState
 
     data class Ready(
-        val post: Post,
+        val view: PostView,
+        val author: User,
+        val blocks: List<NoteBlock>,
         val comments: List<Comment>,
         val draft: String,
         val canSend: Boolean,
@@ -46,7 +52,11 @@ sealed interface PostDetailUiState {
         val reportTarget: ReportTarget? = null,
         val appealTarget: ReportTarget? = null,
         val errorMessage: String? = null,
-    ) : PostDetailUiState
+    ) : PostDetailUiState {
+        /** 장·반응 줄 등 아직 model [Post]를 받는 UI용 투영. */
+        val post: Post
+            get() = PostRead(view, author, blocks).asModelPost()
+    }
 
     data object Missing : PostDetailUiState
 
@@ -141,7 +151,7 @@ private data class DetailChrome(
 
 class PostDetailViewModel(
     private val postId: String,
-    observePost: ObservePostUseCase,
+    observePostRead: ObservePostReadUseCase,
     observeComments: ObserveCommentsUseCase,
     private val toggleLike: ToggleLikeUseCase,
     private val toggleBookmark: ToggleBookmarkUseCase,
@@ -150,7 +160,7 @@ class PostDetailViewModel(
     private val reportContent: ReportUseCase,
     private val appealReport: AppealUseCase,
     initialFrame: Int = 0,
-    private val ownerId: String = SampleSocial.ME,
+    ownerId: String,
 ) : ViewModel() {
     private val formStore = CuratorFormStore.get(ownerId)
     private val draft = MutableStateFlow("")
@@ -166,7 +176,7 @@ class PostDetailViewModel(
     private val reportTarget = MutableStateFlow<ReportTarget?>(null)
     private val appealTarget = MutableStateFlow<ReportTarget?>(null)
     private val reported = MutableStateFlow(false)
-    private var latestPost: Post? = null
+    private var latestRead: PostRead? = null
 
     private val chrome = combine(
         combine(draft, frameIndex, menuOpen, confirmDelete, deleting) { d, index, menu, askDelete, isDeleting ->
@@ -206,19 +216,22 @@ class PostDetailViewModel(
     }
 
     val uiState: StateFlow<PostDetailUiState> = combine(
-        observePost(postId),
+        observePostRead(postId),
         observeComments(postId),
         chrome,
-    ) { post, comments, ui ->
-        latestPost = post
+    ) { read, comments, ui ->
+        latestRead = read
         when {
             ui.deleted -> PostDetailUiState.Deleted
-            ui.reported && post == null -> PostDetailUiState.Reported
-            post == null -> PostDetailUiState.Missing
+            ui.reported && read == null -> PostDetailUiState.Reported
+            read == null -> PostDetailUiState.Missing
             else -> {
-                val max = post.displayFrames().lastIndex.coerceAtLeast(0)
+                val model = read.asModelPost()
+                val max = model.displayFrames().lastIndex.coerceAtLeast(0)
                 PostDetailUiState.Ready(
-                    post = post,
+                    view = read.view,
+                    author = read.author,
+                    blocks = read.blocks,
                     comments = comments,
                     draft = ui.draft,
                     canSend = ui.draft.isNotBlank(),
@@ -243,7 +256,7 @@ class PostDetailViewModel(
             PostDetailEvent.Like -> viewModelScope.launch { runCatching { toggleLike(postId) } }
             PostDetailEvent.Bookmark -> viewModelScope.launch { runCatching { toggleBookmark(postId) } }
             is PostDetailEvent.DraftChanged -> {
-                draft.value = event.value.take(PostRules.MAX_LENGTH)
+                draft.value = event.value.takeCodePoints(Limits.COMMENT)
                 error.value = null
             }
             PostDetailEvent.SendComment -> sendComment()
@@ -309,7 +322,7 @@ class PostDetailViewModel(
     }
 
     private fun openBodyLink(blockId: String) {
-        val post = latestPost ?: return
+        val post = latestRead?.asModelPost() ?: return
         val index = post.displayFrames().indexOfFirst { frame ->
             frame.blockId == blockId || frame.id == blockId || post.blockFor(frame)?.id == blockId
         }
@@ -317,7 +330,7 @@ class PostDetailViewModel(
     }
 
     private fun openSaveTemplate(blockId: String) {
-        val block = latestPost?.blocks?.find { it.id == blockId } ?: return
+        val block = latestRead?.blocks?.find { it.id == blockId } ?: return
         // 테이블 칸은 그 블록의 표 키도 양식에 담는다(값은 따라오지 않음).
         val fields = block.fields.map { filled ->
             if (filled.form.kind == com.arch.sns.core.model.FieldKind.Table) {

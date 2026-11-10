@@ -76,13 +76,13 @@ fun PostFrameRow(
             ) {
                 if (!photo.isNullOrBlank()) {
                     Box(Modifier.size(22.dp).clip(RoundedCornerShape(11.dp))) {
-                        RemoteImage(photo, Modifier.fillMaxSize())
+                        RemoteImage(photo, Modifier.fillMaxSize(), thumb = true)
                     }
                 } else {
                     Text(
                         text = when {
-                            block == null -> "블록"
-                            block.unavailable -> "볼 수 없는 블록"
+                            block == null -> "기록"
+                            block.unavailable -> "볼 수 없는 기록"
                             block.title.isBlank() -> block.keyword
                             else -> block.title
                         },

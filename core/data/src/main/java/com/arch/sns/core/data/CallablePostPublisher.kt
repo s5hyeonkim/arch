@@ -9,7 +9,6 @@ import com.arch.sns.core.domain.composer.PublishResult
 import com.arch.sns.core.domain.model.FieldType
 import com.arch.sns.core.domain.model.FieldValue
 import com.arch.sns.core.domain.model.PostId
-import com.arch.sns.core.domain.model.Visibility
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import kotlinx.coroutines.tasks.await
@@ -100,10 +99,7 @@ internal fun PublishRequest.toWire(): Map<String, Any?> {
         "postId" to postId?.value.orEmpty(),
         "title" to title,
         "body" to body,
-        "visibility" to when (visibility) {
-            Visibility.Public -> "public"
-            Visibility.Private -> "private"
-        },
+        "visibility" to visibility.toWire(),
         "frames" to frames.map { frame ->
             when (frame) {
                 is PublishFrame.Photo -> if (frame.caption.isBlank()) {
@@ -123,6 +119,8 @@ internal fun PublishRequest.toWire(): Map<String, Any?> {
                 put("fields", frame.fields.map { it.toWire() })
                 // 복사해 고친 블록이면 원작 블록 id. 서버가 원작자를 함께 적는다(api.md).
                 frame.forkOf?.let { put("forkOf", it.value) }
+                // 같은 기록으로 추가(2026-11-10): 이름이 같은 내 블록이 있어도 새 블록으로.
+                if (frame.asRecord) put("asRecord", true)
             }
         },
     )
@@ -145,6 +143,8 @@ private fun FieldType.toWire(): Map<String, Any?> = when (this) {
     is FieldType.Table -> mapOf("kind" to "table", "rows" to rows, "cols" to cols)
     FieldType.Place -> mapOf("kind" to "place")
     FieldType.BlockRef -> mapOf("kind" to "block")
+    FieldType.Parent -> mapOf("kind" to "parent")
+    FieldType.Date -> mapOf("kind" to "date")
 }
 
 private fun Any?.toWireValue(): Any? = when (this) {
@@ -159,6 +159,7 @@ private fun Any?.toWireValue(): Any? = when (this) {
     is FieldValue.Pairs -> pairs.map { mapOf("k" to it.first, "v" to it.second) }
     is FieldValue.Place -> placeWire()
     is FieldValue.BlockRef -> blockRefWire()
+    is FieldValue.Date -> value
     // 빈 칸은 값 없음(null). 예전엔 아래 toString()으로 "Empty" 글자가 저장됐다(2026-11-04 고침).
     is FieldValue.Empty -> null
     is String, is Number, is Boolean, is List<*>, is Map<*, *> -> this

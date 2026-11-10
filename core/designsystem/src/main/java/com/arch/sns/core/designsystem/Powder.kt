@@ -54,8 +54,8 @@ object Powder {
     val orchidTint = Color(0xFFDED7E2)
     val nimbusCloud = Color(0xFFD6D8DB)
 
-    /** 키워드 색 차례. 같은 키워드는 늘 같은 색([keywordTint]). */
-    val keywordTints = listOf(iceMelt, raindropsOnRoses, lemonIcing, peachDust, almostAqua, orchidTint)
+    /** 키워드 색 차례. 같은 키워드는 늘 같은 색([keywordTint]). 10색(2026-11-10, [KeywordPalette]). */
+    val keywordTints get() = KeywordPalette.colors
 
     /** 좋아요·담기를 누른 상태의 색(2026-11-04): 하트는 빨강, 담기는 초록. */
     val liked = Color(0xFFE5383B)
@@ -173,16 +173,10 @@ val PowderTypography = Typography(
 )
 
 /**
- * 키워드마다 고정된 파스텔. 이름의 대소문자·앞뒤 공백·앞의 `@`는 무시한다.
+ * 키워드마다 고정된 파스텔(연결 화면의 종류 색과 같다, 2026-11-10). 앞뒤 공백과 앞의 `@`는 무시한다.
  * 위에 얹는 글자는 [Powder.ink]로(테마와 상관없이 파스텔 위는 늘 먹색).
  */
-fun keywordTint(keyword: String): Color {
-    val key = keyword.trim().removePrefix("@").lowercase()
-    if (key.isEmpty()) return Powder.nimbusCloud
-    var h = 0
-    key.forEach { h = 31 * h + it.code }
-    return Powder.keywordTints[Math.floorMod(h, Powder.keywordTints.size)]
-}
+fun keywordTint(keyword: String): Color = KeywordPalette.color(keyword.trim().removePrefix("@"))
 
 internal val PowderLight = lightColorScheme(
     primary = Powder.primary,

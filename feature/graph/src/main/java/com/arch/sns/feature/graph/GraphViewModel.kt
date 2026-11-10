@@ -27,9 +27,29 @@ data class EditRow(
     val targets: List<String> = emptyList(),
     /** 고치지 못하는 자료형이면 원래 칸(그대로 돌려보낸다). */
     val original: Map<String, Any?>? = null,
+    /** 통화 칸의 통화 코드(2026-11-10). */
+    val code: String = "KRW",
+    /** 점수 칸의 만점. */
+    val max: Int = 5,
+    /** 테이블 칸의 크기와 키-값 쌍. */
+    val rows: Int = 2,
+    val cols: Int = 4,
+    val pairs: List<Pair<String, String>> = emptyList(),
+    /** 장소 칸에서 고른 장소(name, kakaoId, address, area, x, y, category). 이름만 적었으면 null. */
+    val place: Map<String, Any?>? = null,
 ) {
     val isLink: Boolean get() = kind == "block" || kind == "parent"
-    val editable: Boolean get() = isLink || kind in GraphWire.editableKinds
+    val editable: Boolean get() = isLink || kind == "money" || isExtraKind(kind) || kind in GraphWire.editableKinds
+}
+
+/**
+ * 기록 사진 한 칸(2026-11-10). [local]은 고른 사진(미리보기), [path]는 올린 Storage 경로.
+ * 올리는 중이면 path가 없고, 실패하면 [failed].
+ */
+data class PhotoSlot(val id: String, val local: String? = null, val path: String? = null, val failed: Boolean = false) {
+    val uploading: Boolean get() = path == null && !failed
+    /** 화면에 그릴 것: 고른 사진이 있으면 그것, 없으면 작은 사진. */
+    val preview: String? get() = local ?: path?.let { com.arch.sns.core.domain.graph.GraphWire.thumbOf(it) }
 }
 
 data class EditDraft(
@@ -39,6 +59,8 @@ data class EditDraft(
     val title: String,
     val rows: List<EditRow>,
     val active: Int? = null,
+    /** 초점이 있는 칸 부분: 키(PART_KEY) 또는 값(PART_VALUE). 키·값 후보를 띄운다(2026-11-10). */
+    val part: String? = null,
     val error: String? = null,
     val errorKey: String? = null,
     val saving: Boolean = false,
@@ -46,9 +68,26 @@ data class EditDraft(
     val full: Boolean = false,
     /** 처음 모습(고쳤는지 보려고). */
     val initial: Pair<String, List<EditRow>>? = null,
+    /** 기록 사진(3장까지, 첫 장이 대표, 2026-11-10). */
+    val photos: List<PhotoSlot> = emptyList(),
+    /** 편집을 열 때의 사진 경로(바꿨을 때만 서버에 보낸다). */
+    val initialPhotos: List<String> = emptyList(),
+    /** 기록 편집에서 종류 색 줄을 펼쳤는가(2026-11-10). */
+    val colorOpen: Boolean = false,
 ) {
-    val dirty: Boolean get() = initial == null || initial.first != title || initial.second != rows
+    val dirty: Boolean get() = initial == null || initial.first != title || initial.second != rows || photoPaths != initialPhotos
+    val photoPaths: List<String> get() = photos.mapNotNull { it.path }
+
+    /** 저장을 막는 사진 문제(올리는 중, 실패). 없으면 null. */
+    fun photoProblem(): String? = when {
+        photos.any { it.uploading } -> "사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요"
+        photos.any { it.failed } -> "올리지 못한 사진이 있어요. 빼고 다시 저장해 주세요"
+        else -> null
+    }
 }
+
+/** 사진 칸 오류 자리(errorKey). */
+internal const val PHOTOS_SLOT = "^photos"
 
 data class GraphUiState(
     val loading: Boolean = true,
@@ -62,9 +101,15 @@ data class GraphUiState(
     val sheet: String? = null,
     val rotating: Boolean = true,
     val hideOthers: Boolean = false,
+    /** 전체 화면: 상단 바까지 가린다(2026-11-10). */
+    val immersive: Boolean = false,
     /** 위치 보기로 이 블록 가까이 확대해 달라는 요청(화면이 처리하고 지운다). */
     val locate: String? = null,
     val toast: String? = null,
+    /** 지울지 묻는 블록 id(2026-11-10). */
+    val confirmDelete: String? = null,
+    /** 편집을 서버 문제로 저장하지 못했을 때 알림 창 글(2026-11-10). */
+    val alert: String? = null,
     val error: String? = null,
     /** 방금 만든 블록(서버 목록에 들어오기 전까지 원자 보기에 쓴다). */
     val pending: GraphBlock? = null,
@@ -85,9 +130,11 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     val state: StateFlow<GraphUiState> = _state.asStateFlow()
 
     init {
+        // 종류 색(2026-11-10): 고른 색을 화면 전체 색표에 넣는다.
+        viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch {
             repo.observeMine()
-                .catch { e -> _state.update { it.copy(loading = false, error = "블록을 불러오지 못했어요") } }
+                .catch { e -> _state.update { it.copy(loading = false, error = "기록을 불러오지 못했어요") } }
                 .collect { blocks -> onBlocks(blocks) }
         }
     }
@@ -116,11 +163,27 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         if (s.edit != null || s.history.isEmpty()) s else s.copy(focus = s.history.last(), history = s.history.dropLast(1))
     }
 
+    fun askDelete(id: String) = _state.update { it.copy(confirmDelete = id) }
+    fun cancelDelete() = _state.update { it.copy(confirmDelete = null) }
+
+    /** 블록 지우기: 서버가 하위의 상위를 떼고 링크를 글자로 남긴다. 지우면 원자 보기를 닫는다. */
+    fun deleteBlock() {
+        val id = _state.value.confirmDelete ?: return
+        _state.update { it.copy(confirmDelete = null) }
+        viewModelScope.launch {
+            when (val r = repo.delete(id)) {
+                is GraphWriteResult.Ok -> _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, hideOthers = false, toast = "기록을 지웠어요") }
+                is GraphWriteResult.Err -> _state.update { it.copy(toast = r.message()) }
+            }
+        }
+    }
+
     fun closeFocus() = _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, hideOthers = false) }
 
     fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전을 멈췄어요" else "다시 돌아요") }
 
-    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "다른 블록을 보여요" else "다른 블록을 숨겼어요") }
+    fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
+    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "다른 기록을 보여요" else "다른 기록을 숨겼어요") }
 
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
@@ -143,13 +206,21 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun closeSearch() = _state.update { it.copy(search = null) }
 
     // ---- 편집 ----
-    fun startEdit(upFirst: Boolean = false) = _state.update { s ->
+    /** 편집 열기. [full]이면 처음부터 전체 화면(기록 시트가 전체 화면일 때 편집을 누름, 2026-11-10). */
+    fun startEdit(upFirst: Boolean = false, full: Boolean = false) = _state.update { s ->
         val id = s.focus ?: return@update s
         val b = s.graph.byId[id] ?: return@update s
         var rows = rowsOf(b)
-        if (upFirst && rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
+        // 상위 자리는 늘 하나(새 기록과 같게, 2026-11-10). 비워 두면 저장하지 않는다.
+        if (rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
         val active = if (upFirst) rows.indexOfFirst { it.kind == "parent" } else null
-        s.copy(sheet = null, edit = EditDraft(b.id, false, b.keyword, b.title, rows, active = active, initial = b.title to rows))
+        s.copy(
+            sheet = null,
+            edit = EditDraft(
+                b.id, false, b.keyword, b.title, rows, active = active, full = full, initial = b.title to rows,
+                photos = b.photos.map { PhotoSlot(id = it, path = it) }, initialPhotos = b.photos,
+            ),
+        )
     }
 
     /** 블록 만들기(상단 바 +) 또는 하위 블록 추가(parent가 있으면). */
@@ -157,7 +228,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         if (s.edit != null) return@update s
         val parent = parentId?.let { s.graph.byId[it] }
         val keyword = parent?.let { p -> s.graph.children[p.id]?.firstOrNull()?.keyword ?: p.keyword }.orEmpty()
-        val rows = if (parent != null) listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id))) else emptyList()
+        val rows = if (parent != null) listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id))) else listOf(EditRow("", "parent"))
         val id = repo.newBlockId()
         val hist = if (s.focus != null) s.history + s.focus else s.history
         s.copy(focus = id, history = hist, sheet = null, search = null, edit = EditDraft(id, true, keyword, "", rows))
@@ -167,13 +238,59 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun editTitle(v: String) = updateEdit { it.copy(title = v, error = null) }
     fun editKey(i: Int, v: String) = updateRow(i) { it.copy(key = v) }
     fun editText(i: Int, v: String) = updateRow(i) { it.copy(text = v) }
-    fun focusRow(i: Int?) = updateEdit { it.copy(active = i) }
+    fun editRow(i: Int, v: EditRow) = updateRow(i) { v }
+    /** 자료형 바꾸기(자료형 고르기 판, 2026-11-10). 링크 자료형은 여기서 바꾸지 않는다. */
+    fun editKind(i: Int, kind: String) = updateRow(i) { if (it.isLink) it else it.copy(kind = kind, original = null) }
+    /** 종류 색 바꾸기(원자 보기 카드의 종류 점, 2026-11-10). */
+    fun setKeywordColor(keyword: String, index: Int) {
+        GraphColors.assigned = GraphColors.assigned + (keyword to index)
+        viewModelScope.launch { repo.setKeywordColor(keyword, index) }
+    }
+
+    fun dismissAlert() = _state.update { it.copy(alert = null) }
+
+    /** 기록 편집 양식의 동작(새 기록 화면과 같은 양식, 2026-11-10). 종류는 고치지 않는다. */
+    internal val form: RecordForm = object : RecordForm {
+        override fun setTitle(v: String) = editTitle(v)
+        override fun setKey(i: Int, v: String) = editKey(i, v)
+        override fun setText(i: Int, v: String) = editText(i, v)
+        override fun setRow(i: Int, value: EditRow) = editRow(i, value)
+        override fun setKind(i: Int, kind: String) = editKind(i, kind)
+        override fun setCode(i: Int, code: String) = updateRow(i) { it.copy(code = code) }
+        override fun focus(i: Int?, part: String?) = focusRow(i, part)
+        override fun addRow() = this@GraphViewModel.addRow("text")
+        override fun addLink() = this@GraphViewModel.addRow("block")
+        override fun removeRow(i: Int) = this@GraphViewModel.removeRow(i)
+        override fun pick(i: Int, id: String) = pickTarget(i, id)
+        override fun unpick(i: Int, id: String) = removeTarget(i, id)
+        override fun addPhotos(locals: List<String>) {
+            val d = _state.value.edit ?: return
+            val added = newPhotoSlots(d.photos, locals)
+            if (added.isEmpty()) return
+            updateEdit { it.copy(photos = it.photos + added, error = null, errorKey = null) }
+            for (slot in added) viewModelScope.launch {
+                val path = repo.uploadPhoto(d.blockId, slot.local!!)
+                updateEdit { e -> e.copy(photos = e.photos.map { if (it.id == slot.id) it.copy(path = path, failed = path == null) else it }) }
+            }
+        }
+        override fun removePhoto(id: String) = updateEdit { it.copy(photos = it.photos.filterNot { p -> p.id == id }, error = null, errorKey = null) }
+        override fun makeCover(id: String) = updateEdit { it.copy(photos = coverFirst(it.photos, id)) }
+        // 종류 색(2026-11-10): 편집에서도 바꾼다. 이 종류의 모든 기록에 바로 적용(저장과 따로).
+        override fun openColor() = updateEdit { it.copy(colorOpen = !it.colorOpen) }
+        override fun setNewColor(i: Int) {
+            val d = _state.value.edit ?: return
+            setKeywordColor(d.keyword, i)
+            updateEdit { it.copy(colorOpen = false) }
+        }
+    }
+
+    fun focusRow(i: Int?, part: String? = null) = updateEdit { it.copy(active = i, part = part) }
     fun addRow(kind: String) = updateEdit { d ->
         if (kind == "parent" && d.rows.any { it.kind == "parent" }) return@updateEdit d.copy(active = d.rows.indexOfFirst { it.kind == "parent" })
         val rows = if (kind == "parent") listOf(EditRow("", "parent")) + d.rows else d.rows + EditRow("", kind)
         d.copy(rows = rows, active = if (kind == "parent") 0 else rows.lastIndex)
     }
-    fun removeRow(i: Int) = updateEdit { it.copy(rows = it.rows.filterIndexed { j, _ -> j != i }, active = null) }
+    fun removeRow(i: Int) = updateEdit { d -> if (d.rows.getOrNull(i)?.kind == "parent") d else d.copy(rows = d.rows.filterIndexed { j, _ -> j != i }, active = null) }
     fun pickTarget(i: Int, blockId: String) = updateRow(i) { r ->
         val target = _state.value.graph.byId[blockId]
         val key = if (r.key.isBlank() && r.kind == "parent") target?.keyword.orEmpty() else r.key
@@ -204,19 +321,35 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun save() {
         val s = _state.value
-        val d = s.edit ?: return
-        val problem = problemOf(d)
+        val raw = s.edit ?: return
+        val slot = raw.rows.firstOrNull { it.kind == "parent" }
+        if (slot != null && slot.targets.isEmpty() && slot.text.isNotBlank()) {
+            updateEdit { it.copy(error = "상위 기록은 후보에서 골라 주세요", errorKey = PARENT_SLOT) }
+            return
+        }
+        // 비운 상위 자리는 빼고, 관계 이름(키)이 비면 고른 기록의 종류를 쓴다.
+        val d = raw.copy(rows = raw.rows.mapNotNull { r ->
+            when {
+                r.kind != "parent" -> r
+                r.targets.isEmpty() -> null
+                r.key.isBlank() -> r.copy(key = s.graph.byId[r.targets.first()]?.keyword ?: "상위")
+                else -> r
+            }
+        })
+        raw.photoProblem()?.let { m -> updateEdit { it.copy(error = m, errorKey = PHOTOS_SLOT) }; return }
+        val problem = GraphDraftRules.problemOf(d)
         if (problem != null) {
-            updateEdit { it.copy(error = problem.second, errorKey = problem.first) }
+            // 저장 못 하는 이유는 그 칸 밑에(2026-11-10). 칸이 정해지지 않은 문제는 상위 칸 문제뿐이다.
+            updateEdit { it.copy(error = problem.second, errorKey = problem.first ?: PARENT_SLOT) }
             return
         }
         val fields = d.rows.mapNotNull { r -> wireOf(r, s.graph) }
         updateEdit { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             val result = if (d.isNew) {
-                repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields)
+                repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, photos = d.photoPaths)
             } else {
-                repo.republish(d.blockId, d.title.trim(), fields)
+                repo.republish(d.blockId, d.title.trim(), fields, d.photoPaths.takeIf { it != d.initialPhotos })
             }
             _state.update { st ->
                 when (result) {
@@ -226,11 +359,16 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                         pending = if (d.isNew) GraphWire.block(result.blockId, mapOf("keyword" to d.keyword.trim(), "title" to d.title.trim(), "fields" to fields), System.currentTimeMillis(), System.currentTimeMillis()) else st.pending,
                         toast = when {
                             !d.isNew -> "저장했어요"
-                            d.rows.any { it.kind == "parent" && it.targets.isNotEmpty() } -> "하위 블록을 만들었어요"
-                            else -> "블록을 만들었어요"
+                            d.rows.any { it.kind == "parent" && it.targets.isNotEmpty() } -> "하위 기록을 만들었어요"
+                            else -> "기록을 만들었어요"
                         },
                     )
-                    is GraphWriteResult.Err -> st.copy(edit = st.edit?.copy(saving = false, error = result.message(), errorKey = result.key))
+                    is GraphWriteResult.Err -> {
+                        // 칸 문제면 그 칸 밑에, 서버 문제면 알림 창(2026-11-10).
+                        val place = errorPlace(result, d)
+                        if (place != null) st.copy(edit = st.edit?.copy(saving = false, error = result.message(), errorKey = place))
+                        else st.copy(alert = result.message(), edit = st.edit?.copy(saving = false, error = null, errorKey = null))
+                    }
                 }
             }
         }
@@ -242,8 +380,6 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     }
 
     companion object {
-        private val KEY_BAD = Regex("[\\s,:#@]")
-
         fun rowsOf(b: GraphBlock): List<EditRow> = b.wire.mapNotNull { f ->
             val key = f["key"] as? String ?: return@mapNotNull null
             when (val kind = GraphWire.kindOf(f)) {
@@ -254,38 +390,50 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                     EditRow(key, kind, targets = ids, text = if (ids.isEmpty()) refs.firstOrNull()?.get("label") as? String ?: "" else "")
                 }
                 in GraphWire.editableKinds -> EditRow(key, kind, text = GraphWire.valueText(f).let { t -> if (kind == "percent") t.removeSuffix("%") else t })
+                "score" -> EditRow(key, kind, text = (f["value"] as? Number)?.toDouble()?.let { d -> if (d == Math.floor(d)) d.toLong().toString() else d.toString() } ?: "", max = GraphWire.typeInt(f, "max") ?: 5)
+                "place" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val v = f["value"] as? Map<String, Any?>
+                    EditRow(key, kind, text = (v?.get("name") as? String).orEmpty(), place = v?.takeIf { it["kakaoId"] != null })
+                }
+                "table" -> EditRow(
+                    key, kind,
+                    rows = GraphWire.typeInt(f, "rows") ?: 2,
+                    cols = GraphWire.typeInt(f, "cols") ?: 4,
+                    pairs = (f["value"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m -> (m["k"]?.toString() ?: "") to (m["v"]?.toString() ?: "") } }.orEmpty(),
+                )
+                "money" -> EditRow(key, kind, text = (f["value"] as? Number)?.toDouble()?.let { d -> if (d == Math.floor(d)) d.toLong().toString() else d.toString() } ?: "", code = GraphWire.moneyCode(f))
                 else -> EditRow(key, kind, text = GraphWire.valueText(f), original = f)
             }
         }.let { rows -> rows.filter { it.kind == "parent" } + rows.filter { it.kind != "parent" } }
 
-        /** 칸 이름과 오류 문장. 없으면 null. */
-        fun problemOf(d: EditDraft): Pair<String?, String>? {
-            if (d.isNew) {
-                val k = d.keyword.trim()
-                if (k.isEmpty()) return "@" to "@키워드 입력해주세요."
-                if (!k.first().isLetter()) return "@" to "키워드는 글자로 시작해요"
-                if (KEY_BAD.containsMatchIn(k)) return "@" to "키워드에는 띄어쓰기와 기호를 쓸 수 없어요"
-                if (k.length > 20) return "@" to "키워드는 20자까지예요"
-            }
-            if (d.title.isBlank()) return "title" to "타이틀을 입력해주세요"
-            if (d.title.trim().length > 40) return "title" to "타이틀은 40자까지예요"
-            val keys = d.rows.map { it.key.trim() }
-            d.rows.forEachIndexed { i, r ->
-                val k = r.key.trim()
-                if (k.isEmpty()) return k to "키 이름을 입력해주세요"
-                if (KEY_BAD.containsMatchIn(k)) return k to "키 이름에는 띄어쓰기와 , : # @를 쓸 수 없어요"
-                if (keys.indexOf(k) != i) return k to "같은 키 이름이 두 번 있어요"
-                if ((r.kind == "number" || r.kind == "percent") && r.text.isNotBlank() && GraphWire.valueFromText(r.kind, r.text) == null) return k to "숫자를 적어 주세요"
-            }
-            if (d.rows.count { it.kind == "parent" } > 1) return null to "상위 칸은 하나만 둘 수 있어요"
-            return null
+        /** 서버 오류가 가리키는 칸(errorKey). 칸으로 정할 수 없는 서버 문제면 null(알림 창, 2026-11-10). */
+        fun errorPlace(r: GraphWriteResult.Err, d: EditDraft): String? = when {
+            r.reason == "parent_cycle" -> PARENT_SLOT
+            r.reason != "invalid_block" -> null
+            r.problem == "parent_many" -> PARENT_SLOT
+            r.problem?.startsWith("keyword_") == true || r.key == "@" -> "@"
+            r.problem?.startsWith("title_") == true || r.key == "title" -> "title"
+            r.key != null && d.rows.any { it.key.trim() == r.key } -> r.key
+            else -> null
         }
+
+        /** @see GraphDraftRules.problemOf */
+        fun problemOf(d: EditDraft): Pair<String?, String>? = GraphDraftRules.problemOf(d)
 
         fun wireOf(r: EditRow, graph: ConnectionGraph): Map<String, Any?>? {
             val key = r.key.trim()
             return when (r.kind) {
                 "parent" -> GraphWire.parentField(key, r.targets.firstOrNull()?.let { graph.byId[it] }, r.text)
                 "block" -> GraphWire.linkField(key, r.targets.mapNotNull { graph.byId[it] }, r.text)
+                "score" -> mapOf("key" to key, "type" to mapOf("kind" to "score", "max" to r.max), "value" to r.text.trim().toDoubleOrNull())
+                "place" -> GraphWire.field(key, "place", r.place ?: r.text.trim().takeIf { it.isNotEmpty() }?.let { mapOf("name" to it) })
+                "table" -> mapOf(
+                    "key" to key,
+                    "type" to mapOf("kind" to "table", "rows" to r.rows, "cols" to r.cols),
+                    "value" to r.pairs.filter { it.first.isNotBlank() }.map { mapOf("k" to it.first.trim(), "v" to it.second.trim()) }.ifEmpty { null },
+                )
+                "money" -> GraphWire.moneyField(key, r.code, if (r.text.isBlank()) null else GraphWire.moneyFromText(r.code, r.text))
                 in GraphWire.editableKinds -> GraphWire.field(key, r.kind, if (r.text.isBlank()) null else GraphWire.valueFromText(r.kind, r.text))
                 else -> r.original?.let { it + ("key" to key) }
             }
