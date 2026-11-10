@@ -58,8 +58,8 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | title | string | 예 | 타이틀, 40자 이하 |
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
-| fields[].type | map | 예 | kind(`text`, `items`, `percent`, `number`, `score`, `money`, `table`, `place`, `block`, `parent`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text는 string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
+| fields[].type | map | 예 | kind(`text`, `url`, `items`, `percent`, `number`, `score`, `money`, `date`, `table`, `place`, `block`, `parent`) + max, code, rows, cols 중 해당하는 것 |
+| fields[].value | 자료형별 | 아니오 | text·url은 string, date는 `YYYY/MM/DD` string(2026-11-10), items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | parentId | string | 아니오 | 상위 자료형 칸이 가리키는 내 블록 id(확인된 것만, 없으면 null). 발행·다시 발행·만들기 때 서버가 칸에서 뽑아 적는다. 상위 블록을 지울 때 자식을 찾는 데 쓴다(2026-11-09) |
@@ -189,6 +189,8 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | keys | string[] | `#키` 존재 여부, 단어 검색 |
 | v.{키}.text | string | 글자 포함 필터, 단어 검색 |
 | v.{키}.items | string[] | 항목 정확 일치 필터 |
+| v.{키}.url | string | 주소 |
+| v.{키}.date | string | 날짜 `YYYY/MM/DD`. 글자 순서가 날짜 순서라 이상·이하와 앞부분(`2025/04`) 비교가 된다(2026-11-10) |
 | v.{키}.pct, v.{키}.num, v.{키}.score{N} | float | 이상·이하 |
 | v.{키}.money_{코드} | int | 같은 통화 안에서 이상·이하 |
 | v.{키}.pairs | string[] | `a=1` 쌍 정확 일치 |
