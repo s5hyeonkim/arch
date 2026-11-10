@@ -18,8 +18,12 @@ internal fun SocialSnapshot.withoutExpiredAccounts(now: Instant): SocialSnapshot
 /** 글, 그 글의 반응, 내가 단 댓글·좋아요·담기, 팔로우, 남의 장에 올린 내 블록을 뺀다. */
 internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
     val postIds = posts.filter { it.authorId == userId }.map { it.id }.toSet()
-    val blockIds = posts.filter { it.authorId == userId }.flatMap { it.blocks.map { block -> block.id } }.toSet()
-    return copy(
+    val indexed = ensureBlockIndex()
+    val blockIds = indexed.allBlocks()
+        .filter { it.ownerId == userId || (it.ownerId == null && indexed.ownerOf(it.id) == userId) }
+        .map { it.id }
+        .toSet()
+    return indexed.copy(
         users = users - userId,
         posts = posts.filter { it.authorId != userId }.map { post ->
             post.copy(
@@ -44,5 +48,6 @@ internal fun SocialSnapshot.withoutAccount(userId: String): SocialSnapshot {
                 ownerId = if (report.ownerId == userId) "deleted" else report.ownerId,
             )
         },
+        blocks = indexed.blocks - blockIds,
     )
 }

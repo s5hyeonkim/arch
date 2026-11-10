@@ -226,6 +226,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     onOpen = vm::open,
                     onSheet = { vm.openSheet(atom.core.id) },
                     modifier = Modifier.padding(12.dp).fillMaxWidth().onSizeChanged { cardH = it.height },
+                    onKeywordColor = { vm.setKeywordColor(atom.core.keyword, it) },
                 )
                 if (records.isNotEmpty()) {
                     // 아래 개수 줄(상위·하위·링크)과 겹치지 않게 그 위로(2026-11-10).
@@ -299,30 +300,16 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 }
             }
         }
+        state.alert?.let { msg ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = vm::dismissAlert,
+                title = { Text("저장하지 못했어요", fontSize = 16.sp) },
+                text = { Text(msg, fontSize = 13.sp) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
+            )
+        }
         state.confirmDelete?.let { id ->
-            val b = state.graph.byId[id]
-            if (b != null) {
-                val kids = state.graph.children[id].orEmpty().size
-                val inbound = state.graph.blocks.count { o -> o.id != id && o.links.any { id in it.targetIds } }
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = vm::cancelDelete,
-                    title = { Text("「${b.keyword} · ${b.title}」을 지울까요?", fontSize = 16.sp) },
-                    text = {
-                        Text(
-                            listOfNotNull(
-                                "하위 기록 ${kids}개는 상위 없이 남아요.".takeIf { kids > 0 },
-                                "이 기록을 가리키던 링크 ${inbound}개는 끊겨요.".takeIf { inbound > 0 },
-                                "되돌릴 수 없어요.",
-                            ).joinToString(" "),
-                            fontSize = 13.sp,
-                        )
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = vm::deleteBlock) { Text("지우기", color = Paper.error) }
-                    },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = vm::cancelDelete) { Text("취소") } },
-                )
-            }
+            state.graph.byId[id]?.let { b -> DeleteDialog(b, state.graph, onCancel = vm::cancelDelete, onDelete = vm::deleteBlock) }
         }
         state.toast?.let {
             Text(
@@ -349,12 +336,10 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 graph = state.graph,
                 block = sheetBlock,
                 author = author,
-                full = sheetState.currentValue == SheetValue.Expanded,
                 onOpen = { id -> vm.closeSheet(); vm.open(id) },
                 onEdit = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit() },
                 onParent = { vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(upFirst = true) },
                 onAddChild = { vm.closeSheet(); onNewBlock(sheetBlock.id) },
-                onClose = vm::closeSheet,
             )
         }
     }

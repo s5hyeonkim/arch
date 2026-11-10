@@ -49,6 +49,8 @@ data class EditDraft(
     val title: String,
     val rows: List<EditRow>,
     val active: Int? = null,
+    /** 초점이 있는 칸 부분: 키(PART_KEY) 또는 값(PART_VALUE). 키·값 후보를 띄운다(2026-11-10). */
+    val part: String? = null,
     val error: String? = null,
     val errorKey: String? = null,
     val saving: Boolean = false,
@@ -79,6 +81,8 @@ data class GraphUiState(
     val toast: String? = null,
     /** 지울지 묻는 블록 id(2026-11-10). */
     val confirmDelete: String? = null,
+    /** 편집을 서버 문제로 저장하지 못했을 때 알림 창 글(2026-11-10). */
+    val alert: String? = null,
     val error: String? = null,
     /** 방금 만든 블록(서버 목록에 들어오기 전까지 원자 보기에 쓴다). */
     val pending: GraphBlock? = null,
@@ -99,6 +103,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     val state: StateFlow<GraphUiState> = _state.asStateFlow()
 
     init {
+        // 종류 색(2026-11-10): 고른 색을 화면 전체 색표에 넣는다.
+        viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch {
             repo.observeMine()
                 .catch { e -> _state.update { it.copy(loading = false, error = "기록을 불러오지 못했어요") } }
@@ -201,7 +207,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun editRow(i: Int, v: EditRow) = updateRow(i) { v }
     /** 자료형 바꾸기(자료형 고르기 판, 2026-11-10). 링크 자료형은 여기서 바꾸지 않는다. */
     fun editKind(i: Int, kind: String) = updateRow(i) { if (it.isLink) it else it.copy(kind = kind, original = null) }
-    fun focusRow(i: Int?) = updateEdit { it.copy(active = i) }
+    /** 종류 색 바꾸기(원자 보기 카드의 종류 점, 2026-11-10). */
+    fun setKeywordColor(keyword: String, index: Int) {
+        GraphColors.assigned = GraphColors.assigned + (keyword to index)
+        viewModelScope.launch { repo.setKeywordColor(keyword, index) }
+    }
+
+    fun dismissAlert() = _state.update { it.copy(alert = null) }
+
+    fun focusRow(i: Int?, part: String? = null) = updateEdit { it.copy(active = i, part = part) }
     fun addRow(kind: String) = updateEdit { d ->
         if (kind == "parent" && d.rows.any { it.kind == "parent" }) return@updateEdit d.copy(active = d.rows.indexOfFirst { it.kind == "parent" })
         val rows = if (kind == "parent") listOf(EditRow("", "parent")) + d.rows else d.rows + EditRow("", kind)
@@ -241,7 +255,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val raw = s.edit ?: return
         val slot = raw.rows.firstOrNull { it.kind == "parent" }
         if (slot != null && slot.targets.isEmpty() && slot.text.isNotBlank()) {
-            updateEdit { it.copy(error = "상위 기록은 후보에서 골라 주세요", errorKey = "^parent") }
+            updateEdit { it.copy(error = "상위 기록은 후보에서 골라 주세요", errorKey = PARENT_SLOT) }
             return
         }
         // 비운 상위 자리는 빼고, 관계 이름(키)이 비면 고른 기록의 종류를 쓴다.
@@ -253,9 +267,10 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                 else -> r
             }
         })
-        val problem = problemOf(d)
+        val problem = GraphDraftRules.problemOf(d)
         if (problem != null) {
-            updateEdit { it.copy(error = problem.second, errorKey = problem.first) }
+            // 저장 못 하는 이유는 그 칸 밑에(2026-11-10). 칸이 정해지지 않은 문제는 상위 칸 문제뿐이다.
+            updateEdit { it.copy(error = problem.second, errorKey = problem.first ?: PARENT_SLOT) }
             return
         }
         val fields = d.rows.mapNotNull { r -> wireOf(r, s.graph) }
@@ -278,7 +293,12 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                             else -> "기록을 만들었어요"
                         },
                     )
-                    is GraphWriteResult.Err -> st.copy(edit = st.edit?.copy(saving = false, error = result.message(), errorKey = result.key))
+                    is GraphWriteResult.Err -> {
+                        // 칸 문제면 그 칸 밑에, 서버 문제면 알림 창(2026-11-10).
+                        val place = errorPlace(result, d)
+                        if (place != null) st.copy(edit = st.edit?.copy(saving = false, error = result.message(), errorKey = place))
+                        else st.copy(alert = result.message(), edit = st.edit?.copy(saving = false, error = null, errorKey = null))
+                    }
                 }
             }
         }
@@ -290,9 +310,6 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     }
 
     companion object {
-        /** 이름 규칙(Names): 20자까지, 띄어쓰기와 @ # : / \\ [ ] ( ) = , 없음. 키워드는 글자로 시작, 키는 숫자로 시작해도 되지만 숫자만은 안 된다. */
-        private val KEY_BAD = Regex("[\\s@#:/\\\\\\[\\]()=,]")
-
         fun rowsOf(b: GraphBlock): List<EditRow> = b.wire.mapNotNull { f ->
             val key = f["key"] as? String ?: return@mapNotNull null
             when (val kind = GraphWire.kindOf(f)) {
@@ -320,39 +337,19 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             }
         }.let { rows -> rows.filter { it.kind == "parent" } + rows.filter { it.kind != "parent" } }
 
-        /** 칸 이름과 오류 문장. 없으면 null. */
-        fun problemOf(d: EditDraft): Pair<String?, String>? {
-            if (d.isNew) {
-                val k = d.keyword.trim()
-                if (k.isEmpty()) return "@" to "@키워드 입력해주세요."
-                if (!k.first().isLetter()) return "@" to "키워드는 글자로 시작해요"
-                if (KEY_BAD.containsMatchIn(k)) return "@" to "키워드에는 띄어쓰기와 기호를 쓸 수 없어요"
-                if (k.length > 20) return "@" to "키워드는 20자까지예요"
-            }
-            if (d.title.isBlank()) return "title" to "타이틀을 입력해주세요"
-            if (d.title.trim().length > 40) return "title" to "타이틀은 40자까지예요"
-            val keys = d.rows.map { it.key.trim() }
-            d.rows.forEachIndexed { i, r ->
-                val k = r.key.trim()
-                if (k.isEmpty()) return k to "키 이름을 입력해주세요"
-                if (k.all { it.isDigit() }) return k to "키 이름은 숫자만으로 쓸 수 없어요"
-                if (k.length > 20) return k to "키 이름은 20자까지예요"
-                if (KEY_BAD.containsMatchIn(k)) return k to "키 이름에는 띄어쓰기와 기호(@ # : / [ ] ( ) = ,)를 쓸 수 없어요"
-                if (keys.indexOf(k) != i) return k to "같은 키 이름이 두 번 있어요"
-                if ((r.kind == "number" || r.kind == "percent") && r.text.isNotBlank() && GraphWire.valueFromText(r.kind, r.text) == null) return k to "숫자를 적어 주세요"
-                if (r.kind == "score" && r.text.isNotBlank()) {
-                    val v = r.text.trim().toDoubleOrNull()
-                    if (v == null || v < 0 || v > r.max) return k to "0~${r.max} 사이의 숫자를 적어 주세요"
-                }
-                if (r.kind == "table" && r.pairs.any { it.first.isBlank() && it.second.isNotBlank() }) return k to "표의 키를 적어 주세요"
-                if (r.kind == "date" && r.text.isNotBlank() && GraphWire.dateFromText(r.text) == null) return k to "날짜를 2025/04/03처럼 적어 주세요"
-                if (r.kind == "money" && r.text.isNotBlank() && GraphWire.moneyFromText(r.code, r.text) == null) {
-                    return k to if (r.code == "KRW" || r.code == "JPY") "금액을 정수로 적어 주세요" else "금액을 소수 둘째 자리까지 적어 주세요"
-                }
-            }
-            if (d.rows.count { it.kind == "parent" } > 1) return null to "상위 칸은 하나만 둘 수 있어요"
-            return null
+        /** 서버 오류가 가리키는 칸(errorKey). 칸으로 정할 수 없는 서버 문제면 null(알림 창, 2026-11-10). */
+        fun errorPlace(r: GraphWriteResult.Err, d: EditDraft): String? = when {
+            r.reason == "parent_cycle" -> PARENT_SLOT
+            r.reason != "invalid_block" -> null
+            r.problem == "parent_many" -> PARENT_SLOT
+            r.problem?.startsWith("keyword_") == true || r.key == "@" -> "@"
+            r.problem?.startsWith("title_") == true || r.key == "title" -> "title"
+            r.key != null && d.rows.any { it.key.trim() == r.key } -> r.key
+            else -> null
         }
+
+        /** @see GraphDraftRules.problemOf */
+        fun problemOf(d: EditDraft): Pair<String?, String>? = GraphDraftRules.problemOf(d)
 
         fun wireOf(r: EditRow, graph: ConnectionGraph): Map<String, Any?>? {
             val key = r.key.trim()

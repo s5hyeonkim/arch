@@ -15,6 +15,8 @@
 
 기준 문서는 저장소의 `feature-spec.md`입니다.
 
+**이름 (2026-11-10).** 화면 글자는 "기록", 코드·서버·DB·문서의 개념 이름은 "블록"(`block`, `blocks`).
+
 **방향 전환 (2026-11-09).** SNS는 부가 기능으로 두고, 블록끼리 이어지는 메모를 메인으로 삼습니다. 앱의 첫 화면은 **연결 화면**(내 블록을 은하, 키워드 구름, 보어 껍질로 그리고, 블록을 누르면 원자 보기)이고 하단 바가 없습니다. 상단 바 오른쪽 피드 버튼으로 SNS 쪽(피드, 검색, 마이 프로필, 하단 바)에 들어갑니다. 블록 사이의 관계는 상위 자료형(`#여행:상위`, 부모 하나, 순환 금지)과 블록 자료형 칸(한 칸에 10개까지)뿐이고, 글(장)과 복사는 연결 화면에서 다루지 않습니다. 명세의 "연결과 흐름" 절, 화면 탭의 "연결 화면"을 따릅니다.
 
 ## 목표 도메인 모델
@@ -108,8 +110,8 @@ data class IndexRow(
 
 | 지금 | 바뀜 | 이유 |
 | --- | --- | --- |
-| `Post.blocks: List<NoteBlock>` | `Block` 독립 + `Link` | 다시 발행·공개·삭제가 모든 링크에 퍼져야 한다 |
-| `NoteBlock`에 주인·타이틀 없음 | `ownerId`, `title`, `originPostId`, `version` | 유일성, 글 삭제 연쇄, 재검사 |
+| `Post.blocks: List<NoteBlock>` | `Block` 독립 + `Link` | 다시 발행·공개·삭제가 모든 링크에 퍼져야 한다. **진행(2026-11-10)**: local `SocialSnapshot.blocks` 맵 + `NoteBlock`↔domain `Block` 브리지. SNS 투영·Firestore `readFrames`는 장 blockId로 독립 블록을 조립(`blocksForPost` / `assemblePostBlocks`). `StoredPost.blocks`는 폴백·시드용 |
+| `NoteBlock`에 주인·타이틀 없음 | `ownerId`, `title`, `originPostId`, `version` | 유일성, 글 삭제 연쇄, 재검사. local 인덱스는 `ownerId`를 글 작성자로 채움 |
 | `LinkBlock(id, keyword, name)` | 없앨, `Block`으로 통합 | 같은 개체의 두 벌 |
 | `FieldForm` + 빈 칸 4개, `FieldKind.Link` | `FieldType` sealed, `Link` 없음 | 크기를 타입이 강제, 명세에서 빠진 자료형 제거 |
 | 값이 전부 `String` | `FieldValue` sealed, 통화는 `Long` | 검증·필터·인덱스를 타입으로, 소수 오차 없음 |
@@ -117,7 +119,7 @@ data class IndexRow(
 | `Post`, `Note`, `StoredPost` 세 벌 | `Post` 하나 + 화면용 `PostView` | 모델 중복 제거 |
 | `Post.rank`, `likedByMe` | 없앰, `PostView`에서 계산 | 랭킹은 보는 사람마다 다르다 |
 | `Profile.posts` 전체 | 프로필과 글 목록 페이징 분리 | 끝없이 커지지 않게 |
-| `tags`, `publishPost(body, tags)`, `MAX_LENGTH = 280` | 없앨 | 예전 단문 SNS의 흔적 |
+| `tags`, `publishPost(body, tags)`, `MAX_LENGTH = 280` | 없앰. 댓글은 `Limits.COMMENT`(500) | 예전 단문 SNS의 흔적(2026-11-10) |
 
 키워드와 키 이름은 저장 전에 정규화합니다. 앞뒤 공백을 지우고, 유니코드 NFC로 맞추고, 영문은 소문자로 바꿉니다.
 
@@ -131,6 +133,7 @@ data class IndexRow(
 | --- | --- | --- |
 | `users/{uid}` | name, handle, photoPath, bio, followerCount, followingCount, publicPostCount | 본인(프로필), 함수(수) |
 | `users/{uid}/private/meta` | allPostCount, recentSearches(20개), 알림 설정, deleteRequestedAt | 본인, 함수 |
+| `users/{uid}/settings/keywordColors` | colors{종류: 0~9}, updatedAt | 본인(꾸밈. 종류 500개까지) |
 | `users/{uid}/templates/{keyword}` | fields[{key, type}] | 본인 |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt | 본인 |
 | `users/{uid}/notifications/{id}` | kind, actorIds, actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt | 함수 |
@@ -152,7 +155,7 @@ data class IndexRow(
 
 - `posts`와 `blocks`는 `listable == true`이거나 본인일 때만 읽는다(`listable`은 공개, `normal`, 삭제 유예 아님을 함수가 합친 값). 앱의 직접 쓰기는 막는다.
 - `links`와 `handles`, `blockNames`, `reports`의 수정은 함수만 한다.
-- 좋아요·댓글·팔로우·담기는 문서 id나 필드의 uid가 본인일 때만 쓴다. 상대와 차단 관계면(`blockings` 문서가 있으면) 거부한다.
+- 좋아요·댓글·팔로우·담기·내 양식·종류 색(`settings/keywordColors`)은 문서 id나 필드의 uid가 본인일 때만 쓴다. 상대와 차단 관계면(`blockings` 문서가 있으면) 거부한다.
 - 차단한 사람의 글을 목록에서 빼는 일은 규칙으로 다 막을 수 없다. 피드와 검색은 서버가 걸러 주고, 프로필과 댓글은 앱이 걸러 준다.
 
 **유일성.** Firestore에는 유일 제약이 없으므로, 아이디는 `handles/{handle}`, 키워드와 타이틀 조합은 `blockNames/{uid_keyword_title}` 예약 문서를 같은 트랜잭션에서 만들고 지웁니다. 타이틀을 바꿀 때는 새 예약을 만들고 예전 예약을 지웁니다.
@@ -261,7 +264,7 @@ core:testing (새, 가짜 저장소, 공통 테스트 사례) ──▶ core:dom
 
 **가짜 데이터의 자리.** `InMemorySocialStore`, `SampleSocial`, `LocalCatalog`, assets JSON은 `core:testing`과 미리보기에서만 씁니다. 디버그 빌드에서 예시 데이터가 필요하면 Firebase 에뮬레이터에 넣습니다.
 
-**화면 한 벌.** Editorial 화면과 타임라인 화면(`FeedScreen`, `ProfileScreen`, `ComposePostScreen`의 단문 입력)이 함께 있습니다. 매거진이 앱의 장점이므로 Editorial 쪽을 남기고, 타임라인 화면은 지우는 것을 권합니다.
+**화면 한 벌.** 매거진 Editorial 피드·프로필 잔재는 삭제했고(2026-11-10), SNS는 `FeedScreen`·`MyProfileScreen`·글 상세·작성 화면만 둡니다. 연결 화면(`feature:graph`)이 앱의 첫 화면입니다.
 
 **작성 상태 기계.** `NewPostScreen`(1,317줄)의 `remember` 상태를 `core:domain`의 `ComposerState`와 순수 함수 `reduce(state, event)`로 옮깁니다. 이벤트는 글자 입력, 양식 부르기, 블록 닫기, 되돌리기, 모드 전환, 장 추가·이동·빼기, 발행입니다. ViewModel은 상태를 `SavedStateHandle`과 Room 임시글에 남기고, 화면은 그리기만 합니다. 명세의 작성 규칙을 이 함수에 대한 테스트로 옥길 수 있습니다.
 
@@ -276,23 +279,23 @@ core:testing (새, 가짜 저장소, 공통 테스트 사례) ──▶ core:dom
 | 블록·링크 모델과 컬렉션 구조 | 이 문서의 목표 모델과 Firestore 구조 그대로 | 없음. 명세가 이 구조를 요구한다 |
 | 검색 엔진 | 별도 엔진. Meilisearch로 확정(2026년 10월 30일 시험 통과, [search.md](search.md)). **2026년 11월 9일 보류를 제안(결정 대기)**: SNS가 부가 기능이 되고 연결 화면의 찾기는 내 블록만 보므로, 공개 글이 많아질 때까지 앱 안 검색으로 가는 안 | 검색 없이 출시하고 `@키워드`만 Firestore로 지원 |
 | Cloud Functions 범위 | 이 문서의 표 전부. 글·블록·링크 쓰기는 함수만 | 앱이 직접 쓰고 보안 규칙만으로 검증(연쇄·유일성이 약해짐) |
-| 모듈·DI·화면 | `core:domain`, `core:testing` 추가, Hilt, Editorial 화면만 남김 | 수동 DI 유지, 타임라인 화면 유지 |
+| 모듈·DI·화면 | `core:domain`, `core:testing` 추가, Hilt. 매거진 Editorial 잔재 삭제·피드/마이 이름 정리(2026-11-10) | 수동 DI 유지 |
 
 **개발 단계.** 화면이 아직 완성되지 않아 기능 단위로 화면과 서버를 함께 끝내는 순서로 바꿨습니다(2026년 10월 28일). 아래 "지금 상태"는 2026년 11월 9일 기준입니다. 11월 9일에 앱 코드 전체를 빌드 확인 뒤 커밋했습니다(core:domain·core:model·core:data 테스트, Cloud Functions 테스트 59개 통과).
 
 | 단계 | 화면 | 도메인·데이터 | 서버 | 지금 상태 |
 | --- | --- | --- | --- | --- |
 | 0. 기반 | — | 모델, 값 검증, 이름 규칙 | 프로젝트, 보안 규칙, 인덱스 | 완료. 쌓인 코드의 빌드 확인이 남음 |
-| 1. 화면 목록과 기준 | 화면 목록과 흐름, Editorial 디자인 기준 | 가짜 저장소 | — | 완료 |
-| 2. 작성 | 인라인·블록 모드, 장 줄, 사진·기존 블록 추가, 발행 안내, 임시글, 발행 | `Grammar`, `ComposerState`, 발행 규칙 | `publishPost` | 구현됨. 블록 자료형(블록 링크), 복사해 고치기(`forkOf`), 장소 자료형, 오류 칸 표시, 최근 모드 기억까지. 남음: 링크 칸 여러 블록(10개). 상위 자료형은 서버만 됨(앱 미구현) |
+| 1. 화면 목록과 기준 | 화면 목록과 흐름, 디자인 기준 | 가짜 저장소 | — | 완료 |
+| 2. 작성 | 인라인·기록 모드, 장 줄, 사진·기존 블록 추가, 발행 안내, 임시글, 발행 | `Grammar`, `ComposerState`, 발행 규칙 | `publishPost` | 구현됨. 기록 자료형(블록 링크), 상위 자료형(인라인 `#키:상위`·기록 모드·발행 wire `parent`, 2026-11-10), 복사해 고치기(`forkOf`), 장소·날짜, 오류 칸 표시, 최근 모드 기억. 남음: 링크 칸 여러 블록(10개) UI 다듬기 |
 | 3. 글 상세 | 장 넘기기, 블록 카드, 좋아요·댓글·담기, 블록 시트, 양식 저장 | 글·블록 읽기, 반응 | 반응 집계, `deletePost` | 대부분. 블록 시트(링크 블록 보기, 장으로 넣기, 양식 저장) 있음 |
-| 4. 마이 프로필 | 수와 목록, 블록 목록·편집, 내 블록(양식), 설정 | 블록 편집 규칙, 양식 | `republishBlock`, `setBlockVisibility`, `deleteBlock` | 대부분. 프로필 안 검색(칸 조건), 아카이브 모자이크, 내 블록 편집. 아카이브 노트는 명세만. 연결 화면이 첫 화면이 되면서 역할을 다시 볼 것 |
+| 4. 마이 프로필 | 수와 목록, 기록 목록·편집, 내 기록(양식), 설정 | 블록 편집 규칙, 양식 | `republishBlock`, `setBlockVisibility`, `deleteBlock` | 대부분. 프로필 안 검색(칸 조건), 아카이브 모자이크, 내 블록 편집. 아카이브 노트는 명세만. 연결 화면이 첫 화면이 되면서 역할을 다시 볼 것 |
 | 5. 피드·다른 프로필 | 피드 카드, 오늘의 기록, 다른 프로필, 팔로우 | 랭킹 점수 | 요약 갱신, 팔로우 집계 | 피드는 실데이터. 다른 프로필 디자인은 열린 결정 |
 | 6. 검색 | 탐색, `#` 조건, 결과 | 질의 해석, 칸 조건 | 검색 엔진, 동기화, 범위 키 | 앱 안 검색으로 동작(공개 글 최근 200개를 읽어 칸 조건·블록 자료형까지 거름, 결과는 모자이크, 첫 화면은 지금 뜨는 글). Meilisearch는 시험만 통과, 아직 붙이지 않음(보류 제안, 결정 대기) |
 | 7. 계정 | 가입·로그인, 프로필 편집, 계정 삭제 | — | `createProfile`, `updateProfile`, 계정 삭제·복구 | 서버 함수 있음. 앱은 첫 로그인 프로필 화면 있음 |
-| 8. 알림·신고·차단 | 알림, 신고·차단 화면 | — | 알림, AI 신고 판단, 운영자 페이지 | 서버 함수 있음(신고 판단은 규칙 기반 임시판). 알림은 피드 상단 바의 종으로 옮길 예정. 운영자 페이지 없음 |
+| 8. 알림·신고·차단 | 알림, 신고·차단 화면 | — | 알림, AI 신고 판단, 운영자 페이지 | 서버 함수 있음(신고 판단은 규칙 기반 임시판). 알림은 SNS 상단 바 종(하단 탭 아님, 구현됨). 운영자 페이지 없음 |
 | **10. 연결 화면** (새) | 은하·구름·보어 껍질, 원자 보기, 블록 시트 확장, 편집 칸, 찾기(단어만), 빈 상태 | 그래프 모델(이어진 덩어리, 같은 기록, 껍질 배치) | 상위 자료형 검사(한 칸만, 순환 금지, 내 블록만) — 서버 구현됨(2026-11-09), 링크 칸 여러 블록 색인 | 구현됨(2026-11-09): `core:domain` graph(테스트 15개), `core:data` GraphData, `feature:graph`. 서버 createBlock·republishBlock 정리·링크 칸 여러 블록·parentId 완료. 남음: 기기에서 써 보며 다듬기, 점수·통화·테이블·장소 칸의 원자 보기 편집 |
-| 11. 내비게이션 전환 (새) | 첫 화면을 연결 화면으로, 연결 화면 하단 바 숨김, 피드 버튼, 알림 종 이동 | — | — | 구현됨(2026-11-09): 첫 화면 `graph`, 연결 화면은 하단 바 없음, 상단 바 + 블록 만들기 · 피드 버튼. 알림 종은 피드 쪽 상단 바 |
+| 11. 내비게이션 전환 (새) | 첫 화면을 연결 화면으로, 연결 화면 하단 바 숨김, 피드 버튼, 알림 종 이동 | — | — | 구현됨(2026-11-09): 첫 화면 `graph`, 연결 화면은 하단 바 없음, 상단 바 + 기록 만들기 · 피드 버튼. 알림 종은 피드 쪽 상단 바 |
 | 9. 출시 준비 | 접근성 | — | Blaze 전환·예산 알림, 성능 | 시작 전 |
 
 **다음 순서.** 기기에서 연결 화면을 써 보며 다듬기 → 원자 보기에서 나머지 자료형 편집 → 남의 블록(나중).

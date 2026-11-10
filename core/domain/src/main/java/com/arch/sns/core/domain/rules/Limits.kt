@@ -14,3 +14,17 @@ object Limits {
     const val BLOCKS_PER_POST = 20
     const val PHOTO_CAPTION = 40
 }
+
+/** 유니코드 코드포인트 기준으로 앞에서 [max]개만 남긴다. */
+fun String.takeCodePoints(max: Int): String {
+    if (max <= 0) return ""
+    if (codePointCount(0, length) <= max) return this
+    var end = 0
+    var n = 0
+    while (end < length && n < max) {
+        val cp = codePointAt(end)
+        end += Character.charCount(cp)
+        n++
+    }
+    return substring(0, end)
+}

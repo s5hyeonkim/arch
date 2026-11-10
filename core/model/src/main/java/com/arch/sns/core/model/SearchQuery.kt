@@ -82,7 +82,7 @@ data class FieldFilter(
 ) {
     val active: Boolean
         get() = when (kind) {
-            FieldKind.Text, FieldKind.List, FieldKind.Table, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date -> text.isNotBlank()
+            FieldKind.Text, FieldKind.List, FieldKind.Table, FieldKind.Place, FieldKind.BlockRef, FieldKind.Parent, FieldKind.Date -> text.isNotBlank()
             FieldKind.Percent, FieldKind.Score, FieldKind.Number, FieldKind.Currency ->
                 min.isNotBlank() || max.isNotBlank()
             FieldKind.Link -> false
@@ -438,8 +438,8 @@ private fun fieldMatches(block: NoteBlock, filter: FieldFilter): Boolean {
         // 장소: 동네가 같은가(시·구·동 낱말 하나 정확 일치). 확인 안 된 장소는 이름에 포함되는가.
         FieldKind.Place -> field.place?.area?.split(" ")?.any { it.equals(filter.text.trim(), ignoreCase = true) }
             ?: field.value.contains(filter.text.trim(), ignoreCase = true)
-        // 블록 자료형: 가리킨 블록의 키워드·타이틀(칸 글자)에 들어가는가.
-        FieldKind.BlockRef -> field.value.contains(filter.text.trim(), ignoreCase = true)
+        // 기록·상위 자료형: 가리킨 블록의 키워드·타이틀(칸 글자)에 들어가는가.
+        FieldKind.BlockRef, FieldKind.Parent -> field.value.contains(filter.text.trim(), ignoreCase = true)
         FieldKind.Percent, FieldKind.Score, FieldKind.Number, FieldKind.Currency -> inRange(field.value, filter)
         FieldKind.Link -> false
     }
@@ -456,6 +456,7 @@ private fun sameKind(form: FieldForm, filter: FieldFilter): Boolean = when (filt
     FieldKind.Table -> form.kind == FieldKind.Table
     FieldKind.Place -> form.kind == FieldKind.Place
     FieldKind.BlockRef -> form.kind == FieldKind.BlockRef
+    FieldKind.Parent -> form.kind == FieldKind.Parent
     FieldKind.Date -> form.kind == FieldKind.Date
     FieldKind.Link -> false
 }

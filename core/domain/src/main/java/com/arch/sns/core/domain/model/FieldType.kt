@@ -87,6 +87,16 @@ sealed interface FieldType {
         override val indexTag = "block"
     }
 
+    /**
+     * 이 블록이 속한 부모 블록 하나(명세 "상위", 2026-11-09).
+     * 값은 [FieldValue.BlockRef]와 같고, 한 블록에 이 자료형 칸은 하나만.
+     * 인라인: `#여행:상위 @여행 스코틀랜드`(2026-11-10).
+     */
+    data object Parent : FieldType {
+        override val label = "상위"
+        override val indexTag = "parent"
+    }
+
     companion object {
         private val sized = Regex("""^(점수|통화|테이블)\((.+)\)$""")
         private val grid = Regex("""^(\d+)\s*\*\s*(\d+)$""")
@@ -103,6 +113,7 @@ sealed interface FieldType {
                 "장소" -> return Place
                 "날짜" -> return Date
                 "기록", "블록" -> return BlockRef
+                "상위" -> return Parent
             }
             val match = sized.matchEntire(label.trim()) ?: return null
             val (kind, size) = match.destructured

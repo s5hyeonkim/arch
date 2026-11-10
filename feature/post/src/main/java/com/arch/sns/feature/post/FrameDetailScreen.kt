@@ -1,5 +1,6 @@
 package com.arch.sns.feature.post
 
+import com.arch.sns.core.data.toDomainField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize

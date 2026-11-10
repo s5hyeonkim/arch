@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,10 +51,16 @@ internal val TABLE_SIZES = listOf(2 to 2, 2 to 3, 2 to 4, 3 to 2, 4 to 2)
 
 /** 점수·장소·테이블 값 칸(2026-11-10). 새 블록과 원자 보기 편집이 함께 쓴다. */
 @Composable
-internal fun ExtraValueEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {
+internal fun ExtraValueEditor(
+    row: EditRow,
+    onRow: (EditRow) -> Unit,
+    onFocus: () -> Unit,
+    /** 장소 칸: 이 키에 전에 고른 장소(카카오 검색보다 위에, 2026-11-10). */
+    recent: List<com.arch.sns.core.domain.graph.KeyValueHints.ValueSuggestion> = emptyList(),
+) {
     when (row.kind) {
         "score" -> ScoreEditor(row, onRow, onFocus)
-        "place" -> PlaceEditor(row, onRow, onFocus)
+        "place" -> PlaceEditor(row, onRow, onFocus, recent)
         "table" -> TableEditor(row, onRow, onFocus)
     }
 }
@@ -67,16 +75,13 @@ private fun ScoreEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
             SmallInput(row.text, "4.5", { onRow(row.copy(text = it)) }, onFocus, KeyboardType.Decimal)
         }
         Box(Modifier.padding(start = 4.dp)) {
-            Text(
-                "/ ${row.max} ▾",
-                color = Paper.accentInk,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF4F8)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                listOf(5, 10, 100).forEach { m ->
-                    DropdownMenuItem(text = { Text("만점 $m", fontSize = 14.sp) }, onClick = { open = false; onRow(row.copy(max = m)) })
+            ValueChip("/ ${row.max}") { open = true }
+            // 만점 고르기(2026-11-10): 세 타일 한 줄. 큰 숫자 · "점 만점" · 값 예시, 지금 만점은 채운 색과 ✓.
+            TilePicker(open, { open = false }, "만점") {
+                TileRow {
+                    SCORE_MAXES.forEach { (m, ex) ->
+                        ChoiceTile("$m", "${m}점", ex, m == row.max, Modifier.weight(1f), stacked = true) { open = false; onRow(row.copy(max = m)) }
+                    }
                 }
             }
         }
@@ -84,7 +89,7 @@ private fun ScoreEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
 }
 
 @Composable
-private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {
+private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit, recent: List<com.arch.sns.core.domain.graph.KeyValueHints.ValueSuggestion>) {
     val search = LocalGraphPlaceSearch.current
     var focused by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<FieldValue.Place>>(emptyList()) }
@@ -98,7 +103,7 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
     Column {
         SmallInput(
             row.text,
-            "예: 후시미 이나리",
+            "예: 경복궁",
             { onRow(row.copy(text = it, place = row.place?.takeIf { p -> p["name"] == it })) },
             { focused = true; onFocus() },
             KeyboardType.Text,
@@ -107,7 +112,19 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
         if (picked) {
             Text(listOfNotNull(row.place?.get("address") as? String, "확인된 장소").joinToString(" · "), color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
-        found.forEach { p ->
+        // 최근 장소: 고르면 검색 없이 확인된 장소로.
+        if (focused && !picked) recent.forEach { s ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onRow(row.copy(text = s.text, place = s.place)); found = emptyList() }.padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("최근 ", color = Paper.accentInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(s.text, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                (s.place?.get("address") as? String)?.let { Text(" · $it", color = Paper.sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        val recentIds: Set<String> = recent.mapNotNull { it.place?.get("kakaoId")?.toString() }.toSet()
+        found.filter { p -> p.kakaoId.let { id -> id == null || id !in recentIds } }.forEach { p ->
             Column(
                 Modifier.fillMaxWidth().clickable {
                     onRow(
@@ -224,4 +241,76 @@ internal fun DateTypingField(value: String, onChange: (String) -> Unit, onFocus:
             }
         },
     )
+}
+
+/** 만점과 값 예시. */
+internal val SCORE_MAXES = listOf(5 to "4.5 / 5", 10 to "8 / 10", 100 to "92 / 100")
+
+/** 값 옆 작은 칩(통화 단위, 만점). 누르면 [TilePicker]. */
+@Composable
+internal fun ValueChip(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF4F8)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(" ▾", color = Paper.accentInk.copy(alpha = 0.6f), fontSize = 10.sp)
+    }
+}
+
+/** 자료형 판과 같은 모양의 고르기 판: 흰 둥근 판, 머리 글, 아래 타일들. */
+@Composable
+internal fun TilePicker(open: Boolean, onDismiss: () -> Unit, title: String, content: @Composable () -> Unit) {
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.width(260.dp),
+        shape = RoundedCornerShape(14.dp),
+        containerColor = Paper.white,
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp).padding(bottom = 4.dp)) {
+            Text(title, color = Paper.sub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 2.dp, top = 6.dp, bottom = 6.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun TileRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+}
+
+/** 타일 하나: 기호 상자 · 이름 · 예시. [stacked]면 기호를 크게 위에, 이름과 예시를 아래에. */
+@Composable
+internal fun ChoiceTile(symbol: String, name: String, example: String, selected: Boolean, modifier: Modifier, stacked: Boolean = false, tag: String? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    val base = modifier.clip(shape)
+        .background(if (selected) Paper.accent else Paper.white)
+        .border(1.dp, if (selected) Paper.accent else Color(0xFFE3E0DB), shape)
+        .clickable(onClick = onClick)
+        .padding(8.dp)
+    val title = name + if (selected) " ✓" else ""
+    if (stacked) {
+        Column(base, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(symbol, color = Paper.accentInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = if (selected) Paper.accentInk else Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(example, color = Paper.sub, fontSize = 10.sp, maxLines = 1)
+        }
+        return
+    }
+    Row(base, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(if (selected) Paper.white else Color(0xFFEEF4F8)),
+            contentAlignment = Alignment.Center,
+        ) { Text(symbol, color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(name, color = if (selected) Paper.accentInk else Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                tag?.let { Text(" $it", color = Paper.sub, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+                if (selected) Text(" ✓", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(example, color = Paper.sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

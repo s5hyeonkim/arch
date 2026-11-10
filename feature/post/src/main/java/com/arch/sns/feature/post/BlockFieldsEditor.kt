@@ -311,7 +311,7 @@ private fun KindPicker(selected: FieldKind, onSelect: (FieldKind) -> Unit) {
     val groups = listOf(
         "글자" to listOf(FieldKind.Text, FieldKind.List, FieldKind.Link),
         "숫자" to listOf(FieldKind.Number, FieldKind.Percent, FieldKind.Score, FieldKind.Currency),
-        "그 밖" to listOf(FieldKind.Date, FieldKind.Place, FieldKind.Table, FieldKind.BlockRef),
+        "그 밖" to listOf(FieldKind.Date, FieldKind.Place, FieldKind.Table, FieldKind.BlockRef, FieldKind.Parent),
     )
     val colors = MaterialTheme.colorScheme
     Column(
@@ -344,9 +344,10 @@ private fun kindTileInfo(kind: FieldKind): Triple<String, String, String> = when
     FieldKind.Score -> Triple("★", "점수", "4.5 / 5")
     FieldKind.Currency -> Triple("₩", "통화", "18,000원")
     FieldKind.Date -> Triple("◷", "날짜", "2025/04/03")
-    FieldKind.Place -> Triple("⌖", "장소", "후시미 이나리")
+    FieldKind.Place -> Triple("⌖", "장소", "경복궁")
     FieldKind.Table -> Triple("▦", "테이블", "크기 = M")
     FieldKind.BlockRef -> Triple("@", "기록", "@독서 데미안")
+    FieldKind.Parent -> Triple("↑", "상위", "@여행 스코틀랜드")
 }
 
 @Composable
@@ -375,7 +376,7 @@ private fun KindTile(kind: FieldKind, selected: Boolean, modifier: Modifier, onC
     }
 }
 
-/** 빈 블록 카드의 키워드 칸. 아래 검색 목록(키워드 후보, 맨 아래 "새 블록 추가")에서 고르거나 완료하면 정한다. */
+/** 빈 블록 카드의 키워드 칸. 아래 검색 목록(키워드 후보, 맨 아래 "+ 새 기록 추가")에서 고르거나 완료하면 정한다. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeywordPicker(
@@ -397,7 +398,7 @@ private fun KeywordPicker(
                 color = if (bad) colors.error else colors.onSurface,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
-                    // 엔터는 "새 블록 추가"와 같다. 키워드로 쓸 수 없는 글자면 아무것도 하지 않고 아래 목록이 이유를 보인다.
+                    // 엔터는 "+ 새 기록 추가"와 같다. 키워드로 쓸 수 없는 글자면 아무것도 하지 않고 아래 목록이 이유를 보인다.
                     if (query.isNotEmpty() && com.arch.sns.core.domain.rules.Names.check(query) == null) onKeyword(query)
                 }),
                 modifier = Modifier.weight(1f),
@@ -421,7 +422,14 @@ private fun TypeDetails(
     val chips = when (group) {
         TypeGroup.List -> listOf(FieldKind.List to "리스트", FieldKind.Table to "테이블")
         TypeGroup.Number -> listOf(FieldKind.Number to "숫자", FieldKind.Percent to "백분율", FieldKind.Score to "점수")
-        TypeGroup.Text -> listOf(FieldKind.Text to "텍스트", FieldKind.Link to "URL", FieldKind.Place to "장소", FieldKind.Date to "날짜", FieldKind.BlockRef to "기록")
+        TypeGroup.Text -> listOf(
+            FieldKind.Text to "텍스트",
+            FieldKind.Link to "URL",
+            FieldKind.Place to "장소",
+            FieldKind.Date to "날짜",
+            FieldKind.BlockRef to "기록",
+            FieldKind.Parent to "상위",
+        )
         TypeGroup.Money -> emptyList()
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -566,8 +574,8 @@ private fun BlockProperty(
                     )
                 }
             }
-            // 블록 자료형: `@`를 치면 가리킬 블록 후보, 고르면 확인된 블록(명세 "블록 자료형").
-            FieldKind.BlockRef -> Column {
+            // 기록·상위 자료형: `@`를 치면 가리킬 블록 후보, 고르면 확인된 블록.
+            FieldKind.BlockRef, FieldKind.Parent -> Column {
                 GhostField(
                     value = field.value,
                     onValueChange = onValue,
@@ -864,6 +872,7 @@ private fun typeLabelOf(kind: FieldKind, unit: String): String = when (kind) {
     FieldKind.Link -> "URL"
     FieldKind.Place -> "장소"
     FieldKind.BlockRef -> "기록"
+    FieldKind.Parent -> "상위"
     FieldKind.Date -> "날짜"
 }
 

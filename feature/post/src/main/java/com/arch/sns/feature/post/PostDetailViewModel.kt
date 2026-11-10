@@ -11,13 +11,13 @@ import com.arch.sns.core.data.ObserveCommentsUseCase
 import com.arch.sns.core.data.ObservePostUseCase
 import com.arch.sns.core.data.ReportResult
 import com.arch.sns.core.data.ReportUseCase
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.data.ToggleBookmarkUseCase
 import com.arch.sns.core.data.ToggleLikeUseCase
+import com.arch.sns.core.domain.rules.Limits
+import com.arch.sns.core.domain.rules.takeCodePoints
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.PostRules
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportTargetKind
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,7 +150,7 @@ class PostDetailViewModel(
     private val reportContent: ReportUseCase,
     private val appealReport: AppealUseCase,
     initialFrame: Int = 0,
-    private val ownerId: String = SampleSocial.ME,
+    ownerId: String,
 ) : ViewModel() {
     private val formStore = CuratorFormStore.get(ownerId)
     private val draft = MutableStateFlow("")
@@ -243,7 +243,7 @@ class PostDetailViewModel(
             PostDetailEvent.Like -> viewModelScope.launch { runCatching { toggleLike(postId) } }
             PostDetailEvent.Bookmark -> viewModelScope.launch { runCatching { toggleBookmark(postId) } }
             is PostDetailEvent.DraftChanged -> {
-                draft.value = event.value.take(PostRules.MAX_LENGTH)
+                draft.value = event.value.takeCodePoints(Limits.COMMENT)
                 error.value = null
             }
             PostDetailEvent.SendComment -> sendComment()

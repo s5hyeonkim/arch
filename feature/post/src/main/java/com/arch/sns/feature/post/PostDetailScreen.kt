@@ -117,6 +117,7 @@ fun PostDetailRoute(
                     reportContent = graph.reportContent,
                     appealReport = graph.appealReport,
                     initialFrame = initialFrame,
+                    ownerId = graph.currentUserId,
                 )
             }
         },

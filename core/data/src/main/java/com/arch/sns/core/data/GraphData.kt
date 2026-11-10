@@ -51,6 +51,26 @@ class FirestoreGraphRepository(
 
     override fun newBlockId(): String = db.collection("blocks").document().id
 
+    // 종류 색(2026-11-10): users/{uid}/settings/keywordColors 문서 하나에 { colors: {종류: 0~9}, updatedAt }.
+    private val colorsDoc get() = db.collection("users").document(uid).collection("settings").document("keywordColors")
+
+    override fun observeKeywordColors(): Flow<Map<String, Int>> = callbackFlow {
+        val registration = colorsDoc.addSnapshotListener { snapshot, _ ->
+            val raw = snapshot?.get("colors") as? Map<*, *>
+            trySend(raw.orEmpty().mapNotNull { (k, v) -> (k as? String)?.let { key -> (v as? Number)?.toInt()?.let { key to it } } }.toMap())
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun setKeywordColor(keyword: String, index: Int) {
+        runCatching {
+            colorsDoc.set(
+                mapOf("colors" to mapOf(keyword to index), "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()),
+                com.google.firebase.firestore.SetOptions.merge(),
+            ).await()
+        }
+    }
+
     override suspend fun create(
         blockId: String,
         keyword: String,
@@ -87,7 +107,10 @@ class FirestoreGraphRepository(
                 problem = e.firstItem("problem"),
             )
         } catch (e: Exception) {
-            GraphWriteResult.Err("block_ops_failed")
+            // 서버에 닿기 전에 실패(2026-11-10): 대개 로그인 토큰을 못 얻은 것("2 underlying tasks failed").
+            // 에뮬레이터 데이터가 지워졌는데 앱에 예전 로그인이 남아 있을 때 난다.
+            android.util.Log.w("ArchGraph", "$name 실패(서버에 닿기 전)", e)
+            GraphWriteResult.Err(if (e.isAuthProblem()) "unauthenticated" else "block_ops_failed")
         }
     }
 }
@@ -104,10 +127,9 @@ class LocalGraphRepository(
     override fun observeMine(): Flow<List<GraphBlock>> =
         combine(store.snapshot(), edits) { snap, changed ->
             val me = store.currentUserId
-            val fromPosts = snap.posts
-                .filter { it.authorId == me }
-                .flatMap { it.blocks }
-                .distinctBy { it.id }
+            val indexed = snap.ensureBlockIndex()
+            val fromBlocks = indexed.allBlocks()
+                .filter { it.ownerId == me || (it.ownerId == null && indexed.ownerOf(it.id) == me) }
                 .filterNot { LocalBlockOverrides.isDeleted(it.id) }
                 .mapIndexed { i, b ->
                     GraphBlock(
@@ -122,12 +144,18 @@ class LocalGraphRepository(
                         createdAt = i.toLong(),
                     )
                 }
-            val byId = fromPosts.associateBy { it.id }.toMutableMap()
+            val byId = fromBlocks.associateBy { it.id }.toMutableMap()
             byId.putAll(changed)
             byId.values.toList()
         }
 
     override fun newBlockId(): String = "local-" + UUID.randomUUID().toString().take(12)
+
+    private val colors = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    override fun observeKeywordColors(): Flow<Map<String, Int>> = colors
+
+    override suspend fun setKeywordColor(keyword: String, index: Int) = colors.update { it + (keyword to index) }
 
     override suspend fun create(
         blockId: String,
@@ -174,7 +202,15 @@ class LocalGraphRepository(
     }
 
     private fun observeCurrent(blockId: String): GraphBlock? =
-        edits.value[blockId] ?: store.current().posts.flatMap { it.blocks }.firstOrNull { it.id == blockId }?.let {
+        edits.value[blockId] ?: store.current().ensureBlockIndex().blockOrNull(blockId)?.let {
             GraphBlock(it.id, it.keyword, it.title)
         }
 }
+
+/** 로그인 토큰을 못 얻어 실패했는가(원인 사슬에 인증 오류가 있거나, 호출 준비 작업이 실패). */
+private fun Throwable.isAuthProblem(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any { t ->
+        t is com.google.firebase.auth.FirebaseAuthException ||
+            t.message?.contains("underlying tasks", ignoreCase = true) == true ||
+            t.javaClass.simpleName.contains("FirebaseAuth")
+    }

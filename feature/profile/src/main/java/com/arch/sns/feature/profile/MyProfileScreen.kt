@@ -91,7 +91,7 @@ fun MyProfileRoute(
     val scope = rememberCoroutineScope()
     var appealOpen by remember { mutableStateOf(false) }
     var appealNote by remember { mutableStateOf<String?>(null) }
-    EditorialProfileScreen(
+    MyProfileScreen(
         uiState = uiState,
         forms = CuratorFormStore.get(graph.currentUserId).all(),
         viewerId = graph.currentUserId,
@@ -122,7 +122,7 @@ fun MyProfileRoute(
 }
 
 @Composable
-fun EditorialProfileScreen(
+fun MyProfileScreen(
     uiState: MyProfileUiState,
     onAppeal: () -> Unit = {},
     appealNote: String? = null,
@@ -149,7 +149,7 @@ fun EditorialProfileScreen(
             }
         }
         is MyProfileUiState.Ready -> {
-            EditorialProfileContent(
+            MyProfileContent(
                 ui = uiState.ui,
                 onAppeal = onAppeal,
                 appealNote = uiState.ui.appealNote ?: appealNote,
@@ -169,7 +169,7 @@ fun EditorialProfileScreen(
 }
 
 @Composable
-private fun EditorialProfileContent(
+private fun MyProfileContent(
     ui: MyProfileUi,
     onAppeal: () -> Unit,
     appealNote: String?,

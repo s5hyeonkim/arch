@@ -1,5 +1,7 @@
 package com.arch.sns.feature.post
 
+import com.arch.sns.core.data.toFieldForm
+import com.arch.sns.core.data.toFieldType
 import com.arch.sns.core.domain.composer.ComposerSource
 import com.arch.sns.core.domain.composer.ComposerState
 import com.arch.sns.core.domain.composer.DraftFrame as DomainFrame
@@ -13,8 +15,6 @@ import com.arch.sns.core.domain.rules.RawField
 import com.arch.sns.core.model.ClosedInlineBlock
 import com.arch.sns.core.model.CuratorForm
 import com.arch.sns.core.model.DraftFrame
-import com.arch.sns.core.model.FieldForm
-import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
 import com.arch.sns.core.model.NoteDraft
 import com.arch.sns.core.model.Visibility
@@ -101,35 +101,4 @@ private fun FilledField.toRaw(): RawField = RawField(form.key, form.typeLabel, v
 fun RawField.toFilled(): FilledField {
     val type = FieldType.parse(typeLabel.orEmpty()) ?: FieldType.Text
     return FilledField(type.toFieldForm(key), raw)
-}
-
-private fun FieldForm.toFieldType(): FieldType = when (kind) {
-    FieldKind.Text -> FieldType.Text
-    FieldKind.List -> FieldType.Items
-    FieldKind.Percent -> FieldType.Percent
-    FieldKind.Number -> FieldType.Number
-    FieldKind.Score -> FieldType.Score(scoreMax ?: 5)
-    FieldKind.Currency -> FieldType.Currency(
-        com.arch.sns.core.domain.model.CurrencyCode.fromLabel(unit.orEmpty())
-            ?: com.arch.sns.core.domain.model.CurrencyCode.KRW,
-    )
-    FieldKind.Table -> FieldType.Table(rows ?: 2, cols ?: 4)
-    FieldKind.Place -> FieldType.Place
-    FieldKind.BlockRef -> FieldType.BlockRef
-    FieldKind.Date -> FieldType.Date
-    FieldKind.Link -> FieldType.Link
-}
-
-private fun FieldType.toFieldForm(key: String): FieldForm = when (this) {
-    FieldType.Text -> FieldForm(key, FieldKind.Text)
-    FieldType.Link -> FieldForm(key, FieldKind.Link)
-    FieldType.Items -> FieldForm(key, FieldKind.List)
-    FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-    FieldType.Number -> FieldForm(key, FieldKind.Number)
-    is FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = max)
-    is FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = code.label)
-    is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = rows, cols = cols)
-    FieldType.Place -> FieldForm(key, FieldKind.Place)
-    FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
-    FieldType.Date -> FieldForm(key, FieldKind.Date)
 }

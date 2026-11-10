@@ -4,7 +4,6 @@ import com.arch.sns.core.model.CuratorForm
 import com.arch.sns.core.model.DraftFrame
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.FilledField
-import com.arch.sns.core.model.LinkBlock
 import com.arch.sns.core.model.Note
 import com.arch.sns.core.model.User
 import java.time.Instant
@@ -14,10 +13,6 @@ import java.time.Instant
  * 피드는 공개 글만, 순위가 큰 글부터. 프로필 게시물 수는 비공개를 포함한다.
  */
 object LocalCatalog {
-    const val JULIE = "user-julie"
-    const val ATELIER = "user-atelier"
-    const val YUJIN = "user-yujin"
-
     private val file get() = CatalogJson.file()
 
     val tastingForm: List<FieldForm>
@@ -30,8 +25,6 @@ object LocalCatalog {
 
     fun forms(ownerId: String): List<CuratorForm> =
         file.forms.map { CuratorForm(ownerId, it.keyword, it.fields) }
-
-    fun linkBlocks(): List<LinkBlock> = file.links
 
     fun notes(now: Instant = Instant.now()): List<Note> = file.notes.map { it.at(now) }
 

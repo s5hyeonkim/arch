@@ -16,6 +16,7 @@ import com.arch.sns.core.domain.rules.Limits
 import com.arch.sns.core.domain.rules.PostProblem
 import com.arch.sns.core.domain.rules.PostRules
 import com.arch.sns.core.domain.rules.RawField
+import com.arch.sns.core.domain.rules.takeCodePoints
 
 enum class WritingMode { Inline, Block }
 
@@ -192,7 +193,7 @@ sealed interface ComposerEvent {
     data class PhotoFailed(val localId: String, val message: String) : ComposerEvent
     data class RetryPhoto(val localId: String) : ComposerEvent
     /**
-     * 키워드 후보나 "새 블록 추가"를 고름. 지금 모드(최근 모드)로 연다.
+     * 키워드 후보나 "+ 새 기록 추가"를 고름. 지금 모드(최근 모드)로 연다.
      * [atLine]은 치던 `@조각`이 있는 줄. 그 줄을 바꾸고, 없으면 마지막 줄의 `@조각`을, 그것도 없으면 본문 끝에 연다.
      */
     data class StartNewBlock(val id: String, val keyword: String, val atLine: Int? = null) : ComposerEvent
@@ -1394,18 +1395,6 @@ object Composer {
         if (index < 0) return body
         lines.addAll(index + 1, Grammar.templateLines(fields))
         return lines.joinToString("\n")
-    }
-
-    private fun String.takeCodePoints(max: Int): String {
-        if (codePointCount(0, length) <= max) return this
-        var end = 0
-        var count = 0
-        while (end < length && count < max) {
-            val cp = codePointAt(end)
-            end += Character.charCount(cp)
-            count++
-        }
-        return substring(0, end)
     }
 }
 

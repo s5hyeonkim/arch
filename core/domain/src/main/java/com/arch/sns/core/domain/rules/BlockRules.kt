@@ -47,6 +47,10 @@ object BlockRules {
             }
         }
         if (byKey.size > Limits.KEYS_PER_BLOCK) problems += BlockProblem.TooManyKeys
+        // 상위 자료형 칸은 블록마다 하나(서버 parent_many와 같음, 2026-11-10).
+        if (byKey.values.count { it.type == FieldType.Parent } > 1) {
+            problems += BlockProblem.TooManyParents
+        }
 
         return if (problems.isEmpty()) {
             BlockCheck.Ok(Names.normalize(draft.keyword), title, byKey.values.toList())
@@ -88,5 +92,10 @@ sealed interface BlockProblem {
     }
     data object TooManyKeys : BlockProblem {
         override val code = "too_many_keys"
+    }
+
+    /** 상위 자료형 칸이 둘 이상. */
+    data object TooManyParents : BlockProblem {
+        override val code = "parent_many"
     }
 }

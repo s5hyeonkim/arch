@@ -208,9 +208,9 @@ class CallableAccountOps(
 
 internal fun deletionPreview(snapshot: SocialSnapshot): DeletionPreview {
     val me = snapshot.currentUserId
-    val myBlockIds = snapshot.posts
-        .filter { it.authorId == me }
-        .flatMap { it.blocks }
+    val indexed = snapshot.ensureBlockIndex()
+    val myBlockIds = indexed.allBlocks()
+        .filter { it.ownerId == me || (it.ownerId == null && indexed.ownerOf(it.id) == me) }
         .map { it.id }
         .toSet()
     val foreignPosts = snapshot.posts.filter { post ->

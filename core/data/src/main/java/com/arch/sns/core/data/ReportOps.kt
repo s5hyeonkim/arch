@@ -123,12 +123,12 @@ private fun SocialSnapshot.resolveTarget(kind: ReportTargetKind, targetId: Strin
             )
         }
         ReportTargetKind.Block -> {
-            val owner = ownerOf(targetId) ?: return null
-            val block = posts.asSequence().flatMap { it.blocks.asSequence() }.find { it.id == targetId }
-                ?: return null
-            val postId = posts.filter { post -> post.blocks.any { it.id == targetId } }
-                .minByOrNull { it.createdAt }
-                ?.id
+            val indexed = ensureBlockIndex()
+            val owner = indexed.ownerOf(targetId) ?: return null
+            val block = indexed.blockOrNull(targetId) ?: return null
+            val postId = indexed.posts.filter { post ->
+                post.blocks.any { it.id == targetId } || post.frames.any { it.blockId == targetId }
+            }.minByOrNull { it.createdAt }?.id
             ResolvedTarget(
                 ownerId = owner,
                 text = block.reportText(),

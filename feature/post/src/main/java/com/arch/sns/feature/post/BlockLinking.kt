@@ -90,7 +90,12 @@ internal fun blockRefLineAt(body: String, cursor: Int, refKeys: Set<String>): Pa
     val match = Regex("^#([^:\\s#]+)(?::(\\S+))?[ \t]+(@.*)$").find(text) ?: return null
     val key = match.groupValues[1]
     val label = match.groupValues[2]
-    if (!(label == "기록" || (label.isEmpty() && key in refKeys))) return null
+    // 자료형 이름 "기록"·"상위"(예전 "블록"도). 양식에 있으면 자료형 생략 줄도 허용.
+    if (!(label == "기록" || label == "상위" || label == "블록" ||
+            (label.isEmpty() && key in refKeys))
+    ) {
+        return null
+    }
     return (lineStart + match.groups[3]!!.range.first) to match.groupValues[3]
 }
 

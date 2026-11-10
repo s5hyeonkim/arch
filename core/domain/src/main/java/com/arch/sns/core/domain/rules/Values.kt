@@ -26,7 +26,8 @@ object Values {
             // 본문에는 이름만. 고른 장소의 주소·좌표는 작성 상태(ComposerState.places)가 따로 붙인다.
             FieldType.Place -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.Place(text))
             // 본문에는 `@키워드 타이틀` 글자만. 고른 블록의 id는 작성 상태(ComposerState.blockRefs)가 따로 붙인다.
-            FieldType.BlockRef -> if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.BlockRef(text))
+            FieldType.BlockRef, FieldType.Parent ->
+                if ('\n' in text) fail(ValueError.Multiline) else ValueResult.Ok(FieldValue.BlockRef(text))
             FieldType.Date -> date(text)?.let { ValueResult.Ok(FieldValue.Date(it)) } ?: fail(ValueError.NotADate)
         }
     }

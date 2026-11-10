@@ -30,9 +30,10 @@ class SnapshotBlockLookup(
             .filter { match(it, keyword, title) }
 
     override suspend fun listMine(): List<BlockSummary> {
-        val fromStore = store.current().posts
-            .filter { it.authorId == store.currentUserId }
-            .flatMap { it.blocks }
+        val snap = store.current().ensureBlockIndex()
+        val me = store.currentUserId
+        val fromStore = snap.allBlocks()
+            .filter { it.ownerId == me || (it.ownerId == null && snap.ownerOf(it.id) == me) }
             .map { it.toSummary(mine = true) }
         return (fromStore + seedMine)
             .distinctBy { it.id.value }
@@ -46,13 +47,11 @@ class SnapshotBlockLookup(
 
     override suspend fun getForCopy(blockId: BlockId): BlockDetail? {
         if (LocalBlockOverrides.isDeleted(blockId.value)) return null
-        val snapshot = store.current()
-        // 원작자: 이 블록을 처음 장에 넣은 글의 작성자
-        val first = snapshot.posts.filter { post -> post.blocks.any { it.id == blockId.value } }.minByOrNull { it.createdAt }
-        val owner = first?.authorId
-        return first?.blocks?.firstOrNull { it.id == blockId.value }?.toDetail()
-            ?.copy(ownerId = owner, ownerHandle = owner?.let { snapshot.users[it]?.handle })
-            ?: seedDetails[blockId.value]
+        val snapshot = store.current().ensureBlockIndex()
+        val block = snapshot.blockOrNull(blockId.value) ?: return seedDetails[blockId.value]
+        val owner = block.ownerId ?: snapshot.ownerOf(blockId.value)
+        return block.toDetail()
+            .copy(ownerId = owner, ownerHandle = owner?.let { snapshot.users[it]?.handle })
     }
 
     override suspend fun findPostWithBlock(blockId: BlockId): String? =
@@ -66,11 +65,10 @@ class SnapshotBlockLookup(
 
     override suspend fun getMine(blockId: BlockId): BlockDetail? {
         if (LocalBlockOverrides.isDeleted(blockId.value)) return null
+        val snap = store.current().ensureBlockIndex()
         val me = store.currentUserId
-        val fromStore = store.current().posts
-            .filter { it.authorId == me }
-            .flatMap { it.blocks }
-            .firstOrNull { it.id == blockId.value }
+        val fromStore = snap.blockOrNull(blockId.value)
+            ?.takeIf { it.ownerId == me || (it.ownerId == null && snap.ownerOf(it.id) == me) }
         val base = fromStore?.toDetail()
             ?: seedDetails[blockId.value]
             ?: return null
@@ -108,9 +106,12 @@ class SnapshotBlockLookup(
 
     private fun publicFromStore(): List<BlockSummary> {
         val me = store.currentUserId
-        return store.current().posts
-            .filter { it.authorId != me && it.visibility == ModelVisibility.Public }
-            .flatMap { it.blocks }
+        val snap = store.current().ensureBlockIndex()
+        return snap.allBlocks()
+            .filter { block ->
+                val owner = block.ownerId ?: snap.ownerOf(block.id)
+                owner != null && owner != me && block.visibility == ModelVisibility.Public
+            }
             .map { it.toSummary(mine = false) }
     }
 

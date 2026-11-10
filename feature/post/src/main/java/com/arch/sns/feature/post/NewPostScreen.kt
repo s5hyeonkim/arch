@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.domain.composer.BlockSummary
 import com.arch.sns.core.domain.composer.ComposerEvent
 import com.arch.sns.core.domain.composer.ComposerSource
@@ -238,7 +237,12 @@ fun ComposeScreen(
         requestPublic = onRequestPublicBlocks,
         onLinkLine = onLinkLine,
         onInsteadOfNew = onLinkInsteadOfNew,
-        refKeys = forms.flatMap { form -> form.fields.filter { it.kind == com.arch.sns.core.model.FieldKind.BlockRef }.map { it.key } }.toSet(),
+        refKeys = forms.flatMap { form ->
+            form.fields.filter {
+                it.kind == com.arch.sns.core.model.FieldKind.BlockRef ||
+                    it.kind == com.arch.sns.core.model.FieldKind.Parent
+            }.map { it.key }
+        }.toSet(),
         onPickRef = { block ->
             onDispatch(
                 ComposerEvent.PickBlockRef(
@@ -456,6 +460,7 @@ private fun blockProblemText(problem: com.arch.sns.core.domain.rules.BlockProble
     }
     is com.arch.sns.core.domain.rules.BlockProblem.Key -> "${problem.key}: 키 이름으로 쓸 수 없습니다"
     com.arch.sns.core.domain.rules.BlockProblem.TooManyKeys -> "칸은 30개까지입니다"
+    com.arch.sns.core.domain.rules.BlockProblem.TooManyParents -> "상위 칸은 하나만 둘 수 있어요"
     else -> null
 }
 

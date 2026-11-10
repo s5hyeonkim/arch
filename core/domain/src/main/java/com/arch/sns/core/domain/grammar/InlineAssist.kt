@@ -26,6 +26,7 @@ object InlineAssist {
         FieldType.Place.label,
         FieldType.Date.label,
         FieldType.BlockRef.label,
+        FieldType.Parent.label,
         FieldType.Score(5).label,
         FieldType.Score(10).label,
         FieldType.Currency(CurrencyCode.KRW).label,
@@ -59,7 +60,7 @@ object InlineAssist {
 
     /**
      * 커서가 있는 줄이 줄 머리부터 `@조각`(띄어쓰기 없음)이면 그 조각(`@` 뒤 글자, 빈 글자일 수 있음).
-     * 키워드 후보와 "새 블록 추가"를 보일 때 쓴다. 엔터나 띄어쓰기 없이 고르게 하려는 것.
+     * 키워드 후보와 "+ 새 기록 추가"를 보일 때 쓴다. 엔터나 띄어쓰기 없이 고르게 하려는 것.
      * `@1`처럼 글자로 시작하지 않아도 돌려준다. 화면이 "@ 뒤에는 글자가 와야 합니다"를 보이게.
      */
     fun atKeyword(body: String, cursor: Int): String? {
@@ -258,7 +259,7 @@ object InlineAssist {
             "${('a' + i)}=(${i + 1})"
         }
         FieldType.Place -> "장소 이름을 치고 고르세요"
-        FieldType.BlockRef -> "@키워드 타이틀을 치고 고르세요"
+        FieldType.BlockRef, FieldType.Parent -> "@키워드 타이틀을 치고 고르세요"
         FieldType.Date -> "2025/04/03"
     }
 

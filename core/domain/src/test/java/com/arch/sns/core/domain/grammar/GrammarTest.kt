@@ -116,6 +116,14 @@ class GrammarTest {
     }
 
     @Test
+    fun `인라인 상위 자료형을 읽고 발행 규칙에 통과한다`() {
+        val b = blocks("@방문 메이저바\n#여행:상위 @여행 스코틀랜드\n#메모:텍스트 한 줄").single()
+        assertEquals(RawField("여행", "상위", "@여행 스코틀랜드"), b.fields[0])
+        val ok = BlockRules.check(BlockDraft(b.keyword, b.title, b.fields), emptyList()) as BlockCheck.Ok
+        assertEquals(FieldType.Parent, ok.fields.first { it.key == "여행" }.type)
+    }
+
+    @Test
     fun `테이블 자료형의 괄호 안 공백을 자료형으로 읽는다`() {
         val f = blocks("@시음 글렌\n#정보:테이블(2*2) 산지=(스페이사이드), 숙성=(15년)").single().fields
         assertEquals("테이블(2*2)", f.single().typeLabel)

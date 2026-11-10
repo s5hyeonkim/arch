@@ -119,32 +119,36 @@ class SocialRepositoryImpl(
 
     override suspend fun deletePost(postId: String) {
         edit { snapshot ->
-            if (snapshot.posts.none { it.id == postId && it.authorId == snapshot.currentUserId }) {
-                snapshot
-            } else {
-                snapshot.copy(
-                    posts = snapshot.posts.filterNot { it.id == postId },
-                    comments = snapshot.comments.filterNot { it.postId == postId },
-                    likes = snapshot.likes.filterNot { it.second == postId }.toSet(),
-                    bookmarks = snapshot.bookmarks.filterNot { it.second == postId }.toSet(),
-                )
-            }
+            val deleted = snapshot.posts.find { it.id == postId && it.authorId == snapshot.currentUserId }
+                ?: return@edit snapshot
+            val remaining = snapshot.posts.filterNot { it.id == postId }
+            val stillUsed = remaining.flatMap { post ->
+                post.blocks.map { it.id } + post.frames.mapNotNull { it.blockId }
+            }.toSet()
+            val orphanIds = deleted.blocks.map { it.id }.filterNot { it in stillUsed }.toSet()
+            snapshot.copy(
+                posts = remaining,
+                comments = snapshot.comments.filterNot { it.postId == postId },
+                likes = snapshot.likes.filterNot { it.second == postId }.toSet(),
+                bookmarks = snapshot.bookmarks.filterNot { it.second == postId }.toSet(),
+            ).removeBlockIds(orphanIds)
         }
     }
 
     override suspend fun publishNote(draft: NoteDraft) {
         edit { snapshot ->
-            val known = snapshot.posts.flatMap { it.blocks }.associateBy { it.id }
+            val indexed = snapshot.ensureBlockIndex()
+            val known = indexed.blocks
             val promoted = mutableSetOf<String>()
-            val blocks = mutableListOf<NoteBlock>()
+            val published = mutableListOf<NoteBlock>()
             val frames = draft.frames.mapNotNull { frame ->
                 when (frame) {
                     is DraftFrame.Photo -> NoteFrame(id = frame.id, photoKey = frame.photoKey, caption = frame.caption.ifBlank { null })
                     is DraftFrame.Block -> {
                         val blockId = if (frame.linked) frame.id else UUID.randomUUID().toString()
-                        val owner = snapshot.ownerOf(blockId)
+                        val owner = indexed.ownerOf(blockId)
                         if (frame.linked && owner != null &&
-                            (snapshot.hides(owner) || snapshot.withheld(ReportTargetKind.Block, blockId))
+                            (indexed.hides(owner) || indexed.withheld(ReportTargetKind.Block, blockId))
                         ) {
                             return@mapNotNull null
                         }
@@ -155,20 +159,21 @@ class SocialRepositoryImpl(
                         } else {
                             existing?.visibility ?: Visibility.Private
                         }
-                        if (blocks.none { it.id == blockId }) {
-                            blocks += NoteBlock(
+                        if (published.none { it.id == blockId }) {
+                            published += NoteBlock(
                                 id = blockId,
                                 keyword = frame.keyword,
                                 fields = frame.fields,
                                 visibility = visibility,
                                 title = frame.title,
+                                ownerId = owner ?: indexed.currentUserId,
                             )
                         }
                         NoteFrame(id = frame.id, blockId = blockId)
                     }
                 }
             }
-            val posts = snapshot.posts.map { post ->
+            val posts = indexed.posts.map { post ->
                 if (post.blocks.none { it.id in promoted }) {
                     post
                 } else {
@@ -181,16 +186,22 @@ class SocialRepositoryImpl(
             }
             val created = StoredPost(
                 id = UUID.randomUUID().toString(),
-                authorId = snapshot.currentUserId,
+                authorId = indexed.currentUserId,
                 body = draft.body,
                 createdAt = Instant.now(),
-                tags = blocks.map { it.keyword }.distinct(),
+                tags = published.map { it.keyword }.distinct(),
                 title = draft.title,
                 visibility = draft.visibility,
-                blocks = blocks.toList(),
+                blocks = published.toList(),
                 frames = frames,
             )
-            var next = snapshot.copy(posts = posts + created)
+            val promotedBlocks = indexed.blocks.mapValues { (id, block) ->
+                if (id in promoted) block.copy(visibility = Visibility.Public) else block
+            }
+            var next = indexed.copy(
+                posts = posts + created,
+                blocks = promotedBlocks + published.associateBy { it.id },
+            )
             val now = created.createdAt
             created.blocks.forEach { block ->
                 val owner = next.ownerOf(block.id) ?: return@forEach
@@ -449,14 +460,15 @@ private fun SocialSnapshot.blockedWith(userId: String): Set<String> =
     }.toSet()
 
 internal fun SocialSnapshot.ownerOf(blockId: String): String? =
-    posts.filter { post -> post.blocks.any { it.id == blockId } }
-        .minByOrNull { it.createdAt }
-        ?.authorId
+    blocks[blockId]?.ownerId
+        ?: posts.filter { post -> post.blocks.any { it.id == blockId } }
+            .minByOrNull { it.createdAt }
+            ?.authorId
 
 private fun SocialSnapshot.maskBlocks(stored: StoredPost): List<NoteBlock> {
     val hidden = blockedWith(currentUserId)
-    return stored.blocks.map { block ->
-        val owner = ownerOf(block.id)
+    return blocksForPost(stored).map { block ->
+        val owner = block.ownerId ?: ownerOf(block.id)
         val blockedOwner = owner != null && owner != currentUserId && owner in hidden
         val hiddenBlock = concealed(ReportTargetKind.Block, block.id) ||
             (owner != null && owner != currentUserId &&

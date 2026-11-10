@@ -7,8 +7,8 @@ import com.arch.sns.core.data.ClearDraftUseCase
 import com.arch.sns.core.data.CuratorFormStore
 import com.arch.sns.core.data.ObserveDraftUseCase
 import com.arch.sns.core.data.ObservePostUseCase
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.data.SaveNoteDraftUseCase
+import com.arch.sns.core.data.toFieldForm
 import com.arch.sns.core.domain.composer.BlockLookup
 import com.arch.sns.core.domain.composer.BlockSummary
 import com.arch.sns.core.domain.composer.Composer
@@ -85,6 +85,8 @@ class ComposePostViewModel(
     private val photos: PhotoUploader,
     private val templates: TemplateRepository,
     private val blocks: BlockLookup,
+    /** 지금 로그인한 사람(양식 저장소 키). */
+    ownerId: String,
     private val editPostId: String? = null,
     private val placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
     /** 최근 작성 모드를 기기에 남기는 곳(2026-11-06). 없으면 앱이 떠 있는 동안만 기억. */
@@ -98,7 +100,7 @@ class ComposePostViewModel(
     suspend fun searchPlace(query: String): com.arch.sns.core.domain.composer.PlaceSearchResult =
         placeSearch.search(query)
 
-    private val formStore = CuratorFormStore.get(SampleSocial.ME)
+    private val formStore = CuratorFormStore.get(ownerId)
     private val keeper = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val draftStore: DraftStore = ComposerDraftStore(
         observeDraft = observeDraft,
@@ -236,26 +238,7 @@ class ComposePostViewModel(
             formStore.save(
                 event.keyword,
                 event.fields.map { field ->
-                    FieldForm(
-                        key = field.key,
-                        kind = when (field.type) {
-                            is com.arch.sns.core.domain.model.FieldType.Score -> FieldKind.Score
-                            is com.arch.sns.core.domain.model.FieldType.Currency -> FieldKind.Currency
-                            is com.arch.sns.core.domain.model.FieldType.Table -> FieldKind.Table
-                            com.arch.sns.core.domain.model.FieldType.Place -> FieldKind.Place
-                            com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldKind.BlockRef
-                            com.arch.sns.core.domain.model.FieldType.Date -> FieldKind.Date
-                            com.arch.sns.core.domain.model.FieldType.Items -> FieldKind.List
-                            com.arch.sns.core.domain.model.FieldType.Percent -> FieldKind.Percent
-                            com.arch.sns.core.domain.model.FieldType.Number -> FieldKind.Number
-                            com.arch.sns.core.domain.model.FieldType.Link -> FieldKind.Link
-                            else -> FieldKind.Text
-                        },
-                        scoreMax = (field.type as? com.arch.sns.core.domain.model.FieldType.Score)?.max,
-                        rows = (field.type as? com.arch.sns.core.domain.model.FieldType.Table)?.rows,
-                        cols = (field.type as? com.arch.sns.core.domain.model.FieldType.Table)?.cols,
-                        unit = (field.type as? com.arch.sns.core.domain.model.FieldType.Currency)?.code?.label,
-                    )
+                    field.type.toFieldForm(field.key).copy(tableKeys = field.tableKeys)
                 },
             )
             (templates as? com.arch.sns.core.data.LocalTemplateRepository)?.refresh()
@@ -630,19 +613,7 @@ class ComposePostViewModel(
 private fun com.arch.sns.core.domain.rules.RawField.toForm(existing: FieldForm?): FieldForm {
     val type = typeLabel?.let { com.arch.sns.core.domain.model.FieldType.parse(it) }
     val base = when {
-        type != null -> when (type) {
-            com.arch.sns.core.domain.model.FieldType.Text -> FieldForm(key, FieldKind.Text)
-            com.arch.sns.core.domain.model.FieldType.Link -> FieldForm(key, FieldKind.Link)
-            com.arch.sns.core.domain.model.FieldType.Items -> FieldForm(key, FieldKind.List)
-            com.arch.sns.core.domain.model.FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-            com.arch.sns.core.domain.model.FieldType.Number -> FieldForm(key, FieldKind.Number)
-            is com.arch.sns.core.domain.model.FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = type.max)
-            is com.arch.sns.core.domain.model.FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = type.code.label)
-            is com.arch.sns.core.domain.model.FieldType.Table -> FieldForm(key, FieldKind.Table, rows = type.rows, cols = type.cols)
-            com.arch.sns.core.domain.model.FieldType.Place -> FieldForm(key, FieldKind.Place)
-            com.arch.sns.core.domain.model.FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
-            com.arch.sns.core.domain.model.FieldType.Date -> FieldForm(key, FieldKind.Date)
-        }
+        type != null -> type.toFieldForm(key)
         existing != null -> existing
         else -> FieldForm(key, FieldKind.Text)
     }

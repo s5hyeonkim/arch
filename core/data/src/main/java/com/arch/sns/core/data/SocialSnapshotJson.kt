@@ -28,6 +28,7 @@ object SocialSnapshotJson {
         put("currentUserId", s.currentUserId)
         put("users", JSONArray().apply { s.users.values.forEach { put(user(it)) } })
         put("posts", JSONArray().apply { s.posts.forEach { put(post(it)) } })
+        put("blocks", JSONArray().apply { s.blocks.values.forEach { put(block(it)) } })
         put("comments", JSONArray().apply {
             s.comments.forEach { c ->
                 put(JSONObject().put("id", c.id).put("postId", c.postId).put("authorId", c.authorId)
@@ -58,6 +59,8 @@ object SocialSnapshotJson {
 
     fun decode(text: String): SocialSnapshot? = runCatching {
         val o = JSONObject(text)
+        val savedBlocks = o.optJSONArray("blocks").objects().mapNotNull { runCatching { readBlock(it) }.getOrNull() }
+            .associateBy { it.id }
         SocialSnapshot(
             currentUserId = o.getString("currentUserId"),
             users = o.optJSONArray("users").objects().mapNotNull { runCatching { readUser(it) }.getOrNull() }
@@ -106,7 +109,8 @@ object SocialSnapshotJson {
                     )
                 }.getOrNull()
             },
-        )
+            blocks = savedBlocks,
+        ).ensureBlockIndex()
     }.getOrNull()
 
     private fun user(u: User) = JSONObject().put("id", u.id).put("handle", u.handle)

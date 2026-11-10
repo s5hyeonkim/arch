@@ -1,7 +1,11 @@
 package com.arch.sns.feature.graph
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.arch.sns.core.domain.graph.ConnectionGraph
+import com.arch.sns.core.domain.graph.KeywordColors
 import com.arch.sns.core.domain.graph.GraphBlock
 
 /** 연결 화면 전용 색(디자인 시스템 "연결 화면" 토큰). 어두운 캔버스 위에서 읽히게 밝힌 키워드 색. */
@@ -18,9 +22,18 @@ object GraphColors {
         Color(0xFFF29BB8), Color(0xFFC6E27E), Color(0xFFF3CF9E), Color(0xFF9FE0DA), Color(0xFFD7B3F2),
     )
 
-    /** 키워드마다 늘 같은 색(어느 은하에 있든 같다). */
+    /**
+     * 내가 고른 종류 색(종류 → 차례 번호, 2026-11-10). 화면 입구의 뷰모델이 저장소에서 받아 넣는다.
+     * Compose 상태라 바뀌면 그 색을 읽은 화면이 다시 그려진다.
+     */
+    var assigned: Map<String, Int> by mutableStateOf(emptyMap())
+
+    /** 키워드마다 늘 같은 색(어느 은하에 있든 같다). 고른 색이 있으면 그 색, 없으면 이름으로 정한 색. */
     fun keyword(keyword: String): Color =
-        if (keyword.isBlank()) fallback else palette[(keyword.hashCode() and 0x7fffffff) % palette.size]
+        if (keyword.isBlank()) fallback else palette[KeywordColors.indexOf(keyword, assigned)]
+
+    /** 차례 번호의 색(색 고르기 판). */
+    fun swatch(index: Int): Color = palette[index.coerceIn(0, palette.size - 1)]
 }
 
 /** 원자 보기의 전자 하나(칸). 링크 칸이면 [targets]가 있다. */

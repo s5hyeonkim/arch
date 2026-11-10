@@ -51,7 +51,7 @@ fun FieldView(
         FieldType.Text, FieldType.Date -> TextField(field, modifier, compact)
         FieldType.Link -> LinkField(field, modifier, compact)
         FieldType.Place -> PlaceField(field, modifier, compact)
-        FieldType.BlockRef -> BlockRefField(field, modifier, compact)
+        FieldType.BlockRef, FieldType.Parent -> BlockRefField(field, modifier, compact)
     }
 }
 

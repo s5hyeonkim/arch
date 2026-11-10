@@ -56,7 +56,7 @@ internal data class DraftKey(
                 rows = rows.toIntOrNull()?.coerceAtLeast(1) ?: 2,
                 cols = cols.toIntOrNull()?.coerceAtLeast(1) ?: 4,
             )
-            FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date -> FieldForm(name, kind)
+            FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Parent, FieldKind.Date -> FieldForm(name, kind)
         }
     }
 }
@@ -73,6 +73,7 @@ internal val FormKinds = listOf(
     FieldKind.Place to "장소",
     FieldKind.Date to "날짜",
     FieldKind.BlockRef to "기록",
+    FieldKind.Parent to "상위",
 )
 
 internal val CurrencyUnits = listOf("원", "엔", "달러", "유로", "위안")

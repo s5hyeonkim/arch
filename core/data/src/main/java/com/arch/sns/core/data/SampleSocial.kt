@@ -40,6 +40,6 @@ object SampleSocial {
             likes = file.likes,
             bookmarks = myBookmarks,
             follows = file.follows,
-        ).seedNotices(now)
+        ).ensureBlockIndex().seedNotices(now)
     }
 }

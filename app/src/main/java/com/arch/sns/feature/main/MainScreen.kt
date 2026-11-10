@@ -292,6 +292,7 @@ fun MainScreen(
                 }
                 composable(Destinations.MyTemplates) {
                     MyTemplatesScreen(
+                        ownerId = graph.currentUserId,
                         onBack = { navController.popBackStack() },
                         modifier = screenInsets,
                     )

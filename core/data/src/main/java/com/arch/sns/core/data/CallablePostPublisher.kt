@@ -147,6 +147,7 @@ private fun FieldType.toWire(): Map<String, Any?> = when (this) {
     is FieldType.Table -> mapOf("kind" to "table", "rows" to rows, "cols" to cols)
     FieldType.Place -> mapOf("kind" to "place")
     FieldType.BlockRef -> mapOf("kind" to "block")
+    FieldType.Parent -> mapOf("kind" to "parent")
     FieldType.Date -> mapOf("kind" to "date")
 }
 

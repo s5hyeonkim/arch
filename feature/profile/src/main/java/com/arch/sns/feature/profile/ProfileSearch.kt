@@ -399,12 +399,12 @@ private fun FilterFields(
                 fontSize = 12.sp,
             )
             when (field.kind) {
-                FieldKind.Text, FieldKind.List, FieldKind.Table, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date -> {
+                FieldKind.Text, FieldKind.List, FieldKind.Table, FieldKind.Place, FieldKind.BlockRef, FieldKind.Parent, FieldKind.Date -> {
                     val hint = when (field.kind) {
                         FieldKind.List -> "항목"
                         FieldKind.Table -> "키=값"
                         FieldKind.Place -> "동네(예: 성수동)"
-                        FieldKind.BlockRef -> "가리킨 기록 이름"
+                        FieldKind.BlockRef, FieldKind.Parent -> "가리킨 기록 이름"
                         FieldKind.Date -> "날짜(예: 2025/04)"
                         else -> "포함"
                     }

@@ -1,5 +1,6 @@
 package com.arch.sns.feature.post
 
+import com.arch.sns.core.data.toDomainBlock
 import com.arch.sns.core.ui.PAGE_NUMBER_ROOM
 import androidx.compose.foundation.layout.Column
 import com.arch.sns.core.ui.PageNumber
@@ -107,7 +108,7 @@ internal fun PostStage(
                                 BlockCard(
                                     keyword = block.keyword,
                                     title = block.title,
-                                    fields = block.toDomainFields(),
+                                    fields = block.toDomainBlock().fields,
                                     archive = post.blocks.archiveLabelOf(block),
                                     compact = false,
                                     outlined = false,

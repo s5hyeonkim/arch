@@ -101,6 +101,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | 경로 | 필드 |
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
+| `users/{uid}/settings/keywordColors` | colors(map\<종류, int 0~9>), updatedAt. 연결 화면·새 기록의 종류 점 색. 앱이 직접 쓴다(본인만, 키는 colors·updatedAt, 종류 500개까지). 고른 적 없는 종류는 이름 해시 % 10(2026-11-10) |
 | `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type, tableKeys?}>), updatedAt. tableKeys는 테이블 칸의 표 안 키(가장 최근 블록 것). 문서 id = 정규화된 키워드. 글 발행(publishPost)과 블록 다시 발행(republishBlock) 때 그 블록의 칸 구성으로 **덮어쓰고**(뺀 칸은 지움, 상위·블록 자료형은 키와 자료형만, 2026-11-09), 앱은 켤 때 읽어 기기 양식(Room `curator_forms`)과 합치며 양식으로 저장·편집·이름 바꾸기·삭제를 직접 적는다(2026-11-05) |
 | `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |

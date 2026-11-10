@@ -502,7 +502,7 @@ private fun FieldDraftRow(
                             FieldType.Items -> "[항목, 항목]"
                             is FieldType.Table -> "키=(값), 키=(값)"
                             FieldType.Place -> "장소 이름"
-                            FieldType.BlockRef -> "@키워드 타이틀"
+                            FieldType.BlockRef, FieldType.Parent -> "@키워드 타이틀"
                             FieldType.Date -> "예: 2025/04/03"
                             FieldType.Percent -> "0–100"
                             is FieldType.Score -> "0–${draft.type.max}"

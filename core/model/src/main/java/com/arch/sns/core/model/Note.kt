@@ -4,7 +4,7 @@ import java.time.Instant
 
 enum class Visibility { Public, Private }
 
-enum class FieldKind { Text, List, Percent, Number, Score, Currency, Link, Table, Place, BlockRef, Date }
+enum class FieldKind { Text, List, Percent, Number, Score, Currency, Link, Table, Place, BlockRef, Parent, Date }
 
 data class FieldForm(
     val key: String,
@@ -28,6 +28,7 @@ data class FieldForm(
             FieldKind.Table -> "테이블($rows*$cols)"
             FieldKind.Place -> "장소"
             FieldKind.BlockRef -> "기록"
+            FieldKind.Parent -> "상위"
             FieldKind.Date -> "날짜"
         }
 }
@@ -105,12 +106,6 @@ data class CuratorForm(
     val ownerId: String,
     val keyword: String,
     val fields: List<FieldForm>,
-)
-
-data class LinkBlock(
-    val id: String,
-    val keyword: String,
-    val name: String,
 )
 
 sealed interface DraftFrame {

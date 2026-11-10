@@ -27,10 +27,6 @@ fun keyNameProblemKeys(problems: List<BlockProblem>): Set<String> = buildSet {
     }
 }
 
-/** 값이 문제인 칸(값 칸만 빨갛게). */
-fun valueProblemKeys(problems: List<BlockProblem>): Set<String> =
-    problems.filterIsInstance<BlockProblem.Value>().mapTo(HashSet()) { it.key }
-
 fun hasTitleProblem(problems: List<BlockProblem>): Boolean =
     problems.any {
         it is BlockProblem.TitleMissing || it is BlockProblem.TitleTooLong || it is BlockProblem.TitleTaken

@@ -899,7 +899,8 @@ private val ownerHandleCache = java.util.concurrent.ConcurrentHashMap<String, St
 private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List<NoteFrame>, List<NoteBlock>> {
     val raw = get("frames") as? List<*> ?: return emptyList<NoteFrame>() to emptyList()
     val frames = mutableListOf<NoteFrame>()
-    val blocks = mutableListOf<NoteBlock>()
+    val byId = linkedMapOf<String, NoteBlock>()
+    val summaries = linkedMapOf<String, NoteBlock>()
     raw.forEachIndexed { index, entry ->
         val map = entry as? Map<*, *> ?: return@forEachIndexed
         when (map["kind"]) {
@@ -909,7 +910,7 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
             "block" -> {
                 val blockId = map["blockId"] as? String ?: return@forEachIndexed
                 frames += NoteFrame(id = blockId, blockId = blockId)
-                if (blocks.any { it.id == blockId }) return@forEachIndexed
+                if (blockId in byId || blockId in summaries) return@forEachIndexed
                 val summary = map["summary"] as? Map<*, *>
                 // 지워졌거나 남의 비공개 블록이면 규칙이 읽기를 거부한다.
                 val doc = if (fetchBlocks) {
@@ -917,8 +918,8 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
                 } else {
                     null
                 }
-                blocks += if (doc != null && doc.exists()) {
-                    NoteBlock(
+                if (doc != null && doc.exists()) {
+                    byId[blockId] = NoteBlock(
                         id = blockId,
                         keyword = doc.getString("keyword").orEmpty(),
                         title = doc.getString("title").orEmpty(),
@@ -929,7 +930,7 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
                         originOwnerId = (doc.get("forkOf") as? Map<*, *>)?.get("ownerId") as? String,
                     )
                 } else {
-                    NoteBlock(
+                    summaries[blockId] = NoteBlock(
                         id = blockId,
                         keyword = summary?.get("keyword") as? String ?: "",
                         title = summary?.get("title") as? String ?: "",
@@ -943,6 +944,12 @@ private suspend fun DocumentSnapshot.readFrames(fetchBlocks: Boolean): Pair<List
             }
         }
     }
+    // 장 blockId 순서로 조립. 본문은 blocks/{id}, 없으면 프레임 summary(local의 임베디드 폴백과 같음).
+    val blocks = assemblePostBlocks(
+        frameBlockIds = frames.mapNotNull { it.blockId },
+        byId = byId,
+        fallback = summaries,
+    )
     return frames to blocks
 }
 

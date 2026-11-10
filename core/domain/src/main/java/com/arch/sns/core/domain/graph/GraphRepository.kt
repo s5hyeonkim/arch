@@ -1,6 +1,7 @@
 package com.arch.sns.core.domain.graph
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 연결 화면의 저장소. 내 블록 전체를 읽고(기기에 캐시, 바뀐 것만 다시), 블록을 만들고 다시 발행한다.
@@ -21,6 +22,12 @@ interface GraphRepository {
 
     /** 블록 다시 발행(republishBlock). 원자 보기의 편집 저장. */
     suspend fun republish(blockId: String, title: String, fields: List<Map<String, Any?>>): GraphWriteResult
+
+    /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
+    fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
+
+    /** 종류 색 고르기·바꾸기. 실패해도 기록 저장은 막지 않는다. */
+    suspend fun setKeywordColor(keyword: String, index: Int) {}
 }
 
 sealed interface GraphWriteResult {

@@ -3,8 +3,6 @@ package com.arch.sns.feature.feed
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.collectAsState
-import com.arch.sns.core.ui.placeValue
-import com.arch.sns.core.ui.blockRefValue
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,20 +46,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.arch.sns.core.data.SocialGraph
+import com.arch.sns.core.data.toDomainBlock
 import com.arch.sns.core.designsystem.ProvideEditorialImages
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.UserAvatar
 import com.arch.sns.core.ui.blockFrameRules
 import com.arch.sns.core.domain.grammar.Grammar
-import com.arch.sns.core.domain.model.CurrencyCode
-import com.arch.sns.core.domain.model.Field
-import com.arch.sns.core.domain.model.FieldType
-import com.arch.sns.core.domain.model.FieldValue
-import com.arch.sns.core.domain.rules.ValueResult
-import com.arch.sns.core.domain.rules.Values
-import com.arch.sns.core.model.FieldKind
-import com.arch.sns.core.model.FilledField
-import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
 import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.archiveLabelOf
@@ -96,7 +86,7 @@ fun FeedRoute(
         },
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    LiveFeedScreen(
+    FeedScreen(
         uiState = uiState,
         meId = graph.currentUserId,
         onCompose = onCompose,
@@ -111,7 +101,7 @@ fun FeedRoute(
 }
 
 @Composable
-fun LiveFeedScreen(
+fun FeedScreen(
     uiState: FeedUiState,
     meId: String,
     onCompose: () -> Unit,
@@ -356,7 +346,7 @@ private fun LivePostCard(
                                             BlockCard(
                                                 keyword = block.keyword,
                                                 title = block.title,
-                                                fields = block.toDomainFields(),
+                                                fields = block.toDomainBlock().fields,
                                                 archive = post.blocks.archiveLabelOf(block),
                                                 compact = false,
                                                 outlined = false,
@@ -586,7 +576,6 @@ private fun feedPhoto(key: String): Int? = when (key.removePrefix("story_")) {
     "wine" -> R.drawable.story_wine
     "atelier" -> R.drawable.story_atelier
     "ritual" -> R.drawable.story_ritual
-    "julie" -> R.drawable.story_julie
     else -> null
 }
 
@@ -598,52 +587,4 @@ private fun relativeTime(at: Instant, now: Instant = Instant.now()): String {
         minutes < 60 * 24 -> "${minutes / 60}시간"
         else -> "${minutes / (60 * 24)}일"
     }
-}
-
-internal fun NoteBlock.toDomainFields(): List<Field> =
-    fields.mapNotNull { it.toDomainField() }
-
-private fun FilledField.toDomainField(): Field? {
-    val type = form.kind.toFieldType(
-        scoreMax = form.scoreMax,
-        unit = form.unit,
-        rows = form.rows,
-        cols = form.cols,
-    ) ?: return null
-    val parsed = Values.parse(type, value)
-    val fieldValue = when (parsed) {
-        is ValueResult.Ok -> parsed.value
-        is ValueResult.Error -> if (value.isBlank()) FieldValue.Empty else FieldValue.Text(value)
-    }
-    // 장소는 고른 장소(주소·동네·카카오 id)를 붙인다.
-    val withPlace = when (fieldValue) {
-        is FieldValue.Place -> placeValue() ?: fieldValue
-        // 블록 자료형은 가리킨 블록(id)을 붙인다.
-        is FieldValue.BlockRef -> blockRefValue() ?: fieldValue
-        else -> fieldValue
-    }
-    return Field(form.key, type, withPlace)
-}
-
-private fun FieldKind.toFieldType(
-    scoreMax: Int?,
-    unit: String?,
-    rows: Int?,
-    cols: Int?,
-): FieldType? = when (this) {
-    FieldKind.Text -> FieldType.Text
-    FieldKind.Link -> FieldType.Link
-    FieldKind.List -> FieldType.Items
-    FieldKind.Percent -> FieldType.Percent
-    FieldKind.Number -> FieldType.Number
-    FieldKind.Score -> FieldType.Score(scoreMax ?: 5)
-    FieldKind.Currency -> FieldType.Currency(CurrencyCode.fromLabel(unit.orEmpty()) ?: CurrencyCode.KRW)
-    FieldKind.Table -> {
-        val r = rows ?: 2
-        val c = cols ?: 2
-        if (r >= 2 && c >= 2 && (r == 2 || c == 2)) FieldType.Table(r, c) else FieldType.Table(2, 2)
-    }
-    FieldKind.Place -> FieldType.Place
-    FieldKind.BlockRef -> FieldType.BlockRef
-    FieldKind.Date -> FieldType.Date
 }

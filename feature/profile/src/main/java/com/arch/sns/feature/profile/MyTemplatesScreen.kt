@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arch.sns.core.data.CuratorFormStore
-import com.arch.sns.core.data.SampleSocial
 import com.arch.sns.core.model.CuratorForm
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.FieldKind
@@ -61,7 +60,7 @@ import com.arch.sns.core.model.FieldKind
 @Composable
 fun MyTemplatesScreen(
     onBack: () -> Unit,
-    ownerId: String = SampleSocial.ME,
+    ownerId: String,
     modifier: Modifier = Modifier,
 ) {
     val store = remember(ownerId) { CuratorFormStore.get(ownerId) }
@@ -207,7 +206,7 @@ private data class DraftKey(
         val name = key.trim()
         if (name.isEmpty()) return null
         return when (kind) {
-            FieldKind.Text, FieldKind.List, FieldKind.Percent, FieldKind.Number, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Date ->
+            FieldKind.Text, FieldKind.List, FieldKind.Percent, FieldKind.Number, FieldKind.Link, FieldKind.Place, FieldKind.BlockRef, FieldKind.Parent, FieldKind.Date ->
                 FieldForm(name, kind)
             FieldKind.Score -> FieldForm(name, kind, scoreMax = scoreMax.toIntOrNull()?.coerceAtLeast(1) ?: 5)
             FieldKind.Currency -> FieldForm(name, kind, unit = unit)
@@ -246,6 +245,7 @@ private val FormKinds = listOf(
     FieldKind.Place to "장소",
     FieldKind.Date to "날짜",
     FieldKind.BlockRef to "기록",
+    FieldKind.Parent to "상위",
 )
 
 private val CurrencyUnits = listOf("원", "엔", "달러", "유로", "위안")
@@ -507,6 +507,7 @@ private fun valueShapeOf(row: DraftKey): String = when (row.kind) {
     FieldKind.Link -> "https://"
     FieldKind.Place -> "카카오 장소"
     FieldKind.BlockRef -> "@키워드 타이틀"
+    FieldKind.Parent -> "@키워드 타이틀"
     FieldKind.Date -> "2025/04/03"
 }
 

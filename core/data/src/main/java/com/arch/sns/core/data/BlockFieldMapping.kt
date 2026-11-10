@@ -1,17 +1,29 @@
 package com.arch.sns.core.data
 
 import com.arch.sns.core.domain.composer.PublishField
+import com.arch.sns.core.domain.model.Block
+import com.arch.sns.core.domain.model.BlockId
 import com.arch.sns.core.domain.model.CurrencyCode
+import com.arch.sns.core.domain.model.Field
 import com.arch.sns.core.domain.model.FieldType
 import com.arch.sns.core.domain.model.FieldValue
+import com.arch.sns.core.domain.model.Moderation
+import com.arch.sns.core.domain.model.PostId
+import com.arch.sns.core.domain.model.UserId
+import com.arch.sns.core.domain.model.Visibility as DomainVisibility
+import com.arch.sns.core.domain.rules.ValueResult
 import com.arch.sns.core.domain.rules.Values
+import com.arch.sns.core.model.BlockRefData
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.FieldKind
 import com.arch.sns.core.model.FilledField
+import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.PlaceRef
-import com.arch.sns.core.model.BlockRefData
+import com.arch.sns.core.model.Visibility as ModelVisibility
+import java.time.Instant
 
-internal fun FieldForm.toFieldType(): FieldType = when (kind) {
+/** 화면·양식 모델 ↔ 도메인 자료형. 한곳에서만 바꾼다. */
+fun FieldForm.toFieldType(): FieldType = when (kind) {
     FieldKind.Text -> FieldType.Text
     FieldKind.Link -> FieldType.Link
     FieldKind.List -> FieldType.Items
@@ -22,22 +34,109 @@ internal fun FieldForm.toFieldType(): FieldType = when (kind) {
     FieldKind.Table -> FieldType.Table(rows ?: 2, cols ?: 4)
     FieldKind.Place -> FieldType.Place
     FieldKind.BlockRef -> FieldType.BlockRef
+    FieldKind.Parent -> FieldType.Parent
     FieldKind.Date -> FieldType.Date
 }
 
-internal fun FilledField.toPublishField(): PublishField {
+fun FieldType.toFieldForm(key: String): FieldForm = when (this) {
+    FieldType.Text -> FieldForm(key, FieldKind.Text)
+    FieldType.Link -> FieldForm(key, FieldKind.Link)
+    FieldType.Items -> FieldForm(key, FieldKind.List)
+    FieldType.Percent -> FieldForm(key, FieldKind.Percent)
+    FieldType.Number -> FieldForm(key, FieldKind.Number)
+    is FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = max)
+    is FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = code.label)
+    is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = rows, cols = cols)
+    FieldType.Place -> FieldForm(key, FieldKind.Place)
+    FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
+    FieldType.Parent -> FieldForm(key, FieldKind.Parent)
+    FieldType.Date -> FieldForm(key, FieldKind.Date)
+}
+
+/** 저장된 칸 → 화면용 도메인 Field(장소·블록 확인값 포함). */
+fun FilledField.toDomainField(): Field {
     val type = form.toFieldType()
     val parsed = Values.parse(type, value)
-    val fieldValue = (parsed as? com.arch.sns.core.domain.rules.ValueResult.Ok)?.value
+    val fieldValue = (parsed as? ValueResult.Ok)?.value
         ?: if (value.isBlank()) FieldValue.Empty else FieldValue.Text(value)
-    // 장소는 고른 장소(주소·좌표)를 붙인다.
-    val withPlace = when (fieldValue) {
+    val resolved = when (fieldValue) {
         is FieldValue.Place -> place?.toValue() ?: fieldValue
-        // 블록 자료형은 가리킨 블록(id·원작자)을 붙인다.
         is FieldValue.BlockRef -> blockRef?.toValue(value) ?: fieldValue
         else -> fieldValue
     }
-    return PublishField(form.key, type, withPlace.takeUnless { it is FieldValue.Empty })
+    return Field(form.key, type, resolved)
+}
+
+fun NoteBlock.toDomainFields(): List<Field> = fields.map { it.toDomainField() }
+
+/** 화면·저장용 칸 → 도메인 칸(역방향). */
+fun Field.toFilledField(): FilledField {
+    val raw = when (val v = value) {
+        FieldValue.Empty -> ""
+        else -> Values.format(type, v)
+    }
+    return FilledField(
+        type.toFieldForm(key),
+        raw,
+        place = (value as? FieldValue.Place)?.toRef(),
+        blockRef = (value as? FieldValue.BlockRef)?.toRef(),
+    )
+}
+
+/**
+ * 레거시 [NoteBlock] → 목표 [Block].
+ * ownerId가 비면 빈 UserId(호출 쪽에서 채운 뒤 쓰는 편이 좋다).
+ */
+fun NoteBlock.toDomainBlock(
+    originPostId: String? = null,
+    version: Int = 1,
+    updatedAt: Instant = Instant.EPOCH,
+): Block = Block(
+    id = BlockId(id),
+    ownerId = UserId(ownerId.orEmpty()),
+    keyword = keyword,
+    title = title,
+    fields = toDomainFields(),
+    visibility = when (visibility) {
+        ModelVisibility.Public -> DomainVisibility.Public
+        ModelVisibility.Private -> DomainVisibility.Private
+    },
+    moderation = if (underReview) Moderation.Review else Moderation.Normal,
+    originPostId = originPostId?.let(::PostId),
+    version = version,
+    updatedAt = updatedAt,
+)
+
+/** 목표 [Block] → 레거시 [NoteBlock](피드·상세가 아직 NoteBlock을 볼 때). */
+fun Block.toNoteBlock(
+    unavailable: Boolean = false,
+    ownerHandle: String? = null,
+    originOwnerId: String? = null,
+    originHandle: String? = null,
+    appealNote: String? = null,
+    archiveNo: Int? = null,
+): NoteBlock = NoteBlock(
+    id = id.value,
+    keyword = keyword,
+    fields = fields.map { it.toFilledField() },
+    visibility = when (visibility) {
+        DomainVisibility.Public -> ModelVisibility.Public
+        DomainVisibility.Private -> ModelVisibility.Private
+    },
+    title = title,
+    unavailable = unavailable,
+    ownerId = ownerId.value.ifBlank { null },
+    ownerHandle = ownerHandle,
+    originOwnerId = originOwnerId,
+    originHandle = originHandle,
+    underReview = moderation == Moderation.Review,
+    appealNote = appealNote,
+    archiveNo = archiveNo,
+)
+
+internal fun FilledField.toPublishField(): PublishField {
+    val field = toDomainField()
+    return PublishField(field.key, field.type, field.value.takeUnless { it is FieldValue.Empty })
 }
 
 /** 고른 장소(모델) ↔ 장소 값(도메인). */
@@ -57,26 +156,13 @@ fun FieldValue.BlockRef.toRef(): BlockRefData? = blockId?.let {
 }
 
 internal fun PublishField.toFilledField(): FilledField {
-    val form = when (val t = type) {
-        FieldType.Text -> FieldForm(key, FieldKind.Text)
-        FieldType.Link -> FieldForm(key, FieldKind.Link)
-        FieldType.Items -> FieldForm(key, FieldKind.List)
-        FieldType.Percent -> FieldForm(key, FieldKind.Percent)
-        FieldType.Number -> FieldForm(key, FieldKind.Number)
-        is FieldType.Score -> FieldForm(key, FieldKind.Score, scoreMax = t.max)
-        is FieldType.Currency -> FieldForm(key, FieldKind.Currency, unit = t.code.label)
-        is FieldType.Table -> FieldForm(key, FieldKind.Table, rows = t.rows, cols = t.cols)
-        FieldType.Place -> FieldForm(key, FieldKind.Place)
-        FieldType.BlockRef -> FieldForm(key, FieldKind.BlockRef)
-        FieldType.Date -> FieldForm(key, FieldKind.Date)
-    }
     val raw = when (val v = value) {
         null, FieldValue.Empty -> ""
         is FieldValue -> Values.format(type, v)
         else -> v.toString()
     }
     return FilledField(
-        form,
+        type.toFieldForm(key),
         raw,
         place = (value as? FieldValue.Place)?.toRef(),
         blockRef = (value as? FieldValue.BlockRef)?.toRef(),
@@ -100,6 +186,7 @@ internal fun FieldType.toWireMap(): Map<String, Any?> = when (this) {
     is FieldType.Table -> mapOf("kind" to "table", "rows" to rows, "cols" to cols)
     FieldType.Place -> mapOf("kind" to "place")
     FieldType.BlockRef -> mapOf("kind" to "block")
+    FieldType.Parent -> mapOf("kind" to "parent")
     FieldType.Date -> mapOf("kind" to "date")
 }
 
@@ -150,6 +237,7 @@ internal fun Map<*, *>.toFieldType(): FieldType? = when (this["kind"] as? String
     }
     "place" -> FieldType.Place
     "block" -> FieldType.BlockRef
+    "parent" -> FieldType.Parent
     "pairs", "table" -> FieldType.Table(
         (this["rows"] as? Number)?.toInt() ?: 2,
         (this["cols"] as? Number)?.toInt() ?: 4,
@@ -165,14 +253,14 @@ private fun Any?.fromWireValue(type: FieldType): Any? = when (this) {
         FieldType.Text -> FieldValue.Text(this)
         FieldType.Link -> FieldValue.Link(this)
         FieldType.Place -> FieldValue.Place(this)
-        FieldType.BlockRef -> FieldValue.BlockRef(this)
+        FieldType.BlockRef, FieldType.Parent -> FieldValue.BlockRef(this)
         // 날짜(2026-11-10): `YYYY/MM/DD`(예전 `-`도 받는다).
         FieldType.Date -> FieldValue.Date(com.arch.sns.core.domain.rules.Values.date(this) ?: this)
         else -> this
     }
     is Map<*, *> -> when (type) {
         FieldType.Place -> placeFromWire(this)
-        FieldType.BlockRef -> blockRefFromWire(this)
+        FieldType.BlockRef, FieldType.Parent -> blockRefFromWire(this)
         else -> this
     }
     is Number -> when (type) {

@@ -58,6 +58,11 @@ data class SocialSnapshot(
     val blockings: Set<Pair<String, String>> = emptySet(),
     val notifications: List<StoredNotification> = emptyList(),
     val reports: List<StoredReport> = emptyList(),
+    /**
+     * 독립 블록 저장(목표 모델의 blocks 컬렉션).
+     * 글의 [StoredPost.blocks]는 당분간 피드 요약용으로 남기고, 조회·그래프는 이 맵을 우선한다.
+     */
+    val blocks: Map<String, NoteBlock> = emptyMap(),
 )
 
 data class StoredNotification(
