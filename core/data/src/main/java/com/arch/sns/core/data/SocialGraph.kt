@@ -44,8 +44,10 @@ class SocialGraph internal constructor(
     val currentUserId: String = repository.currentUserId
     val loadFeed = LoadFeedUseCase(repository)
     val observeFeed = ObserveFeedUseCase(repository)
+    val observeFeedRead = ObserveFeedReadUseCase(repository)
     val observeSearchCorpus = ObserveSearchCorpusUseCase(repository)
     val observePost = ObservePostUseCase(repository)
+    val observePostRead = ObservePostReadUseCase(repository)
     val observeComments = ObserveCommentsUseCase(repository)
     val observeProfile = ObserveProfileUseCase(repository)
     val observeBookmarks = ObserveBookmarksUseCase(repository)
@@ -138,7 +140,7 @@ class SocialGraph internal constructor(
             val graph: com.arch.sns.core.domain.graph.GraphRepository = if (firestore != null) {
                 FirestoreGraphRepository(firestore, session.functions, uid, session.storage, context)
             } else {
-                LocalGraphRepository(memory)
+                LocalGraphRepository(memory, database.localDao().takeIf { localMode }, context)
             }
             return SocialGraph(
                 graph = graph,

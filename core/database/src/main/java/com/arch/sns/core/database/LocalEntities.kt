@@ -42,6 +42,17 @@ data class LocalSocialEntity(
  * 내 양식(키워드마다 `#키:자료형` 묶음). 사람마다 한 행에 JSON으로 둔다(2026-11-05).
  * 앱을 껐다 켜도 남는다. 서버 모드에서는 서버 `users/{uid}/templates`와 합쳐 쓴다.
  */
+/**
+ * local 모드의 연결 화면 기록(2026-11-10). 사람마다 한 행에 JSON으로 둔다:
+ * 연결 화면에서 만들거나 고친 기록, 지운 기록 id, 종류 색. 앱을 껐다 켜도 남는다.
+ */
+@Entity(tableName = "local_graph")
+data class LocalGraphEntity(
+    @PrimaryKey val ownerId: String,
+    val json: String,
+    val updatedAt: Long,
+)
+
 @Entity(tableName = "curator_forms")
 data class CuratorFormsEntity(
     @PrimaryKey val ownerId: String,

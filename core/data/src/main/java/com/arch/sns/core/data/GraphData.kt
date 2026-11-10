@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
@@ -148,41 +149,107 @@ class FirestoreGraphRepository(
  */
 class LocalGraphRepository(
     private val store: SocialStore,
+    /** 있으면 연결 화면에서 만들고 고친 기록·지운 기록·종류 색을 Room에 저장한다(2026-11-10). 없으면 메모리에만. */
+    private val dao: com.arch.sns.core.database.LocalDao? = null,
+    /** 기록 사진을 앱 폴더로 옮겨 둔다(고른 사진 주소는 앱을 다시 켜면 못 읽을 수 있다). */
+    private val context: android.content.Context? = null,
 ) : GraphRepository {
     private val edits = MutableStateFlow<Map<String, GraphBlock>>(emptyMap())
+    private val deleted = MutableStateFlow<Set<String>>(emptySet())
+    private val persistence = dao?.let { LocalGraphPersistence(it, store.currentUserId) }
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var loaded = false
 
-    override fun observeMine(): Flow<List<GraphBlock>> =
-        combine(store.snapshot(), edits) { snap, changed ->
+    /** 처음 한 번 Room에서 읽어 온다. 지운 기록은 글에서 온 블록도 숨기도록 덮어쓰기 표에 다시 적는다. */
+    private suspend fun ensureLoaded() {
+        if (loaded) return
+        loadLock.lock()
+        try {
+            if (loaded) return
+            persistence?.load()?.let { st ->
+                edits.value = st.blocks + edits.value
+                deleted.value = st.deleted + deleted.value
+                colors.value = st.colors + colors.value
+                st.deleted.forEach { LocalBlockOverrides.markDeleted(it) }
+            }
+            loaded = true
+        } finally {
+            loadLock.unlock()
+        }
+    }
+
+    private suspend fun persist() {
+        persistence?.save(LocalGraphPersistence.State(edits.value, deleted.value, colors.value))
+    }
+
+    override fun observeMine(): Flow<List<GraphBlock>> = kotlinx.coroutines.flow.flow {
+        ensureLoaded()
+        emitAll(observeLoaded())
+    }
+
+    private fun observeLoaded(): Flow<List<GraphBlock>> =
+        combine(store.snapshot(), edits, deleted) { snap, changed, gone ->
             val me = store.currentUserId
             val indexed = snap.ensureBlockIndex()
             val fromBlocks = indexed.allBlocks()
-                .filter { it.ownerId == me || (it.ownerId == null && indexed.ownerOf(it.id) == me) }
-                .filterNot { LocalBlockOverrides.isDeleted(it.id) }
+                .filter { block ->
+                    val owner = block.ownerId.value.ifBlank { null } ?: indexed.ownerOf(block.id.value)
+                    owner == me
+                }
+                .filterNot { LocalBlockOverrides.isDeleted(it.id.value) }
                 .mapIndexed { i, b ->
+                    val note = b.toNoteBlock()
                     GraphBlock(
-                        id = b.id,
-                        keyword = b.keyword,
-                        title = LocalBlockOverrides.titleOf(b.id, b.title),
-                        links = b.fields.mapNotNull { f ->
+                        id = note.id,
+                        keyword = note.keyword,
+                        title = LocalBlockOverrides.titleOf(note.id, note.title),
+                        links = note.fields.mapNotNull { f ->
                             f.blockRef?.let { GraphLink(f.form.key, listOf(it.blockId), f.value) }
                         },
-                        fields = b.fields.filter { it.blockRef == null }.map { GraphField(it.form.key, it.value) },
+                        fields = note.fields.filter { it.blockRef == null }.map { GraphField(it.form.key, it.value) },
                         updatedAt = i.toLong(),
                         createdAt = i.toLong(),
+                        archiveNo = note.archiveNo,
                     )
                 }
             val byId = fromBlocks.associateBy { it.id }.toMutableMap()
             byId.putAll(changed)
-            byId.values.toList()
+            // 지운 기록은 빼고, 남은 기록에서 그 기록을 가리키던 상위·링크를 뗀다(서버 deleteBlock과 같게).
+            byId.values.filter { it.id !in gone }.map { b ->
+                if (b.parentId in gone || b.links.any { l -> l.targetIds.any { it in gone } }) {
+                    b.copy(parentId = b.parentId.takeIf { it !in gone }, links = b.links.map { l -> l.copy(targetIds = l.targetIds.filterNot { it in gone }) })
+                } else b
+            }
         }
 
     override fun newBlockId(): String = "local-" + UUID.randomUUID().toString().take(12)
 
     private val colors = MutableStateFlow<Map<String, Int>>(emptyMap())
 
-    override fun observeKeywordColors(): Flow<Map<String, Int>> = colors
+    override fun observeKeywordColors(): Flow<Map<String, Int>> = kotlinx.coroutines.flow.flow {
+        ensureLoaded()
+        emitAll(colors)
+    }
 
-    override suspend fun setKeywordColor(keyword: String, index: Int) = colors.update { it + (keyword to index) }
+    override suspend fun setKeywordColor(keyword: String, index: Int) {
+        ensureLoaded()
+        colors.update { it + (keyword to index) }
+        persist()
+    }
+
+    /** 기록 사진: 앱 폴더(`files/blocks/{blockId}/`)에 줄여서 옮긴다. 옮기지 못하면 고른 주소 그대로. */
+    override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
+        val ctx = context ?: return localPath
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bytes = PhotoShrinker.shrink(ctx, localPath) ?: error("shrink")
+                val dir = java.io.File(ctx.filesDir, "blocks/$blockId").apply { mkdirs() }
+                val file = java.io.File(dir, UUID.randomUUID().toString().take(12) + ".jpg")
+                file.writeBytes(bytes)
+                file.absolutePath
+            }.getOrDefault(localPath)
+        }
+    }
 
     override suspend fun create(
         blockId: String,
@@ -192,11 +259,13 @@ class LocalGraphRepository(
         asRecord: Boolean,
         photos: List<String>,
     ): GraphWriteResult {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val no = edits.value.values.count { it.keyword == keyword } + 1
         edits.update {
             it + (blockId to GraphWire.block(blockId, mapOf("keyword" to keyword, "title" to title, "fields" to fields, "archiveNo" to no, "photos" to photos), now, now))
         }
+        persist()
         return GraphWriteResult.Ok(blockId)
     }
 
@@ -206,6 +275,7 @@ class LocalGraphRepository(
         fields: List<Map<String, Any?>>,
         photos: List<String>?,
     ): GraphWriteResult {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val current = observeCurrent(blockId)
         LocalBlockOverrides.putTitle(blockId, title)
@@ -219,20 +289,25 @@ class LocalGraphRepository(
                 )
                 )
         }
+        persist()
         return GraphWriteResult.Ok(blockId)
     }
 
     override suspend fun delete(blockId: String): GraphWriteResult {
+        ensureLoaded()
         LocalBlockOverrides.markDeleted(blockId)
         edits.update { it - blockId }
-        // 남은 블록에서 이 블록을 가리키던 상위·링크를 뗀다(서버 deleteBlock과 같게).
-        edits.update { m -> m.mapValues { (_, b) -> if (b.parentId == blockId || b.links.any { blockId in it.targetIds }) b.copy(parentId = b.parentId.takeIf { it != blockId }, links = b.links.map { l -> l.copy(targetIds = l.targetIds - blockId) }) else b } }
+        // 지운 id를 남겨 두고, 보일 때 상위·링크를 뗀다(observeLoaded).
+        deleted.update { it + blockId }
+        persist()
+        // 기록 사진 파일도 지운다.
+        context?.let { ctx -> runCatching { java.io.File(ctx.filesDir, "blocks/$blockId").deleteRecursively() } }
         return GraphWriteResult.Ok(blockId)
     }
 
     private fun observeCurrent(blockId: String): GraphBlock? =
         edits.value[blockId] ?: store.current().ensureBlockIndex().blockOrNull(blockId)?.let {
-            GraphBlock(it.id, it.keyword, it.title)
+            GraphBlock(it.id.value, it.keyword, it.title, archiveNo = it.archiveNo)
         }
 }
 

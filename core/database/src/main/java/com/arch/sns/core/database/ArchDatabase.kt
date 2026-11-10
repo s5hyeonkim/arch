@@ -8,8 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [ComposerDraftEntity::class, UploadQueueEntity::class, LocalSocialEntity::class, CuratorFormsEntity::class],
-    version = 6,
+    entities = [ComposerDraftEntity::class, UploadQueueEntity::class, LocalSocialEntity::class, CuratorFormsEntity::class, LocalGraphEntity::class],
+    version = 7,
     exportSchema = false,
 )
 abstract class ArchDatabase : RoomDatabase() {
@@ -17,6 +17,15 @@ abstract class ArchDatabase : RoomDatabase() {
     abstract fun uploadQueueDao(): UploadQueueDao
 
     companion object {
+        // 6 → 7: local 모드 연결 화면 기록(2026-11-10).
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_graph` (" +
+                        "`ownerId` TEXT NOT NULL, `json` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`ownerId`))",
+                )
+            }
+        }
         // 5 → 6: 내 양식 칸.
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -39,7 +48,7 @@ abstract class ArchDatabase : RoomDatabase() {
         fun create(context: Context): ArchDatabase =
             Room.databaseBuilder(context.applicationContext, ArchDatabase::class.java, "arch-local.db")
                 // 4 → 5: local 모드 데이터 칸. 임시글·업로드 대기열은 그대로 둔다.
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

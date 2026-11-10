@@ -26,6 +26,12 @@ interface LocalDao {
     @Query("DELETE FROM local_social")
     suspend fun clearLocalSocial()
 
+    @Query("SELECT * FROM local_graph WHERE ownerId = :ownerId")
+    suspend fun loadLocalGraph(ownerId: String): LocalGraphEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLocalGraph(entity: LocalGraphEntity)
+
     @Query("SELECT * FROM curator_forms WHERE ownerId = :ownerId")
     suspend fun loadCuratorForms(ownerId: String): CuratorFormsEntity?
 
