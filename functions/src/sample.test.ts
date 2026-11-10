@@ -18,3 +18,12 @@ test("예시 블록: 조부모 → 부모 → 자식, 같은 기록 2번, 블록
   assert.ok(byId.has((link.value as { blockId: string }).blockId));
   assert.equal(new Set(blocks.map((b) => b.id)).size, blocks.length);
 });
+
+import { dateValue } from "./publishPost.js";
+
+test("날짜 값은 실제 있는 YYYY-MM-DD만", () => {
+  assert.equal(dateValue("2025-04-03"), "2025-04-03");
+  assert.equal(dateValue("2025-02-30"), null);
+  assert.equal(dateValue("2025.4.3"), null);
+  assert.equal(dateValue(20250403), null);
+});

@@ -168,6 +168,8 @@ function indexTag(type: IndexField["type"]): string | null {
     case "pairs":
     case "table":
       return "pairs";
+    case "date":
+      return "date";
     default:
       return null;
   }
@@ -179,6 +181,7 @@ function indexValue(kind: string, value: unknown): string | number | string[] | 
     case "text":
     case "url":
     case "link":
+    case "date":
       return typeof value === "string" && value.trim() ? value.trim() : undefined;
     case "items":
     case "list": {

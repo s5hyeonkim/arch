@@ -14,7 +14,19 @@ type FieldType =
   | { kind: "place" }
   | { kind: "block" }
   /** 상위 자료형: 이 블록이 속한 블록 하나(2026-11-09). 값 모양은 블록 자료형과 같다. */
-  | { kind: "parent" };
+  | { kind: "parent" }
+  /** 날짜(2026-11-10). 값은 `YYYY-MM-DD` 글자. */
+  | { kind: "date" };
+
+/** `YYYY-MM-DD`이고 실제 있는 날짜면 그대로, 아니면 null. */
+export function dateValue(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? value.trim() : null;
+}
 
 /** 예전에 쓰던 pct·num·pairs도 받아 db.md 이름으로 저장한다. 검색 색인 꼬리표는 바꾸지 않는다. */
 export function storedFields(fields: PublishField[]): PublishField[] {
@@ -27,6 +39,7 @@ export function storedFields(fields: PublishField[]): PublishField[] {
       return { ...field, type: { kind: "table", rows: type.rows ?? 2, cols: type.cols ?? 4 } };
     }
     if (type.kind === "place") return { ...field, type: { kind: "place" }, value: placeValue(field.value) };
+    if (type.kind === "date") return { ...field, type: { kind: "date" }, value: dateValue(field.value) };
     if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
     return field;
