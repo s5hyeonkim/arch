@@ -15,17 +15,18 @@ type FieldType =
   | { kind: "block" }
   /** 상위 자료형: 이 블록이 속한 블록 하나(2026-11-09). 값 모양은 블록 자료형과 같다. */
   | { kind: "parent" }
-  /** 날짜(2026-11-10). 값은 `YYYY-MM-DD` 글자. */
+  /** 날짜(2026-11-10). 값은 `YYYY/MM/DD` 글자. */
   | { kind: "date" };
 
-/** `YYYY-MM-DD`이고 실제 있는 날짜면 그대로, 아니면 null. */
+/** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
 export function dateValue(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  const m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(value.trim());
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const t = new Date(Date.UTC(y, mo - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? value.trim() : null;
+  const ok = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  return ok ? `${m[1]}/${String(mo).padStart(2, "0")}/${String(d).padStart(2, "0")}` : null;
 }
 
 /** 예전에 쓰던 pct·num·pairs도 받아 db.md 이름으로 저장한다. 검색 색인 꼬리표는 바꾸지 않는다. */

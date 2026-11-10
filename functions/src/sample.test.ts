@@ -21,9 +21,10 @@ test("예시 블록: 조부모 → 부모 → 자식, 같은 기록 2번, 블록
 
 import { dateValue } from "./publishPost.js";
 
-test("날짜 값은 실제 있는 YYYY-MM-DD만", () => {
-  assert.equal(dateValue("2025-04-03"), "2025-04-03");
-  assert.equal(dateValue("2025-02-30"), null);
-  assert.equal(dateValue("2025.4.3"), null);
+test("날짜 값은 실제 있는 날짜만, YYYY/MM/DD로 저장", () => {
+  assert.equal(dateValue("2025/04/03"), "2025/04/03");
+  assert.equal(dateValue("2025-04-03"), "2025/04/03");
+  assert.equal(dateValue("2025.4.3"), "2025/04/03");
+  assert.equal(dateValue("2025/02/30"), null);
   assert.equal(dateValue(20250403), null);
 });
