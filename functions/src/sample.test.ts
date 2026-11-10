@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sampleBlocks } from "./sample.js";
+import { parentIdOf } from "./publishPost.js";
+
+test("예시 블록: 조부모 → 부모 → 자식, 같은 기록 2번, 블록 링크", () => {
+  const blocks = sampleBlocks("u1");
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  const japan = blocks.find((b) => b.title === "2025 일본")!;
+  const kyoto = blocks.find((b) => b.title === "교토 3박")!;
+  assert.equal(parentIdOf(japan.fields), null);
+  assert.equal(parentIdOf(kyoto.fields), japan.id);
+  const ramen = blocks.filter((b) => b.keyword === "맛집" && b.title === "이치란 라멘");
+  assert.equal(ramen.length, 2);
+  for (const r of ramen) assert.equal(parentIdOf(r.fields), kyoto.id);
+  const inari = blocks.find((b) => b.title === "후시미 이나리")!;
+  const link = inari.fields.find((f) => (f.type as { kind: string }).kind === "block")!;
+  assert.ok(byId.has((link.value as { blockId: string }).blockId));
+  assert.equal(new Set(blocks.map((b) => b.id)).size, blocks.length);
+});

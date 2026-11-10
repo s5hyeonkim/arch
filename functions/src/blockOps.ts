@@ -163,7 +163,7 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
   }
 
   if (oldTitle !== title) {
-    batch.delete(db.collection("blockNames").doc(`${uid}_${keyword}_${oldTitle}`));
+    await releaseName(db, batch, uid, keyword, oldTitle, ref.id);
     const nameKey = `${uid}_${keyword}_${title}`;
     const nameSnap = await db.collection("blockNames").doc(nameKey).get();
     if (nameSnap.exists && nameSnap.get("blockId") !== ref.id) {
@@ -274,7 +274,7 @@ export const deleteBlock = onCall({ region: REGION }, async (request) => {
 
   const batch = db.batch();
   if (keyword && title) {
-    batch.delete(db.collection("blockNames").doc(`${uid}_${keyword}_${title}`));
+    await releaseName(db, batch, uid, keyword, title, ref.id);
   }
   const versions = await ref.collection("versions").get();
   for (const v of versions.docs) batch.delete(v.ref);
@@ -317,7 +317,8 @@ export const createBlock = onCall({ region: REGION }, async (request) => {
   }
   const nameRef = db.collection("blockNames").doc(`${uid}_${input.keyword}_${input.title}`);
   const nameSnap = await nameRef.get();
-  if (nameSnap.exists) {
+  // 같은 기록으로 추가(2026-11-10): 이름이 같아도 새 블록을 만들고, 이름 표는 가장 최근 블록을 가리킨다.
+  if (nameSnap.exists && !input.asRecord) {
     throw fail("already-exists", "name_taken", { items: [{ blockId: input.blockId, existingBlockId: nameSnap.get("blockId") }] });
   }
   const reader = async (id: string) => {
@@ -364,7 +365,26 @@ export type CreateBlockInput = {
   title: string;
   fields: StoredField[];
   visibility: "public" | "private";
+  /** 이름이 같은 내 블록이 있어도 같은 기록으로 추가한다. */
+  asRecord?: boolean;
 };
+
+/**
+ * 이름 표(blockNames)는 그 이름의 가장 최근 블록을 가리킨다. 블록을 지우거나 이름을 바꿀 때
+ * 표가 바로 이 블록을 가리킬 때만 지운다(같은 기록의 다른 블록이 남아 있을 수 있음, 2026-11-10).
+ */
+export async function releaseName(
+  db: FirebaseFirestore.Firestore,
+  batch: FirebaseFirestore.WriteBatch,
+  uid: string,
+  keyword: string,
+  title: string,
+  blockId: string,
+): Promise<void> {
+  const ref = db.collection("blockNames").doc(`${uid}_${keyword}_${title}`);
+  const snap = await ref.get();
+  if (snap.exists && snap.get("blockId") === blockId) batch.delete(ref);
+}
 
 /** createBlock 요청 읽기. 처음 공개 값은 공개(명세 2026-11-09). */
 export function readCreateBlock(data: unknown): CreateBlockInput {
@@ -395,5 +415,5 @@ export function readCreateBlock(data: unknown): CreateBlockInput {
   const lp = linkFieldProblem(fields);
   if (lp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: lp.key, problem: lp.reason }] });
   const visibility = d.visibility === "private" ? "private" : "public";
-  return { blockId, keyword, title, fields, visibility };
+  return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true };
 }

@@ -190,6 +190,8 @@ type PublishFrame =
       fields: PublishField[];
       /** 복사해 고친 블록이면 원작 블록 id. */
       forkOf?: string;
+      /** 이름이 같은 내 블록이 있어도 같은 기록으로 추가(2026-11-10). */
+      asRecord?: boolean;
     }
   | { kind: "link"; blockId: string };
 
@@ -201,7 +203,7 @@ type PublishRequest = {
   frames: PublishFrame[];
 };
 
-type WireBlock = { id: string; keyword: string; title: string; fields: PublishField[]; forkOf?: string };
+type WireBlock = { id: string; keyword: string; title: string; fields: PublishField[]; forkOf?: string; asRecord?: boolean };
 
 /**
  * api.md 발행 요청. frames는 `{photo}` 또는 `{block}`, 새로 발행하는 블록은 `blocks`에 있다.
@@ -351,6 +353,7 @@ export function readPublishRequest(data: unknown): PublishRequest {
         title: block.title,
         fields: block.fields as PublishField[],
         ...(typeof block.forkOf === "string" ? { forkOf: block.forkOf } : {}),
+        ...(block.asRecord === true ? { asRecord: true } : {}),
       });
     }
   }
@@ -377,6 +380,7 @@ export function readPublishRequest(data: unknown): PublishRequest {
           title: owned.title,
           fields: owned.fields,
           ...(owned.forkOf ? { forkOf: owned.forkOf } : {}),
+          ...(owned.asRecord ? { asRecord: true } : {}),
         });
       } else {
         frames.push({ kind: "link", blockId: frame.block });
@@ -516,7 +520,7 @@ export const publishPost = onCall({ region: REGION }, async (request) => {
     const nameKey = `${uid}_${frame.keyword}_${frame.title}`;
     const nameRef = db.collection("blockNames").doc(nameKey);
     const nameSnap = await nameRef.get();
-    if (nameSnap.exists && nameSnap.get("blockId") !== blockId) {
+    if (nameSnap.exists && nameSnap.get("blockId") !== blockId && !frame.asRecord) {
       throw fail("already-exists", "name_taken", {
         items: [{ blockId, existingBlockId: nameSnap.get("blockId") }],
       });
