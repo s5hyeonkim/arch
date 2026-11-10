@@ -276,7 +276,10 @@ internal fun EditorContent(
         }
         Label("타이틀 · 필수")
         Field(draft.title, "타이틀을 적어야 저장돼요", vm::editTitle, bad = draft.errorKey == "title", big = true)
+        // 상위는 타이틀 아래 따로 한 줄(새 기록과 같게, 관계 이름 없음, 2026-11-10).
+        draft.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentEditLine(i, r, draft, graph, vm) }
         draft.rows.forEachIndexed { i, r ->
+            if (r.kind == "parent") return@forEachIndexed
             val bad = draft.errorKey != null && draft.errorKey == r.key.trim() || r.key.isBlank() && draft.error != null
             Column(
                 Modifier.fillMaxWidth()
@@ -368,7 +371,6 @@ internal fun EditorContent(
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Dashed("+ 칸 추가", Modifier.weight(1f)) { vm.addRow("text") }
             Dashed("+ 기록 링크 칸", Modifier.weight(1f)) { vm.addRow("block") }
-            Dashed("+ 상위 칸", Modifier.weight(1f)) { vm.addRow("parent") }
         }
         draft.error?.let { Text(it, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,4 +535,51 @@ internal fun fullDate(millis: Long): String {
     if (millis <= 0L) return ""
     val d = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
     return "%04d.%02d.%02d".format(d.year, d.monthValue, d.dayOfMonth)
+}
+
+/** 편집 칸의 상위 줄: 굵은 "상위" · 속할 기록 찾기(하나) · "선택". 관계 이름은 받지 않는다(2026-11-10). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ParentEditLine(i: Int, r: EditRow, draft: EditDraft, graph: ConnectionGraph, vm: GraphViewModel) {
+    val bad = draft.errorKey == "^parent"
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(88.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("상위", color = if (bad) Paper.error else Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(" 선택", color = Color(0xFFA09C95), fontSize = 10.sp)
+        }
+        FlowRow(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, if (bad) Paper.error else Color(0xFFE3E0DB), RoundedCornerShape(8.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            r.targets.mapNotNull { graph.byId[it] }.forEach { t ->
+                Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8)).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
+                    Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1)
+                    Text("×", color = Paper.sub, modifier = Modifier.clickable { vm.removeTarget(i, t.id) }.padding(horizontal = 6.dp))
+                }
+            }
+            if (r.targets.isEmpty()) {
+                Box(Modifier.widthIn(min = 120.dp)) {
+                    Field(r.text, "예: 독서 · 헤르만 헤세 읽기", { vm.editText(i, it) }, plain = true, onFocus = { vm.focusRow(i) })
+                }
+            }
+        }
+    }
+    if (draft.active == i && r.text.isNotBlank() && r.targets.isEmpty()) {
+        val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
+        graph.blocks.asSequence()
+            .filter { it.id != draft.blockId }
+            .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
+            .take(5)
+            .forEach { c ->
+                Row(Modifier.fillMaxWidth().clickable { vm.pickTarget(i, c.id) }.padding(start = 88.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(c.keyword)))
+                    Text(" ${c.keyword} ${c.title}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(no(c), color = Paper.sub, fontSize = 11.sp)
+                }
+            }
+    }
+    if (bad) draft.error?.let { Text(it, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(start = 88.dp, top = 2.dp)) }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
 }

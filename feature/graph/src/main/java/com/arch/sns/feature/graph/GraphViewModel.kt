@@ -177,7 +177,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val id = s.focus ?: return@update s
         val b = s.graph.byId[id] ?: return@update s
         var rows = rowsOf(b)
-        if (upFirst && rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
+        // 상위 자리는 늘 하나(새 기록과 같게, 2026-11-10). 비워 두면 저장하지 않는다.
+        if (rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
         val active = if (upFirst) rows.indexOfFirst { it.kind == "parent" } else null
         s.copy(sheet = null, edit = EditDraft(b.id, false, b.keyword, b.title, rows, active = active, initial = b.title to rows))
     }
@@ -187,7 +188,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         if (s.edit != null) return@update s
         val parent = parentId?.let { s.graph.byId[it] }
         val keyword = parent?.let { p -> s.graph.children[p.id]?.firstOrNull()?.keyword ?: p.keyword }.orEmpty()
-        val rows = if (parent != null) listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id))) else emptyList()
+        val rows = if (parent != null) listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id))) else listOf(EditRow("", "parent"))
         val id = repo.newBlockId()
         val hist = if (s.focus != null) s.history + s.focus else s.history
         s.copy(focus = id, history = hist, sheet = null, search = null, edit = EditDraft(id, true, keyword, "", rows))
@@ -237,7 +238,21 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun save() {
         val s = _state.value
-        val d = s.edit ?: return
+        val raw = s.edit ?: return
+        val slot = raw.rows.firstOrNull { it.kind == "parent" }
+        if (slot != null && slot.targets.isEmpty() && slot.text.isNotBlank()) {
+            updateEdit { it.copy(error = "상위 기록은 후보에서 골라 주세요", errorKey = "^parent") }
+            return
+        }
+        // 비운 상위 자리는 빼고, 관계 이름(키)이 비면 고른 기록의 종류를 쓴다.
+        val d = raw.copy(rows = raw.rows.mapNotNull { r ->
+            when {
+                r.kind != "parent" -> r
+                r.targets.isEmpty() -> null
+                r.key.isBlank() -> r.copy(key = s.graph.byId[r.targets.first()]?.keyword ?: "상위")
+                else -> r
+            }
+        })
         val problem = problemOf(d)
         if (problem != null) {
             updateEdit { it.copy(error = problem.second, errorKey = problem.first) }
