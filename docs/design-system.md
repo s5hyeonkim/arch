@@ -248,7 +248,7 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 | --- | --- |
 | `graphCanvas` | 연결 화면 배경. 어두운 남색 계열. 앱 다크 모드와 별개 |
 | `graphStar` | 별의 기본 빛. 키워드 색이 없을 때 |
-| `graphKeyword*` | 키워드 영역(묶음)과 별의 색. Extended Powder Accent Palette를 어두운 배경에서 읽히게 밝힌 값 |
+| `graphKeyword*` | 키워드 영역(은하)과 별의 색. Extended Powder Accent Palette를 어두운 배경에서 읽히게 밝힌 값 |
 | `graphEdge` | 장, 가리킴 선. 낮은 불투명도 |
 | `graphNebula` | 키워드 구름과 검색 묶음의 바탕. 아주 낮은 불투명도 |
 | `graphPulse` | 곡선 위 흐르는 점. 제공한 블록의 키워드 색을 밝힌 값 |
@@ -259,5 +259,5 @@ The geometric silhouette evokes modern interior arches and sculpted organic furn
 | 크기 | 별 지름 6~20dp. 누르는 영역은 48dp |
 | 밝기 | 나중에. 1단계는 모두 같은 밝기(계획: 최근 7일 100%, 1년 넘으면 35%) |
 | 움직임 | 껍질 회전(한 바퀴 40초 × n), 곡선 위 흐르는 점(3초, 제공 → 요청). 반짝임은 없음. 화면이 보일 때만, 절전·애니메이션 줄이기면 멈춤 |
-| 묶음과 구름 | 구름은 키워드 색의 아주 낮은 불투명도 원형 그라데이션. 껍질은 0.5dp 흐린 고리 |
+| 은하와 구름 | 구름은 키워드 색의 아주 낮은 불투명도 원형 그라데이션. 껍질은 0.5dp 흐린 고리 |
 | 위에 얹는 것 | 상단 바, 카드, 시트, 찾기와 보기 버튼은 밝은 테마 그대로 |
