@@ -198,6 +198,16 @@ describe("내 데이터", () => {
     await assertFails(setDoc(doc(as(ALICE), "users/alice/settings/other"), { colors: {}, updatedAt: serverTimestamp() }));
   });
 
+  test("묶음 이름은 본인만, names·updatedAt만(2026-11-11)", async () => {
+    const mine = doc(as(ALICE), "users/alice/settings/groupNames");
+    await assertSucceeds(setDoc(mine, { names: { b1: "서울 여행" }, updatedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(mine, { names: { b2: "위스키" }, updatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(getDoc(mine));
+    await assertFails(getDoc(doc(as(BOB), "users/alice/settings/groupNames")));
+    await assertFails(setDoc(mine, { names: { b1: "x" }, updatedAt: serverTimestamp(), extra: 1 }));
+    await assertFails(setDoc(mine, { names: "서울", updatedAt: serverTimestamp() }));
+  });
+
   test("프로필은 앱이 직접 고치지 못한다(함수만)", async () => {
     await assertFails(updateDoc(doc(as(ALICE), "users/alice"), { name: "새 이름" }));
   });

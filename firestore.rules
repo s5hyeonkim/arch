@@ -130,6 +130,16 @@ service cloud.firestore {
           && nowStamp('updatedAt');
       }
 
+      // 묶음 이름(2026-11-11): 묶음 핵(최상위 부모) 기록 id → 이름(20자). 앱이 직접 쓴다(꾸밈일 뿐).
+      match /settings/groupNames {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['names', 'updatedAt'])
+          && request.resource.data.names is map
+          && request.resource.data.names.size() <= 500
+          && nowStamp('updatedAt');
+      }
+
       match /templates/{keyword} {
         allow read, delete: if isMe(uid);
         allow create, update: if isMe(uid)
