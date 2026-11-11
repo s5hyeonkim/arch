@@ -22,6 +22,8 @@ export type SampleBlock = {
 const text = (key: string, value: string): PublishField => ({ key, type: { kind: "text" }, value });
 const items = (key: string, value: string[]): PublishField => ({ key, type: { kind: "items" }, value });
 const num = (key: string, value: number): PublishField => ({ key, type: { kind: "number" }, value });
+/** 기간(2026-11-11): `YYYY/MM/DD~YYYY/MM/DD`. */
+const period = (key: string, value: string): PublishField => ({ key, type: { kind: "date" }, value });
 const money = (key: string, code: string, value: number): PublishField => ({ key, type: { kind: "money", code }, value });
 const ref = (kind: "parent" | "block", key: string, uid: string, b: { id: string; keyword: string; title: string }): PublishField => ({
   key,
@@ -39,7 +41,7 @@ export function sampleBlocks(uid: string): SampleBlock[] {
   const food2 = { id: id("ramen2"), keyword: "맛집", title: "광장시장 빈대떡" };
   const palace = { id: id("inari"), keyword: "명소", title: "경복궁" };
   return [
-    { ...seoul, daysAgo: 30, fields: [text("기간", "4월 3일 – 4월 5일"), items("동행", ["친구 2명"])] },
+    { ...seoul, daysAgo: 30, fields: [period("기간", "2025/04/03~2025/04/05"), items("동행", ["친구 2명"])] },
     {
       ...jongno,
       daysAgo: 29,

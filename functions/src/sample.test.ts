@@ -27,4 +27,11 @@ test("날짜 값은 실제 있는 날짜만, YYYY/MM/DD로 저장", () => {
   assert.equal(dateValue("2025.4.3"), "2025/04/03");
   assert.equal(dateValue("2025/02/30"), null);
   assert.equal(dateValue(20250403), null);
+  // 기간(2026-11-11)
+  assert.equal(dateValue("2025/04/03~2025/04/05"), "2025/04/03~2025/04/05");
+  assert.equal(dateValue("2025/04/03 ~ 04/05"), "2025/04/03~2025/04/05");
+  assert.equal(dateValue("2025/04/03~5"), "2025/04/03~2025/04/05");
+  assert.equal(dateValue("2025-04-03 - 2025-04-05"), "2025/04/03~2025/04/05");
+  assert.equal(dateValue("2025/04/03~2025/04/03"), "2025/04/03");
+  assert.equal(dateValue("2025/04/05~04/03"), null);
 });

@@ -14,6 +14,6 @@
     { "label": "점수(0)", "error": "unknown_type" },
     { "label": "통화(파운드)", "error": "unknown_type" },
     { "label": "URL", "indexTag": "url" },
-    { "label": "날짜", "indexTag": "date" }
+    { "label": "기간", "indexTag": "date" }
   ]
 }

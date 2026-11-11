@@ -41,9 +41,12 @@
     { "type": "테이블(2*4)", "input": "a=(1), b=(2), c=(3)", "error": "pair_count" },
     { "type": "테이블(2*4)", "input": "a=1, b=2", "error": "bad_pair" },
 
-    { "type": "날짜", "input": "2025.4.3", "value": { "kind": "date", "value": "2025/04/03" } },
-    { "type": "날짜", "input": "2025-04-03", "value": { "kind": "date", "value": "2025/04/03" } },
-    { "type": "날짜", "input": "20250403", "value": { "kind": "date", "value": "2025/04/03" } },
-    { "type": "날짜", "input": "2025.2.30", "error": "not_a_date" }
+    { "type": "기간", "input": "2025.4.3", "value": { "kind": "date", "value": "2025/04/03" } },
+    { "type": "기간", "input": "2025-04-03", "value": { "kind": "date", "value": "2025/04/03" } },
+    { "type": "기간", "input": "20250403", "value": { "kind": "date", "value": "2025/04/03" } },
+    { "type": "기간", "input": "2025/04/03~04/05", "value": { "kind": "date", "value": "2025/04/03~2025/04/05" } },
+    { "type": "기간", "input": "2025/04/03 - 2025/04/05", "value": { "kind": "date", "value": "2025/04/03~2025/04/05" } },
+    { "type": "기간", "input": "2025/04/05~04/03", "error": "not_a_date" },
+    { "type": "기간", "input": "2025.2.30", "error": "not_a_date" }
   ]
 }
