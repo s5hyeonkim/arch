@@ -76,11 +76,13 @@ private fun ScoreEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
         }
         Box(Modifier.padding(start = 4.dp)) {
             ValueChip("/ ${row.max}") { open = true }
-            // 만점 고르기(2026-11-10): 세 타일 한 줄. 큰 숫자 · "점 만점" · 값 예시, 지금 만점은 채운 색과 ✓.
+            // 만점 고르기(2026-11-10, 2026-11-11 6점 추가): 두 타일씩 두 줄. 큰 숫자 · "N점" · 값 예시, 지금 만점은 채운 색과 ✓.
             TilePicker(open, { open = false }, "만점") {
-                TileRow {
-                    SCORE_MAXES.forEach { (m, ex) ->
-                        ChoiceTile("$m", "${m}점", ex, m == row.max, Modifier.weight(1f), stacked = true) { open = false; onRow(row.copy(max = m)) }
+                SCORE_MAXES.chunked(2).forEach { pair ->
+                    TileRow {
+                        pair.forEach { (m, ex) ->
+                            ChoiceTile("$m", "${m}점", ex, m == row.max, Modifier.weight(1f), stacked = true) { open = false; onRow(row.copy(max = m)) }
+                        }
                     }
                 }
             }
@@ -244,7 +246,7 @@ internal fun DateTypingField(value: String, onChange: (String) -> Unit, onFocus:
 }
 
 /** 만점과 값 예시. */
-internal val SCORE_MAXES = listOf(5 to "4.5 / 5", 10 to "8 / 10", 100 to "92 / 100")
+internal val SCORE_MAXES = listOf(5 to "4.5 / 5", 6 to "5 / 6", 10 to "8 / 10", 100 to "92 / 100")
 
 /** 값 옆 작은 칩(통화 단위, 만점). 누르면 [TilePicker]. */
 @Composable

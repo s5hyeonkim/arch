@@ -36,8 +36,28 @@ data class Electron(
     val row: Int? = null,
     val bad: Boolean = false,
     val unverified: Boolean = false,
+    /** 누르면 카카오맵으로 가는 칸(주소·장소, 2026-11-11). */
+    val mapUrl: String? = null,
 ) {
     val isLink: Boolean get() = targets.isNotEmpty()
+}
+
+/**
+ * 기록의 장소 칸에서 카카오맵 주소를 만든다(2026-11-11). 키 "장소"를 먼저 본다.
+ * 카카오 장소 id가 있으면 장소 상세, 없으면 주소(또는 이름)로 찾기.
+ */
+internal fun mapUrlOf(wire: List<Map<String, Any?>>): String? {
+    fun kindOf(f: Map<String, Any?>) = (f["type"] as? Map<*, *>)?.get("kind")
+    val places = wire.filter { kindOf(it) == "place" }
+    val f = places.firstOrNull { (it["key"] as? String)?.trim() == PLACE_KEY } ?: places.firstOrNull()
+    val v = f?.get("value") as? Map<*, *>
+    if (v == null) {
+        val addr = wire.firstOrNull { (it["key"] as? String)?.trim() == "주소" }?.get("value") as? String
+        return addr?.takeIf { it.isNotBlank() }?.let { "https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(it.trim(), "UTF-8").replace("+", "%20") }
+    }
+    (v["kakaoId"] as? String)?.takeIf { it.isNotBlank() }?.let { return "https://place.map.kakao.com/$it" }
+    val q = ((v["address"] as? String)?.takeIf { it.isNotBlank() } ?: (v["name"] as? String))?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return "https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
 }
 
 enum class OuterKind { Parent, Child, Link }
@@ -65,6 +85,7 @@ fun atomOf(state: GraphUiState): Atom? {
                 r.targets.firstOrNull()?.let { graph.byId[it] }?.let { outers += Outer(it, OuterKind.Parent, "상위 · ${it.keyword}") }
                 return@forEachIndexed
             }
+            if (r.isEmptyPlaceSlot) return@forEachIndexed
             val targets = r.targets.mapNotNull { graph.byId[it] }
             val text = when {
                 r.kind == "block" && targets.isNotEmpty() -> refText(targets)
@@ -79,7 +100,9 @@ fun atomOf(state: GraphUiState): Atom? {
             val targets = l.targetIds.mapNotNull { graph.byId[it] }.filter { it.id != core.id }
             electrons += Electron(l.key, if (targets.isNotEmpty()) refText(targets) else l.label, targets, unverified = targets.isEmpty())
         }
-        for (f in core.fields) electrons += Electron(f.key, f.text)
+        val mapUrl = mapUrlOf(core.wire)
+        val placeKeys = core.wire.filter { (it["type"] as? Map<*, *>)?.get("kind") == "place" }.mapNotNull { (it["key"] as? String)?.trim() }.toSet()
+        for (f in core.fields) electrons += Electron(f.key, f.text, mapUrl = mapUrl?.takeIf { f.key.trim() == "주소" || f.key.trim() in placeKeys })
     }
     electrons.forEachIndexed { ei, e -> for (t in e.targets) outers += Outer(t, OuterKind.Link, "#${e.key} · ${t.keyword}", ei) }
     for (c in graph.children[core.id].orEmpty()) outers += Outer(c, OuterKind.Child, "하위 · ${c.keyword}")

@@ -82,7 +82,7 @@ object GraphWire {
             "money" -> "${grouped(v)}${unit(type?.get("code") as? String)}"
             "table" -> (v as? List<*>)?.mapNotNull { it as? Map<*, *> }?.joinToString(", ") { "${it["k"]}=${it["v"]}" } ?: v.toString()
             "place" -> ((v as? Map<*, *>)?.get("name") as? String) ?: v.toString()
-            "date" -> (v as? String)?.replace('-', '/') ?: v.toString()
+            "date" -> (v as? String)?.replace('-', '/')?.let { com.arch.sns.core.domain.rules.Values.periodLabel(it) } ?: v.toString()
             else -> v.toString()
         }
     }
@@ -119,16 +119,8 @@ object GraphWire {
 
     fun moneyCode(field: Map<String, Any?>): String = ((field["type"] as? Map<*, *>)?.get("code") as? String) ?: "KRW"
 
-    /** 날짜 글자(`2025.4.3`, `2025-04-03`, `2025/4/3`, `20250403`)를 저장 모양 `YYYY/MM/DD`로. 없는 날짜면 null(2026-11-10). */
-    fun dateFromText(text: String): String? {
-        val t = text.trim()
-        val m = Regex("^(\\d{4})[.\\-/ ]\\s*(\\d{1,2})[.\\-/ ]\\s*(\\d{1,2})\\.?$").find(t)
-            ?: Regex("^(\\d{4})(\\d{2})(\\d{2})$").find(t)
-            ?: return null
-        val (y, mo, d) = m.destructured
-        return runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
-            ?.let { "%04d/%02d/%02d".format(it.year, it.monthValue, it.dayOfMonth) }
-    }
+    /** 기간 글자를 저장 모양으로(`2025/04/03` 또는 `2025/04/03~2025/04/05`, 2026-11-11). 맞지 않으면 null. */
+    fun dateFromText(text: String): String? = com.arch.sns.core.domain.rules.Values.date(text)
 
     fun field(key: String, kind: String, value: Any?): Map<String, Any?> =
         mapOf("key" to key, "type" to mapOf("kind" to kind), "value" to value)

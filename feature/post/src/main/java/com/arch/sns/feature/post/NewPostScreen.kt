@@ -455,7 +455,7 @@ private fun blockProblemText(problem: com.arch.sns.core.domain.rules.BlockProble
     is com.arch.sns.core.domain.rules.BlockProblem.Value -> when (problem.error) {
         com.arch.sns.core.domain.rules.ValueError.OutOfRange -> "${problem.key}: 범위를 벗어났습니다(백분율은 0~100)"
         com.arch.sns.core.domain.rules.ValueError.NotANumber -> "${problem.key}: 숫자를 적어 주세요"
-        com.arch.sns.core.domain.rules.ValueError.NotADate -> "${problem.key}: 날짜를 2025/04/03처럼 적어 주세요"
+        com.arch.sns.core.domain.rules.ValueError.NotADate -> "${problem.key}: 기간을 2025/04/03 또는 2025/04/03~04/05처럼 적어 주세요"
         else -> "${problem.key}: 값이 자료형에 맞지 않습니다"
     }
     is com.arch.sns.core.domain.rules.BlockProblem.Key -> "${problem.key}: 키 이름으로 쓸 수 없습니다"

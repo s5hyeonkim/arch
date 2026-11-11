@@ -29,7 +29,7 @@ data class FieldForm(
             FieldKind.Place -> "장소"
             FieldKind.BlockRef -> "기록"
             FieldKind.Parent -> "상위"
-            FieldKind.Date -> "날짜"
+            FieldKind.Date -> "기간"
         }
 }
 

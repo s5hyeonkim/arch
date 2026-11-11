@@ -90,17 +90,84 @@ fun SearchCanvas(
         }
     }
 
+    /**
+     * 묶음 자리(2026-11-11, 뭉친다는 의견으로 다시 짬). 한 원에 다 늘어놓지 않고 개수에 따라 껍질 1~3개(타원, 화면 비율대로)에
+     * 큰 묶음부터 안쪽에 놓고, 껍질마다 각도를 엇갈린다. 그다음 원과 이름표가 겹치지 않게 몇 번 밀어 내고 화면 안에 가둔다.
+     * 반환: 자리와 원 반지름(px).
+     */
+    fun groupSpots(w: Float, h: Float, density: Float): List<Pair<Offset, Float>> {
+        val gs = view.groups
+        if (gs.isEmpty()) return emptyList()
+        val n = gs.size
+        val top = topPad
+        val c = Offset(w / 2, top + (h - top) / 2)
+        val rx = w * 0.40f
+        val ry = (h - top) * 0.36f
+        val shells = when { n <= 6 -> 1; n <= 14 -> 2; else -> 3 }
+        // 껍질 둘레에 비례해 나눈다(안쪽이 적게).
+        val scales = (1..shells).map { 0.42f + 0.58f * it / shells }
+        val weights = scales.map { it }
+        val total = weights.sum()
+        val counts = weights.map { (n * it / total).toInt().coerceAtLeast(1) }.toMutableList()
+        while (counts.sum() > n) counts[counts.indexOfLast { it > 1 }]--
+        while (counts.sum() < n) counts[counts.size - 1]++
+        val maxN = gs.maxOf { it.blocks.size }.toFloat()
+        // 원 크기: 개수가 많으면 작게(겹침 방지).
+        val big = (if (n <= 6) 30f else if (n <= 14) 22f else 16f) * density
+        val small = 9f * density
+        val spots = mutableListOf<Pair<Offset, Float>>()
+        var i = 0
+        counts.forEachIndexed { k, cnt ->
+            val sc = scales[k]
+            val off = k * 0.6f
+            for (j in 0 until cnt) {
+                val a = -PI.toFloat() / 2 + off + 2 * PI.toFloat() * j / cnt
+                val r = small + (big - small) * sqrt(gs[i].blocks.size / maxN)
+                spots += Offset(c.x + cos(a) * rx * sc, c.y + sin(a) * ry * sc) to r
+                i++
+            }
+        }
+        // 밀어 내기: 원(빛 포함)과 아래 이름표를 한 덩어리로 보고 겹치면 서로 민다.
+        val pos = spots.map { it.first }.toMutableList()
+        val rad = spots.map { it.second * 1.25f + 14f * density }
+        val minX = 28f * density; val maxX = w - 28f * density
+        val minY = top + 24f * density; val maxY = h - 40f * density
+        repeat(80) {
+            for (a in pos.indices) for (b in a + 1 until pos.size) {
+                val dx = pos[b].x - pos[a].x
+                val dy = pos[b].y - pos[a].y
+                val d = hypot(dx, dy).coerceAtLeast(0.01f)
+                val need = rad[a] + rad[b]
+                if (d < need) {
+                    val push = (need - d) / 2f
+                    val ux = dx / d; val uy = dy / d
+                    pos[a] = Offset(pos[a].x - ux * push, pos[a].y - uy * push)
+                    pos[b] = Offset(pos[b].x + ux * push, pos[b].y + uy * push)
+                }
+            }
+            // 가운데 검색어 자리는 비워 둔다.
+            for (a in pos.indices) {
+                val dx = pos[a].x - c.x; val dy = pos[a].y - c.y
+                val d = hypot(dx, dy).coerceAtLeast(0.01f)
+                val need = rad[a] + 40f * density
+                if (d < need) pos[a] = Offset(c.x + dx / d * need, c.y + dy / d * need)
+                pos[a] = Offset(pos[a].x.coerceIn(minX, maxX), pos[a].y.coerceIn(minY, maxY))
+            }
+        }
+        return pos.mapIndexed { k, o -> o to spots[k].second }
+    }
+
     Canvas(
         modifier.pointerInput(view) {
             detectTapGestures { p ->
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
-                val (c, ring) = place(w, h, density)
+                val (c, _) = place(w, h, density)
                 if (view.groups.isNotEmpty()) {
-                    view.groups.forEachIndexed { i, g ->
-                        val a = -PI.toFloat() / 2 + 2 * PI.toFloat() * i / view.groups.size
-                        val o = Offset(c.x + cos(a) * ring, c.y + sin(a) * ring)
-                        if (hypot(o.x - p.x, o.y - p.y) < 40 * density) { group(g.name); return@detectTapGestures }
+                    val spots = groupSpots(w, h, density)
+                    val best = spots.indices.minByOrNull { hypot(spots[it].first.x - p.x, spots[it].first.y - p.y) }
+                    if (best != null && hypot(spots[best].first.x - p.x, spots[best].first.y - p.y) < maxOf(30 * density, spots[best].second * 1.4f)) {
+                        group(view.groups[best].name); return@detectTapGestures
                     }
                 } else {
                     blockSpots(c, w, h, density).forEachIndexed { i, o ->
@@ -117,23 +184,27 @@ fun SearchCanvas(
         val cc = view.centerKeyword?.let { GraphColors.keyword(it) } ?: GraphColors.label
         drawCircle(Brush.radialGradient(listOf(cc.copy(alpha = 0.16f), cc.copy(alpha = 0f)), center = c, radius = ring * 1.15f), ring * 1.15f, c)
         if (view.groups.isNotEmpty()) {
-            val maxN = view.groups.maxOf { it.blocks.size }.toFloat()
+            val spots = groupSpots(w, h, density)
+            spots.forEach { (o, _) -> drawLine(GraphColors.edge.copy(alpha = 0.12f), c, o, strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f))) }
             view.groups.forEachIndexed { i, g ->
-                val a = -PI.toFloat() / 2 + 2 * PI.toFloat() * i / view.groups.size
-                val o = Offset(c.x + cos(a) * ring, c.y + sin(a) * ring)
+                val (o, r) = spots[i]
                 val kw = view.centerKeyword ?: g.name.removePrefix("@")
                 val gc = GraphColors.keyword(kw)
-                val r = (12f + 22f * sqrt(g.blocks.size / maxN)) * density
-                drawLine(GraphColors.edge.copy(alpha = 0.14f), c, o, strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f)))
-                drawCircle(Brush.radialGradient(listOf(gc.copy(alpha = 0.55f), gc.copy(alpha = 0.18f), gc.copy(alpha = 0f)), center = o, radius = r * 1.6f), r * 1.6f, o)
-                val dots = min(g.blocks.size, 18)
+                drawCircle(Brush.radialGradient(listOf(gc.copy(alpha = 0.5f), gc.copy(alpha = 0.16f), gc.copy(alpha = 0f)), center = o, radius = r * 1.25f), r * 1.25f, o)
+                val dots = min(g.blocks.size, 14)
                 for (k in 0 until dots) {
                     val aa = k * 2.4f + (if (motion) flowT.value * 0.15f else 0f)
-                    val rr = r * 0.75f * sqrt((k + 0.5f) / dots)
-                    drawCircle(gc, 1.8f * density, Offset(o.x + cos(aa) * rr, o.y + sin(aa) * rr))
+                    val rr = r * 0.7f * sqrt((k + 0.5f) / dots)
+                    drawCircle(gc, 1.6f * density, Offset(o.x + cos(aa) * rr, o.y + sin(aa) * rr))
                 }
-                val m = measurer.measure("${g.name} ${g.blocks.size}", label)
-                drawText(m, topLeft = Offset(o.x - m.size.width / 2f, o.y + r * 1.6f + 2 * density))
+                // 이름표: 이름은 10자까지(넘치면 …), 개수는 흐리게 따로.
+                val name = if (g.name.length > 10) g.name.take(9) + "…" else g.name
+                val m = measurer.measure(name, label)
+                val cnt = measurer.measure(" ${g.blocks.size}", small)
+                val tw = m.size.width + cnt.size.width
+                val ty = o.y + r * 1.25f + 2 * density
+                drawText(m, topLeft = Offset(o.x - tw / 2f, ty))
+                drawText(cnt, topLeft = Offset(o.x - tw / 2f + m.size.width, ty + (m.size.height - cnt.size.height) / 2f))
             }
         } else if (view.blocks.isNotEmpty()) {
             val spots = blockSpots(c, w, h, density)

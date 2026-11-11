@@ -89,6 +89,8 @@ fun Universe(
     onTap: (String?) -> Unit,
     onCounts: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 정한 묶음 이름(은하 차례 → 이름, 2026-11-11). 없으면 자동 이름. */
+    names: Map<Int, String> = emptyMap(),
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -214,9 +216,10 @@ fun Universe(
         // 멀리서는 은하 이름
         if (level == Level.Far) {
             for (g in visible) {
-                if (g.isField || g.radius * s < 26 || g.name.isBlank()) continue
+                val gName = names[g.index] ?: g.name
+                if (g.isField || g.radius * s < 26 || gName.isBlank()) continue
                 val o = camera.toScreen(g.x, g.y, w, h)
-                val text = measurer.measure(g.name.take(20), nameStyle)
+                val text = measurer.measure(gName.take(20), nameStyle)
                 drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + g.radius * s + 4 * density))
             }
         }

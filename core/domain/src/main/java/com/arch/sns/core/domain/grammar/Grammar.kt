@@ -146,7 +146,7 @@ object Grammar {
 
     private fun atLine(line: String): AtLine? {
         val s = line.trim()
-        if (s.length < 2 || s[0] != '@' || !Character.isLetter(s.codePointAt(1))) return null
+        if (s.length < 2 || s[0] != '@' || !Character.isLetterOrDigit(s.codePointAt(1))) return null
         var end = 1
         while (end < s.length && !s[end].isWhitespace() && s[end] != ':') end++
         val keyword = s.substring(1, end)

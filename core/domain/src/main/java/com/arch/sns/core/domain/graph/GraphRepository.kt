@@ -29,11 +29,20 @@ interface GraphRepository {
      */
     suspend fun uploadPhoto(blockId: String, localPath: String): String? = localPath
 
+    /** 기록 시간 바꾸기(2026-11-11, 같은 기록 시간 줄에서 꾹 눌러). [at]은 밀리초. 바꾼 시간이 만든 시각 대신 쓰인다. */
+    suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
 
     /** 종류 색 고르기·바꾸기. 실패해도 기록 저장은 막지 않는다. */
     suspend fun setKeywordColor(keyword: String, index: Int) {}
+
+    /** 묶음 이름(2026-11-11): 묶음 핵(최상위 부모) 기록 id → 이름. 정하지 않은 묶음은 없다(핵의 타이틀을 쓴다). */
+    fun observeGroupNames(): Flow<Map<String, String>> = flowOf(emptyMap())
+
+    /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
+    suspend fun setGroupName(coreId: String, name: String?) {}
 }
 
 sealed interface GraphWriteResult {

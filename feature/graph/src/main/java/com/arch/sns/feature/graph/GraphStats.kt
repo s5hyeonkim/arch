@@ -46,13 +46,21 @@ internal fun statSummary(s: RecordStats): String = buildList {
     (s.fields.firstOrNull { it is FieldStat.Numeric } as? FieldStat.Numeric)?.let { add("${it.key} 평균 ${withUnit(it.average, it.unit)}") }
 }.joinToString(" · ")
 
-/** 블록 시트 같은 기록 묶음 안: 요약 한 줄과 "통계 보기"(펼치면 항목마다 카드). */
+/** 블록 시트 같은 기록 묶음 안: 요약 한 줄과 "통계 ›"(2026-11-11 통계 페이지로. 예전 펼침 카드는 페이지로 옮김). */
 @Composable
-internal fun RecordStatsBlock(s: RecordStats) {
+internal fun RecordStatsBlock(s: RecordStats, onStats: (() -> Unit)? = null) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(statSummary(s), color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        if (s.fields.isNotEmpty()) {
+        if (onStats != null) {
+            Text(
+                "통계 ›",
+                color = Paper.accentInk,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onStats).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        } else if (s.fields.isNotEmpty()) {
             Text(
                 if (open) "통계 접기 ▴" else "통계 보기 ▾",
                 color = Paper.accentInk,

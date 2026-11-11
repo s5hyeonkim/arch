@@ -75,9 +75,9 @@ sealed interface FieldType {
         override val indexTag = "place"
     }
 
-    /** 날짜(2026-11-10). 값은 `YYYY/MM/DD`. */
+    /** 기간(2026-11-11, 예전 이름 날짜). 값은 `YYYY/MM/DD`(하루) 또는 `YYYY/MM/DD~YYYY/MM/DD`. 문법에서는 `기간`, 예전 `날짜`도 읽는다. */
     data object Date : FieldType {
-        override val label = "날짜"
+        override val label = "기간"
         override val indexTag = "date"
     }
 
@@ -111,7 +111,7 @@ sealed interface FieldType {
                 "백분율" -> return Percent
                 "숫자" -> return Number
                 "장소" -> return Place
-                "날짜" -> return Date
+                "기간", "날짜" -> return Date
                 "기록", "블록" -> return BlockRef
                 "상위" -> return Parent
             }

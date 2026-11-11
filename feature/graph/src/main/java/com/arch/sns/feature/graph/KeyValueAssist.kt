@@ -59,7 +59,7 @@ internal fun typedKey(r: EditRow, typed: String, graph: ConnectionGraph, keyword
     val (k, v) = KeyValueHints.splitKeyValue(typed) ?: return r.copy(key = typed) to false
     val base = r.copy(key = k, text = v.ifEmpty { r.text })
     val known = KeyValueHints.keySuggestions(graph, keyword, k, others, limit = 20).firstOrNull { it.key == k }
-    val row = if (known != null && r.kind == "text" && known.kind != "table") base.withKeyHint(known).copy(text = base.text) else base
+    val row = if (known != null && r.kind == "text" && known.kind != "table" && known.kind != "place") base.withKeyHint(known).copy(text = base.text) else base
     return row to true
 }
 
@@ -72,7 +72,7 @@ internal fun KeyHints(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, 
     if (d.active != i || d.part != PART_KEY || r.kind == "parent" || r.kind == "block") return
     val others = otherKeys(d, i)
     val list = remember(graph, keyword, r.key, others) { KeyValueHints.keySuggestions(graph, keyword, r.key, others) }
-        .filter { it.key != r.key.trim() || it.kind != r.kind }
+        .filter { (it.key != r.key.trim() || it.kind != r.kind) && it.kind != "place" }
     if (list.isEmpty()) return
     HintStrip("전에 쓴 키") {
         list.forEach { s -> HintChip(s.key, kindName(s.kind), strong = s.sameKeyword) { onRow(r.withKeyHint(s)) } }

@@ -15,9 +15,9 @@ data class RecordStats(
     companion object {
         private const val DAY = 86_400_000.0
 
-        /** [records]는 같은 기록 묶음(순서 상관없음). 둘보다 적으면 null. */
-        fun of(records: List<GraphBlock>): RecordStats? {
-            if (records.size < 2) return null
+        /** [records]는 같은 기록 묶음(순서 상관없음). [minCount]보다 적으면 null(통계 페이지는 기간 안 기록이 하나여도 보인다). */
+        fun of(records: List<GraphBlock>, minCount: Int = 2): RecordStats? {
+            if (records.size < minCount.coerceAtLeast(1)) return null
             val sorted = records.sortedBy { it.createdAt }
             val span = sorted.last().createdAt - sorted.first().createdAt
             val fields = linkedMapOf<String, MutableList<Pair<Long, Map<String, Any?>>>>()

@@ -3,6 +3,7 @@ package com.arch.sns.feature.graph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,6 +168,8 @@ internal fun SheetContent(
     onOpen: (String) -> Unit,
     onEdit: () -> Unit,
     onAddChild: () -> Unit,
+    /** 통계 페이지(2026-11-11). */
+    onStats: (com.arch.sns.core.domain.graph.StatsScope) -> Unit = {},
 ) {
     val path = graph.ancestors(block).take(2).reversed()
     // 내용이 짧아도 시트가 화면 높이를 갖게 해서, 절반으로 열리고 끌어 올리면 전체 화면이 된다(2026-11-10).
@@ -186,6 +189,17 @@ internal fun SheetContent(
             Text("글 $author", color = Paper.sub, fontSize = 12.sp)
         }
         Text(block.title, color = Paper.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        // 타이틀 비교로(2026-11-11): 같은 종류에 타이틀이 둘 이상이면 타이틀 아래 작은 칩.
+        if (com.arch.sns.core.domain.graph.StatsScope.Kind in remember(graph, block.id) { com.arch.sns.core.domain.graph.StatsPage.scopes(graph, block) }) {
+            Text(
+                "@${block.keyword} 타이틀 비교 ›",
+                color = Paper.accentInk,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8))
+                    .clickable { onStats(com.arch.sns.core.domain.graph.StatsScope.Kind) }.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
         // 기록 사진(2026-11-10): 타이틀 아래 한 줄(대표 먼저). 누르면 크게.
         if (block.photos.isNotEmpty()) SheetPhotos(block)
         Section("총 ${block.fields.size}개", GraphIcons.Edit, "편집", onEdit) {
@@ -200,7 +214,7 @@ internal fun SheetContent(
         if (same.isNotEmpty()) {
             Section("같은 기록 ${same.size} · 시간순") {
                 // 통계(2026-11-10): 요약 한 줄 + 통계 보기
-                com.arch.sns.core.domain.graph.RecordStats.of(same)?.let { RecordStatsBlock(it) }
+                com.arch.sns.core.domain.graph.RecordStats.of(same)?.let { RecordStatsBlock(it) { onStats(com.arch.sns.core.domain.graph.StatsScope.Same) } }
                 same.forEach { m -> Item(m, fullDate(m.createdAt) + if (m.id == block.id) " · 지금" else "", onOpen) }
             }
         }
@@ -210,7 +224,7 @@ internal fun SheetContent(
             if (parent != null) Item(parent, no(parent), onOpen) else Empty("상위 기록이 없어요")
         }
         val kids = graph.children[block.id].orEmpty()
-        Section("하위 기록 ${kids.size}") {
+        Section("하위 기록 ${kids.size}", action = "통계 ›".takeIf { kids.isNotEmpty() }, onAction = { onStats(com.arch.sns.core.domain.graph.StatsScope.Children) }) {
             if (kids.isEmpty()) Empty("하위 기록이 없어요")
             kids.take(12).forEach { Item(it, dateText(it.createdAt), onOpen) }
             if (kids.size > 12) Empty("외 ${kids.size - 12}개")
@@ -223,10 +237,13 @@ internal fun SheetContent(
 }
 
 @Composable
-private fun Section(title: String, icon: ImageVector? = null, label: String = "", onIcon: () -> Unit = {}, content: @Composable () -> Unit) {
+private fun Section(title: String, icon: ImageVector? = null, label: String = "", onIcon: () -> Unit = {}, action: String? = null, onAction: () -> Unit = {}, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = Paper.sub, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        if (action != null) {
+            Text(action, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 4.dp))
+        }
         if (icon != null) {
             Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onIcon).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(14.dp))
@@ -375,22 +392,48 @@ internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /** 같은 기록 시간 줄(원자 보기 아래). 처음·마지막·지금만 날짜. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun RecordLine(records: List<GraphBlock>, current: String, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun RecordLine(
+    records: List<GraphBlock>,
+    current: String,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 점을 꾹 누르면 그 기록의 시간 바꾸기(2026-11-11). */
+    onEditTime: (String) -> Unit = {},
+    /** 머리 오른쪽 "통계 ›"(2026-11-11). */
+    onStats: (() -> Unit)? = null,
+) {
     val i = records.indexOfFirst { it.id == current }.coerceAtLeast(0)
     val start = (i - 4).coerceIn(0, (records.size - 8).coerceAtLeast(0))
     val shown = records.drop(start).take(8)
     val col = GraphColors.keyword(records.firstOrNull()?.keyword.orEmpty())
     val n = shown.size
     Column(modifier) {
-        Text("같은 기록 ${records.size} · 시간순", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("같은 기록 ${records.size} · 시간순", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (onStats != null) {
+                Text(
+                    "통계 ›",
+                    color = Paper.accentInk,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.bg.copy(alpha = 0.95f)).clickable(onClick = onStats).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
         // 점마다 날짜 YYYY.MM.DD(넷보다 많으면 두 줄로 번갈아), 지금 보는 기록은 동그라미 두 개(2026-11-10).
         androidx.compose.ui.layout.Layout(
             content = {
                 shown.forEach { b ->
                     val cur = b.id == current
                     Box(
-                        Modifier.size(28.dp).clip(CircleShape).clickable(enabled = !cur) { onOpen(b.id) },
+                        Modifier.size(28.dp).clip(CircleShape).combinedClickable(
+                            onClickLabel = "이 기록 보기",
+                            onLongClickLabel = "기록 시간 바꾸기",
+                            onLongClick = { onEditTime(b.id) },
+                            onClick = { if (!cur) onOpen(b.id) },
+                        ),
                         contentAlignment = Alignment.Center,
                     ) {
                         androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {

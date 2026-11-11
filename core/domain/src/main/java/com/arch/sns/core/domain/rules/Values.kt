@@ -55,15 +55,30 @@ object Values {
     private val dateCompact = Regex("""^(\d{4})(\d{2})(\d{2})$""")
 
     /**
-     * 날짜를 치는 동안 `/`를 넣는다(2026-11-10). 숫자만 쳐도 `2025` → `2025/`, `202504` → `2025/04/`, `20250403` → `2025/04/03`.
+     * 기간을 치는 동안 `/`와 `~`를 넣는다(2026-11-11, 날짜 자료형이 기간이 됨).
+     * 숫자만 쳐도 `2025` → `2025/`, `20250403` → `2025/04/03`. 시작 날짜가 다 찬 뒤 숫자를 더 치면 `~`를 넣고 끝 날짜로 넘어간다.
      * `.`·`-`은 `/`로 바꾼다. [adding]이 false(지우는 중)면 끝에 `/`를 붙이지 않아 지울 수 있다.
      */
     fun typingDate(raw: String, adding: Boolean): String {
+        val norm = raw.replace('–', '~').replace('—', '~')
+        val tilde = norm.indexOf('~')
+        if (tilde >= 0) {
+            val start = typingOne(norm.substring(0, tilde), adding = false).first
+            val end = typingOne(norm.substring(tilde + 1).replace("~", ""), adding).first
+            return "$start~$end"
+        }
+        val (start, rest) = typingOne(norm, adding)
+        if (rest.any { it.isDigit() }) return "$start~" + typingOne(rest, adding).first
+        return start
+    }
+
+    /** 날짜 하나를 `YYYY/MM/DD`로 치는 동안의 모양과, 날짜가 다 찬 뒤 남은 글자. */
+    private fun typingOne(raw: String, adding: Boolean): Pair<String, String> {
         val limits = intArrayOf(4, 2, 2)
         val out = StringBuilder()
         var seg = 0
         var len = 0
-        for (ch in raw) {
+        for ((index, ch) in raw.withIndex()) {
             val c = if (ch == '.' || ch == '-') '/' else ch
             if (c == '/') {
                 if (len > 0 && seg < 2) { out.append('/'); seg++; len = 0 }
@@ -71,22 +86,68 @@ object Values {
             }
             if (!c.isDigit()) continue
             if (len == limits[seg]) {
-                if (seg == 2) continue
+                if (seg == 2) return out.toString() to raw.substring(index)
                 out.append('/'); seg++; len = 0
             }
             out.append(c); len++
         }
-        if (adding && seg < 2 && len == limits[seg] && !raw.endsWith("/") ) out.append('/')
-        return out.toString()
+        if (adding && seg < 2 && len == limits[seg] && !raw.endsWith("/")) out.append('/')
+        return out.toString() to ""
     }
 
-    /** `2025.4.3`, `2025-04-03`, `2025/4/3`, `20250403` → `2025/04/03`. 없는 날짜면 null(2026-11-10). */
+    /** 날짜 하나. `2025.4.3`, `2025-04-03`, `2025/4/3`, `20250403` → `2025/04/03`. 없는 날짜면 null. */
+    fun singleDate(text: String): String? = oneDate(text.trim())?.let(::fmt)
+
+    /**
+     * 기간(2026-11-11). `2025/04/03`(하루) 또는 `2025/04/03~2025/04/05`(시작~끝)로 저장한다.
+     * 끝은 줄여 써도 된다: `~04/05`(같은 해), `~5`(같은 달). 구분은 `~`, `–`, 띄어 쓴 ` - `.
+     * 끝이 시작보다 앞이면 null. 끝이 시작과 같으면 하루로.
+     */
     fun date(text: String): String? {
-        val m = dateParts.matchEntire(text.trim()) ?: dateCompact.matchEntire(text.trim()) ?: return null
-        val (y, mo, d) = m.destructured
-        val day = runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull() ?: return null
-        return "%04d/%02d/%02d".format(day.year, day.monthValue, day.dayOfMonth)
+        val norm = text.trim().replace('–', '~').replace('—', '~').replace(Regex("""\s+-\s+"""), "~")
+        val parts = norm.split('~')
+        if (parts.size > 2) return null
+        val start = oneDate(parts[0].trim()) ?: return null
+        if (parts.size == 1 || parts[1].isBlank()) return fmt(start)
+        val end = endDate(parts[1].trim(), start) ?: return null
+        return when {
+            end.isBefore(start) -> null
+            end == start -> fmt(start)
+            else -> fmt(start) + "~" + fmt(end)
+        }
     }
+
+    /** 기간을 짧게 보이는 글자: 같은 해면 끝의 해를 뺀다(`2025/04/03~04/05`). 하루면 그대로. */
+    fun periodLabel(stored: String): String {
+        val i = stored.indexOf('~')
+        if (i < 0) return stored
+        val start = stored.substring(0, i)
+        val end = stored.substring(i + 1)
+        return if (start.take(5) == end.take(5)) "$start~${end.drop(5)}" else stored
+    }
+
+    private fun oneDate(t: String): java.time.LocalDate? {
+        val m = dateParts.matchEntire(t) ?: dateCompact.matchEntire(t) ?: return null
+        val (y, mo, d) = m.destructured
+        return runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+    }
+
+    private val monthDay = Regex("""^(\d{1,2})[.\-/ ]\s*(\d{1,2})\.?$""")
+    private val dayOnly = Regex("""^(\d{1,2})\.?$""")
+
+    private fun endDate(t: String, start: java.time.LocalDate): java.time.LocalDate? {
+        oneDate(t)?.let { return it }
+        monthDay.matchEntire(t)?.let { m ->
+            val (mo, d) = m.destructured
+            return runCatching { java.time.LocalDate.of(start.year, mo.toInt(), d.toInt()) }.getOrNull()
+        }
+        dayOnly.matchEntire(t)?.let { m ->
+            return runCatching { java.time.LocalDate.of(start.year, start.monthValue, m.groupValues[1].toInt()) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun fmt(d: java.time.LocalDate) = "%04d/%02d/%02d".format(d.year, d.monthValue, d.dayOfMonth)
 
     private fun plain(number: Double): String = BigDecimal.valueOf(number).stripTrailingZeros().toPlainString()
 
