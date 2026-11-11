@@ -102,3 +102,13 @@ test("기록 사진: 내 폴더의 이 기록 사진만, 3장까지, 겹치지 �
   assert.throws(() => photosValue("u1", "b1", ["users/u1/blocks/b1/../x.jpg"]));
   assert.equal(thumbOf(p("a")), "users/u1/blocks/b1/a_t.jpg");
 });
+
+import { recordedAtValue } from "./blockOps.js";
+
+test("기록 시간: 2000년부터 지금 + 하루까지의 밀리초", () => {
+  const now = Date.UTC(2026, 10, 11);
+  assert.equal(recordedAtValue("b1", Date.UTC(2025, 3, 3, 14, 30), now), Date.UTC(2025, 3, 3, 14, 30));
+  assert.throws(() => recordedAtValue("b1", Date.UTC(1999, 11, 31), now));
+  assert.throws(() => recordedAtValue("b1", now + 2 * 86_400_000, now));
+  assert.throws(() => recordedAtValue("b1", "2025/04/03", now));
+});

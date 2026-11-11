@@ -1,4 +1,4 @@
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { getStorage } from "firebase-admin/storage";
 import { fail, REGION } from "./common.js";
@@ -459,3 +459,30 @@ export function readCreateBlock(data: unknown): CreateBlockInput {
   const visibility = d.visibility === "private" ? "private" : "public";
   return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true, photos: d.photos };
 }
+
+/**
+ * 기록 시간 읽기(2026-11-11). 밀리초 수, 2000-01-01부터 지금 + 하루까지. 맞지 않으면 time_bad.
+ */
+export function recordedAtValue(blockId: string, value: unknown, now = Date.now()): number {
+  const min = Date.UTC(2000, 0, 1);
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > now + 86_400_000) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "recordedAt", problem: "time_bad" }] });
+  }
+  return Math.floor(value);
+}
+
+/**
+ * 기록 시간 바꾸기(2026-11-11). 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
+ * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(시간 줄 순서, 통계).
+ */
+export const setRecordedAt = onCall({ region: REGION }, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  }
+  const uid = request.auth.uid;
+  const data = (request.data ?? {}) as { blockId?: string; at?: unknown };
+  const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const at = recordedAtValue(ref.id, data.at);
+  await ref.set({ recordedAt: Timestamp.fromMillis(at), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { blockId: ref.id, recordedAt: at };
+});
