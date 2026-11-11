@@ -238,3 +238,15 @@
 | `bad_id` | `[{id}]` | 앱 버그. 오류 문구 |
 | `profile_missing` | — | 이름·아이디 화면으로 |
 | `unauthenticated` | — | 로그인 화면으로. 작성 중인 글은 임시글에 남김 |
+
+
+## setRecordedAt (2026-11-11)
+
+기록 시간 바꾸기. 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
+
+| 입력 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | string | 내 블록 |
+| at | number | 밀리초. 2000-01-01부터 지금 + 하루까지 |
+
+**하는 일.** 내 블록인지 보고 `recordedAt`(Timestamp)과 `updatedAt`을 적는다. 범위 밖이면 `invalid_block`(key `recordedAt`, problem `time_bad`). 돌려주는 값: `{ blockId, recordedAt }`.
