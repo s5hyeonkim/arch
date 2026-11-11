@@ -7,8 +7,10 @@ import { allocateArchiveNos, parentIdOf, writeTemplate, type PublishField } from
  *
  * 여행 · 2025 서울 (조부모)
  *  └ 여행 · 종로 2박 (부모)
+ *     ├ 숙박 · 북촌 한옥 스테이 (숙박비, 박: 하위 기록 통계의 쓴 돈, 2026-11-11)
  *     ├ 맛집 · 광장시장 빈대떡 (같은 기록 2번: 3주 전, 이틀 전)
  *     └ 명소 · 경복궁 (블록 링크 → 최근 광장시장 빈대떡)
+ * 쓴 돈은 통화 항목(숙박비, 가격, 입장료)으로 남기고, 예산 같은 계획 금액은 넣지 않는다(통계가 모두 더하므로).
  */
 export type SampleBlock = {
   id: string;
@@ -31,7 +33,7 @@ const ref = (kind: "parent" | "block", key: string, uid: string, b: { id: string
   value: { label: `@${b.keyword} ${b.title}`, blockId: b.id, keyword: b.keyword, title: b.title, ownerId: uid },
 });
 
-/** 예시 블록 다섯 개. id는 `sample_<uid>_<이름>`이라 다시 불러도 같은 블록이다. */
+/** 예시 블록 여섯 개. id는 `sample_<uid>_<이름>`이라 다시 불러도 같은 블록이다. */
 export function sampleBlocks(uid: string): SampleBlock[] {
   const id = (name: string) => `sample_${uid}_${name}`;
   // id 이름(japan, kyoto …)은 처음 넣을 때 정한 것이라 그대로 둔다(이미 받은 계정에서 다시 넣지 않게).
@@ -40,12 +42,18 @@ export function sampleBlocks(uid: string): SampleBlock[] {
   const food1 = { id: id("ramen1"), keyword: "맛집", title: "광장시장 빈대떡" };
   const food2 = { id: id("ramen2"), keyword: "맛집", title: "광장시장 빈대떡" };
   const palace = { id: id("inari"), keyword: "명소", title: "경복궁" };
+  const stay = { id: id("stay"), keyword: "숙박", title: "북촌 한옥 스테이" };
   return [
     { ...seoul, daysAgo: 30, fields: [period("기간", "2025/04/03~2025/04/05"), items("동행", ["친구 2명"])] },
     {
       ...jongno,
       daysAgo: 29,
-      fields: [ref("parent", "여행", uid, seoul), text("숙소", "북촌 한옥 스테이"), money("예산", "KRW", 400000)],
+      fields: [ref("parent", "여행", uid, seoul), text("숙소", "북촌 한옥 스테이")],
+    },
+    {
+      ...stay,
+      daysAgo: 29,
+      fields: [ref("parent", "여행", uid, jongno), text("이름", "북촌 한옥 스테이"), money("숙박비", "KRW", 240000), num("박", 2)],
     },
     {
       ...food1,
