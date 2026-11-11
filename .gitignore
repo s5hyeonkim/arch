@@ -25,3 +25,12 @@ app/google-services.json
 # 함수 에뮬레이터 비밀값(카카오 키 등)
 functions/.secret.local
 .emulator-data/
+
+# 키·비밀값이 들어갈 수 있는 파일(2026-11-11, 원격에 올리기 전 점검)
+app/*google-services*.json
+functions/.env*
+*.keystore
+*.jks
+build.log
+# 테스트용 사진
+design/test-photos/
