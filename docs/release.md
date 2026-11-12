@@ -15,10 +15,10 @@
 
 | | 항목 | 할 일 |
 | --- | --- | --- |
-| [ ] | 요금제 | Cloud Functions·Storage는 **Blaze** 필요. 예산 알림 설정 |
-| [ ] | Firestore | 서울(`asia-northeast3`), 프로덕션 모드인지 확인 |
-| [ ] | 규칙·인덱스 | `firebase deploy --only firestore:rules,firestore:indexes,storage --project prod` |
-| [ ] | 함수 | `firebase deploy --only functions --project prod` (리전 `REGION` 확인) |
+| [x] | 요금제 | Cloud Functions·Storage는 **Blaze** 필요. 예산 알림 설정 |
+| [x] | Firestore | 서울(`asia-northeast3`), 프로덕션 모드인지 확인 |
+| [x] | 규칙·인덱스 | `firebase deploy --only firestore:rules,firestore:indexes,storage --project prod` |
+| [x] | 함수 | `firebase deploy --only functions --project prod` (리전 `REGION` 확인) |
 | [ ] | 비밀값 | `firebase functions:secrets:set KAKAO_REST_KEY`, Meilisearch 키들(마스터·검색 전용) |
 | [ ] | 인증 | 이메일/비밀번호 로그인 켜기, 비밀번호 재설정 메일 문구·발신 주소 |
 | [ ] | App Check (2026-11-12 코드 넣음) | ① 콘솔 App Check > 앱 등록 > **Play Integrity**(Play Console 앱 무결성의 SHA-256 연결) ② 디버그 빌드는 로그캣의 디버그 토큰을 "디버그 토큰 관리"에 등록 ③ 며칠 지켜보기: 함수 로그 `app_check_missing`, 콘솔 App Check 지표(확인된 요청 비율) ④ 문제 없으면 콘솔에서 Firestore·Storage **시행(Enforce)**, 함수는 `functions/src/common.ts`의 `ENFORCE_APP_CHECK = true`로 다시 배포 |
