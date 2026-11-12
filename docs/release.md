@@ -23,7 +23,7 @@
 | [ ] | 인증 | 이메일/비밀번호 로그인 켜기, 비밀번호 재설정 메일 문구·발신 주소 |
 | [ ] | App Check (2026-11-12 코드 넣음) | ① 콘솔 App Check > 앱 등록 > **Play Integrity**(Play Console 앱 무결성의 SHA-256 연결) ② 디버그 빌드는 로그캣의 디버그 토큰을 "디버그 토큰 관리"에 등록 ③ 며칠 지켜보기: 함수 로그 `app_check_missing`, 콘솔 App Check 지표(확인된 요청 비율) ④ 문제 없으면 콘솔에서 Firestore·Storage **시행(Enforce)**, 함수는 `functions/src/common.ts`의 `ENFORCE_APP_CHECK = true`로 다시 배포 |
 | [ ] | 비용 안전망 | Google Cloud 결제 > 예산 및 알림(예: 월 1만 원, 50·90·100%), Firebase 콘솔 사용량 및 결제의 지출 한도(spend cap)를 Functions에 |
-| [ ] | 개인정보처리방침 (2026-11-12) | `hosting/privacy/index.html`. `firebase deploy --only hosting` → https://arch-d5077.web.app/privacy/ (계정 삭제 안내는 끝에 `#delete`). Play Console 앱 콘텐츠의 개인정보처리방침·계정 삭제 URL에 넣기. 남은 빈칸: 운영자 이름, 보호책임자 이름 |
+| [ ] | 개인정보처리방침 (2026-11-12) | `hosting/privacy/index.html`. `firebase deploy --only hosting` → https://arch-d5077.web.app/privacy/ (계정 삭제 안내는 끝에 `#delete`). Play Console 앱 콘텐츠의 개인정보처리방침·계정 삭제 URL에 넣기. 운영: 아치, 개인정보 보호 담당: 아치 운영팀 |
 | [ ] | 백업 | Firestore 예약 백업(PITR 또는 내보내기) |
 | [ ] | 모니터링 | 함수 오류 알림(Cloud Monitoring), 사용량 대시보드 |
 
