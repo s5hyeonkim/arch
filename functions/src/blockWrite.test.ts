@@ -9,7 +9,7 @@ import {
   resolveBlockRefs,
   storedFields,
 } from "./publishPost.js";
-import { detachParent, readCreateBlock } from "./blockOps.js";
+import { detachParent, groupOrder, readCreateBlock } from "./blockOps.js";
 
 const f = (key: string, kind: string, value: unknown) => ({ key, type: { kind } as never, value });
 
@@ -111,4 +111,16 @@ test("기록 시간: 2000년부터 지금 + 하루까지의 밀리초", () => {
   assert.throws(() => recordedAtValue("b1", Date.UTC(1999, 11, 31), now));
   assert.throws(() => recordedAtValue("b1", now + 2 * 86_400_000, now));
   assert.throws(() => recordedAtValue("b1", "2025/04/03", now));
+});
+
+test("group order: whole parent tree from the root, deepest first, cycles once", () => {
+  const blocks = [
+    { id: "seoul" }, { id: "jongno", parentId: "seoul" }, { id: "stay", parentId: "jongno" },
+    { id: "food", parentId: "jongno" }, { id: "other" }, { id: "x", parentId: "other" },
+    { id: "loopA", parentId: "loopB" }, { id: "loopB", parentId: "loopA" },
+  ];
+  assert.deepEqual(groupOrder("seoul", blocks), ["food", "stay", "jongno", "seoul"]);
+  assert.deepEqual(groupOrder("other", blocks), ["x", "other"]);
+  assert.deepEqual(groupOrder("loopA", blocks), ["loopB", "loopA"]);
+  assert.deepEqual(groupOrder("alone", blocks), ["alone"]);
 });
