@@ -33,7 +33,7 @@
 | `RoleRules.kt` | `infer(fieldKey, kind, values, prefs, preset)`: 사용자 → 종류 틀 → 자료형 → 이름 사전 → 값 모양. 이름 사전(예산·목표·계획 → Goal을 가격보다 먼저, 가격·비용·요금·…비·…료·거리·시간 → Sum, 점수·평점·별점 → Average, 박·인원·명 → Divisor, 메뉴·태그·동행 → Count)과 동의어 표(평점=별점=점수, 가격=금액)를 여기 둔다 |
 | `Buckets.kt` | `unitFor(range)`, `bucketize(records, range, unit, zone)` → 구간 목록(빈 구간 포함, 시작·끝 시각) |
 | `Series.kt` | `cumulative`, `movingAverage(window)`, `relativeFrequency`(언급 중 %), `frequencyLines`(위 4개 + 그 밖, 빈 구간은 `null`로 끊김, 기록 2개 미만 구간 표시), `cumulativeFrequencyBars`, `periodFrequencyBars`, `distribution(scoreMax)` |
-| `MoreStats.kt` | `perUnit`(더하는 값 ÷ 나누는 값, 0·없음 제외), `revisits`(횟수 순 5위, 평균 간격, 평균 내는 값 첫→최근), `valueMap`(점 x·y·크기, 평균선, 칸), `preference`(자주 고른 값 TOP 5와 그 평균 값, 구간마다 처음/익숙 비율, 기준 = 타이틀 또는 세는 값), `groupAverage`(세는 값의 값마다 평균 내는 값, 리스트면 값마다 나눠 받음), `regionShare`(시·도/구·군 상대도수, 처음 간 지역), `notes`(긴 글자 항목 날짜순), `goalProgress`(목표, 누적 꺾은선, %, 남음/넘음, 기간이 있으면 오늘 선과 예상 도착) |
+| `MoreStats.kt` | `perUnit`(더하는 값 ÷ 나누는 값, 0·없음 제외), `revisits`(횟수 순 5위, 평균 간격, 평균 내는 값 첫→최근), `valueMap`(점 x·y·크기, 평균선, 칸), `preference`(자주 고른 값 TOP 5와 그 평균 값, 구간마다 처음/익숙 비율, 기준 = 타이틀 또는 세는 값), `groupAverage`(세는 값의 값마다 평균 내는 값, 리스트면 값마다 나눠 받음), `regionShare`(시·도/구·군 상대도수, 처음 간 지역), `goalProgress`(목표, 누적 꺾은선, %, 남음/넘음, 기간이 있으면 오늘 선과 예상 도착) |
 | `StatsPlan.kt` | `plan(records, all, scope, prefs) → List<CardSpec>`: 역할로 어떤 카드를 어떤 그래프로 어떤 순서로 낼지. 조건이 안 맞는 카드는 뺀다. `CardSpec`은 종류(sealed class)와 그릴 데이터 |
 | `StatsPrefs.kt` | `roles`, `charts`, `merges` 지도. 키 인코딩 `종류|항목|단위`(`|`는 `||`로 이스케이프) |
 
@@ -67,7 +67,7 @@
 | M2 | 구간·누적·상대도수·빈도·분포 계산 + 테스트 | 중간 | 도메인 테스트 |
 | M3 | 그래프 부품 | 중간 | 시안으로 먼저 본 뒤 빌드 |
 | M4 | `StatsScreen`을 카드 계획으로 다시 짜기(지금 카드 유지) + 그래프 칩 | 큼 | 지금 통계가 그대로 나오는지 |
-| M5 | 더 볼 통계: 단위당 값 → 단골과 재방문 → 값별 평균 → 가성비 지도 → 선호도 → 지역 분포 → 목표 대비, 감상 모아 보기 | 중간 | 예시 데이터로 하나씩 |
+| M5 | 더 볼 통계: 단위당 값 → 단골과 재방문 → 값별 평균 → 가성비 지도 → 선호도 → 지역 분포 → 목표 대비 | 중간 | 예시 데이터로 하나씩 |
 | M6 | `statsPrefs` 저장, 칩 저장, 규칙·테스트, 로컬 모드 | 중간 | 규칙 테스트 + 껐다 켜기 |
 | M7 | 이름 묶기 제안 | 작음 | |
 
