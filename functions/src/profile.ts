@@ -55,8 +55,19 @@ const PROBLEM_CODE: Record<ProfileProblem, FunctionsErrorCode> = {
  * 첫 로그인 뒤 이름과 아이디. users/{uid}, users/{uid}/private/meta, handles/{handle}를 한 트랜잭션으로 만든다.
  * 보안 규칙이 앱의 이 세 곳 쓰기를 막아 두었으므로 이 함수가 유일한 생성 경로다.
  */
+/**
+ * 이메일·비밀번호 가입은 메일을 확인해야 프로필을 만든다(2026-11-12). Google 등은 이미 확인된 이메일.
+ * 에뮬레이터는 확인 메일을 실제로 보내지 않으므로 건너뛴다.
+ */
+export function needsVerifiedEmail(token: { email_verified?: boolean; firebase?: { sign_in_provider?: string } } | undefined): boolean {
+  return token?.firebase?.sign_in_provider === "password" && token.email_verified !== true;
+}
+
 export const createProfile = callable({}, async (request) => {
   const uid = requireUid(request.auth);
+  if (!process.env.FUNCTIONS_EMULATOR && needsVerifiedEmail(request.auth?.token)) {
+    throw fail("failed-precondition", "email_unverified");
+  }
   await rateLimit(uid, "createProfile", [perMinute(5), perDay(20)]);
 
   const checked = checkProfile((request.data ?? {}) as Record<string, unknown>);

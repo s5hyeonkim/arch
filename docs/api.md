@@ -43,6 +43,7 @@
 | `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
 | `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |
 | `too_many` | `failed-precondition` | 묶음 기록이 500개를 넘어 한 번에 지울 수 없음 | deleteGroup | |
+| `email_unverified` | `failed-precondition` | 이메일·비밀번호 가입자가 메일 확인 전에 프로필을 만들려 함(2026-11-12, 에뮬레이터는 검사 안 함). 앱은 확인 화면에서 막으므로 보통 나오지 않음 | createProfile | |
 | `rate_limited` | `resource-exhausted` | 한 사람이 너무 자주 부름(아래 "횟수 제한" 표, 2026-11-12). 앱은 "너무 자주 했어요. 잠시 뒤에 다시 해 주세요" | 호출 함수 대부분 | |
 | `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
 | `bad_id` | `invalid-argument` | id 형식이 틀림 | publishPost | |

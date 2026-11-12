@@ -20,7 +20,7 @@
 | [x] | 규칙·인덱스 | `firebase deploy --only firestore:rules,firestore:indexes,storage --project prod` |
 | [x] | 함수 | `firebase deploy --only functions --project prod` (리전 `REGION` 확인) |
 | [ ] | 비밀값 | `firebase functions:secrets:set KAKAO_REST_KEY`, Meilisearch 키들(마스터·검색 전용) |
-| [ ] | 인증 | 이메일/비밀번호 로그인 켜기, 비밀번호 재설정 메일 문구·발신 주소 |
+| [ ] | 인증 | 이메일/비밀번호·Google 켜기(공개용 이름 "아치", 지원 이메일). Authentication > 템플릿: 언어 **한국어**, 보내는 사람 이름 "아치", 이메일 주소 확인·비밀번호 재설정 문구 확인(2026-11-12 앱이 둘 다 씀) |
 | [ ] | App Check (2026-11-12 코드 넣음) | ① 콘솔 App Check > 앱 등록 > **Play Integrity**(Play Console 앱 무결성의 SHA-256 연결) ② 디버그 빌드는 로그캣의 디버그 토큰을 "디버그 토큰 관리"에 등록 ③ 며칠 지켜보기: 함수 로그 `app_check_missing`, 콘솔 App Check 지표(확인된 요청 비율) ④ 문제 없으면 콘솔에서 Firestore·Storage **시행(Enforce)**, 함수는 `functions/src/common.ts`의 `ENFORCE_APP_CHECK = true`로 다시 배포 |
 | [ ] | 비용 안전망 | Google Cloud 결제 > 예산 및 알림(예: 월 1만 원, 50·90·100%), Firebase 콘솔 사용량 및 결제의 지출 한도(spend cap)를 Functions에 |
 | [ ] | 개인정보처리방침 (2026-11-12) | `hosting/privacy/index.html`. `firebase deploy --only hosting` → https://arch-d5077.web.app/privacy/ (계정 삭제 안내는 끝에 `#delete`). Play Console 앱 콘텐츠의 개인정보처리방침·계정 삭제 URL에 넣기. 운영: 아치, 개인정보 보호 담당: 아치 운영팀 |
