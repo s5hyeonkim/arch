@@ -110,6 +110,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
 | `handles/{handle}` | uid, reservedAt |
+| `rateLimits/{uid}` | 동작 이름마다 map\<창 초, {start(ms), count}>, updatedAt. 함수만 읽고 쓴다(앱은 읽기·쓰기 모두 막힘). 계정 삭제 때 지운다(2026-11-12, api.md "횟수 제한") |
 | `explore/hot` | items(array<{postId, authorId, authorName, title, cover: {photoPath} 또는 {keyword, title}, reactionScore}>, 20개), updatedAt. 검색 첫 화면의 지금 뜨는 글. 로그인한 사람은 읽기, 쓰기는 함수만 |
 | `blockNames/{uid}_{keyword}_{titleKey}` | blockId. `/`는 문서 id에 못 쓰므로 퍼센트 인코딩 |
 | `posts/{postId}/likes/{uid}` | uid, createdAt |

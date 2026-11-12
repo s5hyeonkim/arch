@@ -1,7 +1,7 @@
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
 import { getStorage } from "firebase-admin/storage";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import {
   allocateArchiveNos,
   hasParentCycle,
@@ -105,9 +105,10 @@ async function stripBlockFromPosts(db: Db, blockId: string) {
 /**
  * 마이 프로필에서 블록 다시 발행. version +1, versions 보관, 링크한 글 요약 갱신.
  */
-export const republishBlock = onCall({ region: REGION }, async (request) => {
+export const republishBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
@@ -217,9 +218,10 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
 /**
  * 공개/비공개. preview면 남의 글 링크 수만 돌려준다.
  */
-export const setBlockVisibility = onCall({ region: REGION }, async (request) => {
+export const setBlockVisibility = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
@@ -263,9 +265,10 @@ export const setBlockVisibility = onCall({ region: REGION }, async (request) => 
 /**
  * 블록 삭제. preview면 남의 글 링크 수만.
  */
-export const deleteBlock = onCall({ region: REGION }, async (request) => {
+export const deleteBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; preview?: boolean };
@@ -343,9 +346,10 @@ export function groupOrder(rootId: string, blocks: { id: string; parentId?: stri
  * 여러 batch로 나눠 쓰므로 중간에 멈추면 남은 것만 다시 부르면 된다(이미 지운 것은 건너뜀). 묶음 이름도 지운다.
  * preview면 지울 기록 수와 남의 글에 링크된 수만.
  */
-export const deleteGroup = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
+export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => {
   if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
   const uid = request.auth.uid;
+  await rateLimit(uid, "deleteGroup", [perMinute(3), perDay(20)]);
   const data = (request.data ?? {}) as { coreId?: string; preview?: boolean };
   const { db, snap } = await requireOwnedBlock(uid, data.coreId ?? "");
   // 맨 위로(순환 방지 50단계)
@@ -400,9 +404,10 @@ export const deleteGroup = onCall({ region: REGION, timeoutSeconds: 300 }, async
  * 발행과 같은 규칙: 키워드·타이틀 검사, 같은 이름 막기, 링크 칸 확인, 상위 순환 검사, 아카이브 번호, 양식 갱신.
  * 글에 들어가지 않았으므로 listable은 false(검색 결과에는 없고 기존 블록 후보에는 있음).
  */
-export const createBlock = onCall({ region: REGION }, async (request) => {
+export const createBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "createBlock", [perMinute(20), perDay(500)]);
   }
   const uid = request.auth.uid;
   const input = readCreateBlock(request.data);
@@ -562,9 +567,10 @@ export function recordedAtValue(blockId: string, value: unknown, now = Date.now(
  * 기록 시간 바꾸기(2026-11-11). 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
  * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(시간 줄 순서, 통계).
  */
-export const setRecordedAt = onCall({ region: REGION }, async (request) => {
+export const setRecordedAt = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; at?: unknown };

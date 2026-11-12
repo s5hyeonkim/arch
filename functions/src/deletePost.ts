@@ -1,6 +1,6 @@
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import { releaseName } from "./blockOps.js";
 
 type DeleteRequest = {
@@ -12,9 +12,10 @@ type DeleteRequest = {
 /**
  * 글 삭제. preview면 확인용 블록 목록만, 아니면 글·링크·고아 내 블록을 지운다.
  */
-export const deletePost = onCall({ region: REGION }, async (request) => {
+export const deletePost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "deletePost", [perMinute(20), perDay(300)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as DeleteRequest;

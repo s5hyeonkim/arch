@@ -1,8 +1,8 @@
 import { refreshLastComment } from "./counts.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
 const SEVERE = ["성착취", "살인", "협박", "강간"];
 
@@ -102,9 +102,10 @@ export const judgeReport = onDocumentCreated(
 );
 
 /** 숨겨진 내 글·블록·댓글·프로필에 이의를 한 번 제기한다. kind와 targetId는 신고 문서의 target과 같은 모양. */
-export const appealReport = onCall({ region: REGION }, async (request) => {
+export const appealReport = callable({}, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(uid, "appealReport", [perMinute(5), perDay(20)]);
   const kind = String(request.data?.kind ?? "");
   const targetId = String(request.data?.targetId ?? "").trim();
   const text = String(request.data?.text ?? "").trim().slice(0, 200);

@@ -92,6 +92,7 @@ async function purgeUser(uid: string) {
 
   if (handle) await db.collection("handles").doc(handle).delete();
   await db.recursiveDelete(userRef);
+  await db.collection("rateLimits").doc(uid).delete();
 
   try {
     await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/` });

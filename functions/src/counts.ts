@@ -1,6 +1,7 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated, onDocumentDeleted } from "firebase-functions/v2/firestore";
 import { REGION } from "./common.js";
+import { allowRate, perDay, perMinute } from "./ratelimit.js";
 
 
 export type ReactionCounts = {
@@ -54,6 +55,12 @@ export const countComment = onDocumentCreated(
   async (event) => {
     await applyPost(event, event.params.postId, { commentCount: 1 });
     await refreshLastComment(event.params.postId);
+    // 댓글은 앱이 직접 쓰므로 도배는 여기서 거른다(2026-11-12): 사람마다 1분 10개, 하루 200개를 넘으면 지운다.
+    // 지우면 uncountComment가 수를 되돌린다.
+    const authorId = event.data?.get("authorId");
+    if (typeof authorId === "string" && !(await allowRate(authorId, "comment", [perMinute(10), perDay(200)]))) {
+      await event.data?.ref.delete();
+    }
   },
 );
 

@@ -1,6 +1,6 @@
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION, requireUid } from "./common.js";
+import { fail, REGION, requireUid, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 const COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11,8 +11,9 @@ function normalizeHandle(raw: unknown): string {
 }
 
 /** 이름, 아이디, 소개. 아이디는 30일에 한 번, handles 예약과 함께 바뀐다. */
-export const updateProfile = onCall({ region: REGION }, async (request) => {
+export const updateProfile = callable({}, async (request) => {
   const uid = requireUid(request.auth);
+  await rateLimit(uid, "updateProfile", [perMinute(10), perDay(100)]);
   const data = (request.data ?? {}) as Record<string, unknown>;
   const name = String(data.name ?? "").trim();
   const handle = normalizeHandle(data.handle);
@@ -104,8 +105,9 @@ async function foreignLinks(uid: string) {
 }
 
 /** preview면 남의 글에 링크된 내 블록 수만. 아니면 계정을 삭제 유예로 숨긴다. */
-export const requestAccountDeletion = onCall({ region: REGION }, async (request) => {
+export const requestAccountDeletion = callable({}, async (request) => {
   const uid = requireUid(request.auth);
+  await rateLimit(uid, "requestAccountDeletion", [perMinute(5), perDay(20)]);
   const data = (request.data ?? {}) as Record<string, unknown>;
   const impact = await foreignLinks(uid);
   if (data.preview === true) {
@@ -137,8 +139,9 @@ export const requestAccountDeletion = onCall({ region: REGION }, async (request)
 });
 
 /** 30일 안에 다시 로그인하면 숨김을 되돌린다. */
-export const restoreAccount = onCall({ region: REGION }, async (request) => {
+export const restoreAccount = callable({}, async (request) => {
   const uid = requireUid(request.auth);
+  await rateLimit(uid, "restoreAccount", [perMinute(5), perDay(20)]);
   const db = getFirestore();
   const userRef = db.collection("users").doc(uid);
   const meta = await userRef.collection("private").doc("meta").get();

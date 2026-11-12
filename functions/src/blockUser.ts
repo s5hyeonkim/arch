@@ -1,6 +1,6 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
 
 function requireUid(uid: string | undefined): string {
@@ -15,8 +15,9 @@ function otherId(data: unknown): string {
 }
 
 /** 차단. 양쪽 팔로우를 끊고, 상대에게는 알리지 않는다. */
-export const blockUser = onCall({ region: REGION }, async (request) => {
+export const blockUser = callable({}, async (request) => {
   const uid = requireUid(request.auth?.uid);
+  await rateLimit(uid, "blockUser", [perMinute(20), perDay(200)]);
   const other = otherId(request.data);
   if (other === uid) throw fail("invalid-argument", "user_invalid");
 
@@ -35,8 +36,9 @@ export const blockUser = onCall({ region: REGION }, async (request) => {
 });
 
 /** 내가 건 차단만 해제한다. */
-export const unblockUser = onCall({ region: REGION }, async (request) => {
+export const unblockUser = callable({}, async (request) => {
   const uid = requireUid(request.auth?.uid);
+  await rateLimit(uid, "unblockUser", [perMinute(20), perDay(200)]);
   const other = otherId(request.data);
   await getFirestore().collection("blockings").doc(`${uid}_${other}`).delete();
   return { userId: other, blocked: false };

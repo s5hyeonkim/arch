@@ -3,12 +3,18 @@ rules_version = '2';
 // 사진 장: users/{uid}/posts/{postId}/{file}. db.md, api.md(photo_missing: 사진은 내 폴더만).
 service firebase.storage {
   match /b/{bucket}/o {
+    // 사진 한 장(2026-11-12): JPEG만, 5MB 미만, 이름은 글자·숫자·-·_ 64자까지 + 작은 사진이면 _t, 끝은 .jpg.
+    // 앱은 올리기 전에 긴 변 2048px로 줄여 1MB 안팎이다. 줄이지 못해 원본을 올릴 때를 생각해 5MB까지 둔다.
+    function photoOk(file) {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && file.matches('^[A-Za-z0-9_-]{1,64}(_t)?[.]jpg$');
+    }
     match /users/{uid}/posts/{postId}/{file} {
-      // 올리기·바꾸기: 내 폴더에 이미지, 10MB까지. 글 발행 전에 올리므로 글 문서는 보지 않는다.
+      // 올리기·바꾸기: 내 폴더에 JPEG 사진(photoOk). 글 발행 전에 올리므로 글 문서는 보지 않는다.
       allow create, update: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.size < 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && photoOk(file);
       allow delete: if request.auth != null && request.auth.uid == uid;
       // 읽기: 내 사진은 늘(발행 전 미리보기 포함), 남은 그 글이 남에게 보일 때(listable)만.
       allow read: if request.auth != null && (
@@ -21,8 +27,7 @@ service firebase.storage {
     match /users/{uid}/blocks/{blockId}/{file} {
       allow create, update: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.size < 10 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && photoOk(file);
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow read: if request.auth != null && (
         request.auth.uid == uid

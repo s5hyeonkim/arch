@@ -277,3 +277,11 @@ describe("팔로우, 차단, 신고", () => {
     await assertFails(getDoc(doc(db, "reports/r1")));
   });
 });
+
+describe("횟수 제한(2026-11-12)", () => {
+  test("rateLimits는 앱이 읽지도 쓰지도 못한다(함수만)", async () => {
+    const db = env.authenticatedContext(ALICE).firestore();
+    await assertFails(getDoc(doc(db, "rateLimits/alice")));
+    await assertFails(setDoc(doc(db, "rateLimits/alice"), { createBlock: {} }));
+  });
+});

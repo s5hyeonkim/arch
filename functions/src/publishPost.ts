@@ -1,6 +1,6 @@
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
 type FieldType =
   | { kind: "text" }
@@ -486,9 +486,10 @@ function previewFields(fields: PublishField[]) {
 /**
  * 앱 발행·재발행. 수정이면 주인 확인 후 빠진 links를 지우고 frames를 맞춘다.
  */
-export const publishPost = onCall({ region: REGION }, async (request) => {
+export const publishPost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "publishPost", [perMinute(5), perDay(50)]);
   }
   const uid = request.auth.uid;
   const req = readPublishRequest(request.data);
