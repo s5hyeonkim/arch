@@ -43,6 +43,9 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.functions)
     implementation(libs.firebase.storage)
+    // App Check(2026-11-12): 출시 빌드는 Play Integrity, 디버그 빌드는 디버그 토큰(로그캣에 찍힘 → 콘솔에 등록).
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
 }

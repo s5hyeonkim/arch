@@ -104,9 +104,26 @@ fun atomOf(state: GraphUiState): Atom? {
         val placeKeys = core.wire.filter { (it["type"] as? Map<*, *>)?.get("kind") == "place" }.mapNotNull { (it["key"] as? String)?.trim() }.toSet()
         for (f in core.fields) electrons += Electron(f.key, f.text, mapUrl = mapUrl?.takeIf { f.key.trim() == "주소" || f.key.trim() in placeKeys })
     }
-    electrons.forEachIndexed { ei, e -> for (t in e.targets) outers += Outer(t, OuterKind.Link, "#${e.key} · ${t.keyword}", ei) }
+    // 다른 묶음의 기록이면 이름표 앞에 그 묶음 이름(2026-11-11): 연결 화면에는 묶음 사이 링크를 그리지 않으므로 여기서 알린다.
+    electrons.forEachIndexed { ei, e ->
+        for (t in e.targets) {
+            // 이름표는 묶음(탭) 이름과 타이틀만(2026-11-12): 전자에 이미 #키와 @종류가 적혀 있다. 같은 묶음이면 타이틀만.
+            val other = !graph.sameGalaxy(core.id, t.id)
+            // 타이틀은 원자 보기가 이름표 아래에 따로 그린다. 그래서 이름표에는 다른 묶음일 때만 "↗ 묶음 이름".
+            val label = if (other) groupNameOf(graph, t, state.groupNames)?.let { "↗ $it" }.orEmpty() else ""
+            outers += Outer(t, OuterKind.Link, label, ei)
+        }
+    }
     for (c in graph.children[core.id].orEmpty()) outers += Outer(c, OuterKind.Child, "하위 · ${c.keyword}")
     return Atom(core, electrons, outers.distinctBy { it.block.id to it.kind })
+}
+
+/** 기록이 든 묶음의 이름(정한 이름, 없으면 최상위 부모의 타이틀). 들판이면 "따로". */
+internal fun groupNameOf(graph: ConnectionGraph, b: GraphBlock, names: Map<String, String>): String? {
+    val g = graph.galaxyOf[b.id]?.let { graph.galaxies.getOrNull(it) } ?: return null
+    if (g.isField) return HOLO
+    val head = g.core ?: g.blocks.firstOrNull() ?: return null
+    return names[head.id]?.takeIf { it.isNotBlank() } ?: head.title
 }
 
 private fun refText(targets: List<GraphBlock>): String =

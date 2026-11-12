@@ -134,10 +134,13 @@ data class GraphTab(val key: String, val name: String, val keyword: String?, val
 
 internal const val FIELD_TAB = "^field"
 
+/** 상위도 하위도 없는 기록들(들판)의 화면 이름(2026-11-12, 예전 "따로"). */
+internal const val HOLO = "홀로"
+
 /** 묶음별 탭(큰 묶음부터, 따로는 맨 뒤). [names]는 정한 묶음 이름(핵 id → 이름). */
 fun tabsOf(graph: ConnectionGraph, names: Map<String, String> = emptyMap()): List<GraphTab> {
     val raw = graph.galaxies.map { g ->
-        if (g.isField) GraphTab(FIELD_TAB, "따로", null, g.size)
+        if (g.isField) GraphTab(FIELD_TAB, HOLO, null, g.size)
         else {
             // 기본 이름은 최상위 부모(핵)의 타이틀(2026-11-11).
             val head = g.core ?: g.blocks.first()
@@ -246,6 +249,27 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val clean = name?.trim()?.take(20)?.ifEmpty { null }
         _state.update { s -> s.copy(groupNames = if (clean == null) s.groupNames - coreId else s.groupNames + (coreId to clean)) }
         viewModelScope.launch { repo.setGroupName(coreId, clean) }
+    }
+
+    /**
+     * 묶음의 기록 모두 지우기(2026-11-12, 묶음 목록에서 밀어 [삭제]). 아래(하위)부터 하나씩 지운다.
+     * 하나라도 실패하면 멈추고 알린다. 지운 묶음을 보고 있었으면 전체로, 정한 묶음 이름도 지운다.
+     */
+    fun deleteGroup(coreId: String) {
+        val s0 = _state.value
+        val list = tabBlocks(s0.graph, coreId)?.takeIf { coreId != FIELD_TAB } ?: return
+        val ordered = list.sortedByDescending { s0.graph.ancestors(it).size }
+        _state.update { it.copy(toast = "묶음을 지우는 중…") }
+        viewModelScope.launch {
+            // 서버 모드는 deleteGroup 함수 한 번(2026-11-12), 기기 모드는 하나씩.
+            when (val r = repo.deleteGroup(coreId, ordered.map { it.id })) {
+                is GraphWriteResult.Ok -> {
+                    if (s0.groupNames.containsKey(coreId)) repo.setGroupName(coreId, null)
+                    _state.update { it.copy(tab = if (it.tab == coreId) null else it.tab, tabLayout = if (it.tab == coreId) null else it.tabLayout, focus = null, history = emptyList(), sheet = null, toast = "묶음의 기록 ${ordered.size}개를 지웠어요") }
+                }
+                is GraphWriteResult.Err -> _state.update { it.copy(toast = "묶음을 다 지우지 못했어요: ${r.message()}. 다시 지우면 남은 것만 지워요") }
+            }
+        }
     }
 
     /** 통계 페이지 열기·닫기(2026-11-11). */

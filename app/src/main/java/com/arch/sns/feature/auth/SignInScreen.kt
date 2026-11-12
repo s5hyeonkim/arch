@@ -4,6 +4,9 @@ import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,7 +16,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,7 @@ import kotlinx.coroutines.launch
 fun SignInScreen(
     auth: AuthClient,
     onSignedIn: () -> Unit,
+    onSignUp: () -> Unit = {},
     notice: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -78,14 +81,8 @@ fun SignInScreen(
         AuthField(email, { email = it }, "이메일")
         AuthField(password, { password = it }, "비밀번호", password = true)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        // 로그인 화면은 로그인만(2026-11-12). 가입은 아래 "회원가입"에서 따로(계정 → 프로필 두 단계).
         Button(
-            onClick = { runAuth { auth.signUpEmail(email, password) } },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("회원가입")
-        }
-        OutlinedButton(
             onClick = { runAuth { auth.signInEmail(email, password) } },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
@@ -93,21 +90,16 @@ fun SignInScreen(
             Text("로그인")
         }
         Spacer(Modifier.height(8.dp))
+        // Google은 처음이면 그대로 가입(프로필 단계로 간다).
         OutlinedButton(
             onClick = { runAuth { auth.signInProvider(context as Activity, MemoryAuthClient.GOOGLE) } },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Google") }
-        OutlinedButton(
-            onClick = { runAuth { auth.signInProvider(context as Activity, MemoryAuthClient.APPLE) } },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Apple") }
-        TextButton(
-            onClick = { runAuth { auth.continueSample() } },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("예시 계정으로 들어가기") }
+        ) { Text("Google로 계속") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text("처음이세요?", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp)
+            TextButton(onClick = onSignUp, enabled = !busy) { Text("회원가입", fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
 

@@ -185,7 +185,9 @@ fun Universe(
                 val to = pos[b.id] ?: continue
                 val parent = graph.parentOf(b)
                 if (parent != null) pos[parent.id]?.let { from -> curve(from, to, 0.16f, b.id == highlight || parent.id == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                // 다른 묶음으로 가는 링크는 그리지 않는다(2026-11-11, 원자 보기에서만).
                 for ((target, _) in graph.linkTargets(b)) {
+                    if (!graph.sameGalaxy(b.id, target.id)) continue
                     val from = pos[target.id] ?: continue
                     curve(from, to, -0.28f, b.id == highlight || target.id == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
                 }
@@ -228,7 +230,7 @@ fun Universe(
             for (b in graph.blocks) {
                 if (b.id !in pos) continue
                 graph.parentOf(b)?.let { if (it.id in pos) links++ }
-                links += graph.linkTargets(b).count { it.first.id in pos }
+                links += graph.linkTargets(b).count { it.first.id in pos && graph.sameGalaxy(b.id, it.first.id) }
             }
             val galaxies = visible.count { g -> !g.isField && layout.blocks.values.any { it.galaxy == g.index && it.id in pos } }
             countsHandler(shown, galaxies, links)

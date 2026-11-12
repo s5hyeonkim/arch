@@ -94,7 +94,7 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "상위는 속하는 관계라서 하나만 고르고, 고르면 그 기록의 하위가 돼요. 기록 링크는 옆으로 가리키기만 해서 이름을 붙이고 여러 개 이을 수 있어요. 어느 쪽으로 이어도 연결 화면에서는 한 묶음으로 모여요.",
+                "상위는 속하는 관계라서 하나만 고르고, 고르면 그 기록의 하위가 돼요. 기록 링크는 옆으로 가리키기만 해서 이름을 붙이고 여러 개 이을 수 있어요. 상위로 이은 기록끼리 한 묶음이 되고, 기록 링크는 묶음을 합치지 않아요. 다른 묶음의 기록을 가리키면 원자 보기에서만 이어져 보여요.",
                 color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -170,6 +170,7 @@ private val COMPARE_ROWS = listOf(
     Triple("개수", "하나만", "여러 개"),
     Triple("이름", "붙이지 않아요", "붙여요 (같이 간 곳)"),
     Triple("상대 기록", "나를 하위로 가져요", "그대로예요"),
+    Triple("묶음", "한 묶음이 돼요", "합치지 않아요"),
 )
 
 @Composable

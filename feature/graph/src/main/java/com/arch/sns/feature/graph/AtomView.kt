@@ -148,11 +148,13 @@ fun AtomView(
             drawCircle(Brush.radialGradient(listOf(oc.copy(alpha = 0.4f), oc.copy(alpha = 0f)), center = at, radius = 14 * density), 14 * density, at)
             drawCircle(oc, 4.5f * density, at)
             val below = at.y >= cy - 4 * density
-            val rel = measurer.measure(o.label, subStyle.copy(color = if (o.kind == OuterKind.Link) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold))
+            // 링크 상대는 이름표가 비어 있을 수 있다(같은 묶음, 2026-11-12): 그때는 타이틀만.
+            val rel = o.label.takeIf { it.isNotBlank() }?.let { measurer.measure(it, subStyle.copy(color = if (o.kind == OuterKind.Link) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold)) }
+            val relH = rel?.size?.height ?: 0
             val name = measurer.measure(o.block.title.take(18), titleStyle)
-            val ty = if (below) at.y + 10 * density else at.y - 10 * density - rel.size.height - name.size.height
-            drawText(rel, topLeft = Offset(at.x - rel.size.width / 2f, ty))
-            drawText(name, topLeft = Offset(at.x - name.size.width / 2f, ty + rel.size.height))
+            val ty = if (below) at.y + 10 * density else at.y - 10 * density - relH - name.size.height
+            if (rel != null) drawText(rel, topLeft = Offset(at.x - rel.size.width / 2f, ty))
+            drawText(name, topLeft = Offset(at.x - name.size.width / 2f, ty + relH))
         }
         if (extra > 0) {
             val m = measurer.measure("+$extra", subStyle)

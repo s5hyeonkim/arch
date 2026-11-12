@@ -191,14 +191,14 @@ internal fun SheetContent(
         Text(block.title, color = Paper.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
         // 타이틀 비교로(2026-11-11): 같은 종류에 타이틀이 둘 이상이면 타이틀 아래 작은 칩.
         if (com.arch.sns.core.domain.graph.StatsScope.Kind in remember(graph, block.id) { com.arch.sns.core.domain.graph.StatsPage.scopes(graph, block) }) {
-            Text(
-                "@${block.keyword} 타이틀 비교 ›",
-                color = Paper.accentInk,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8))
-                    .clickable { onStats(com.arch.sns.core.domain.graph.StatsScope.Kind) }.padding(horizontal = 10.dp, vertical = 5.dp),
-            )
+            Row(
+                Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8))
+                    .clickable { onStats(com.arch.sns.core.domain.graph.StatsScope.Kind) }.padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(GraphIcons.Chart, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(14.dp))
+                Text("  @${block.keyword} 타이틀 비교", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
         }
         // 기록 사진(2026-11-10): 타이틀 아래 한 줄(대표 먼저). 누르면 크게.
         if (block.photos.isNotEmpty()) SheetPhotos(block)
@@ -241,9 +241,7 @@ private fun Section(title: String, icon: ImageVector? = null, label: String = ""
     Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = Paper.sub, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        if (action != null) {
-            Text(action, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 4.dp))
-        }
+        if (action != null) StatsIconButton(onAction)
         if (icon != null) {
             Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onIcon).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(14.dp))
@@ -412,15 +410,7 @@ internal fun RecordLine(
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("같은 기록 ${records.size} · 시간순", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            if (onStats != null) {
-                Text(
-                    "통계 ›",
-                    color = Paper.accentInk,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.bg.copy(alpha = 0.95f)).clickable(onClick = onStats).padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
+            if (onStats != null) StatsIconButton(onStats, onDark = true)
         }
         // 점마다 날짜 YYYY.MM.DD(넷보다 많으면 두 줄로 번갈아), 지금 보는 기록은 동그라미 두 개(2026-11-10).
         androidx.compose.ui.layout.Layout(

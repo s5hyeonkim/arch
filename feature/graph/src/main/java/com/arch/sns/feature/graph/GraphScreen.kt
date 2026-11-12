@@ -286,21 +286,10 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     names = state.shown.graph.galaxies.mapNotNull { g -> g.core?.let { c -> state.groupNames[c.id]?.let { g.index to it } } }.toMap(),
                     modifier = Modifier.fillMaxSize(),
                 )
-                Row(Modifier.padding(12.dp).align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.shadow(8.dp, RoundedCornerShape(999.dp)).clip(RoundedCornerShape(999.dp)).background(Paper.bg)
-                            .clickable(onClick = vm::startSearch).padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(GraphIcons.Search, contentDescription = null, tint = Paper.ink, modifier = Modifier.size(15.dp))
-                        Text(" 찾기", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                    // 묶음 탭(2026-11-11): [전체] [묶음마다] [따로]. 고르면 그 묶음만 그린다.
-                    val tabs = state.tabs
-                    // 묶음이 하나뿐이어도 보인다(2026-11-11: 예시 기록만 있을 때 탭이 없다는 의견).
-                    if (tabs.isNotEmpty()) {
-                        GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    }
+                // 묶음 고르기와 기록 찾기(2026-11-11): 왼쪽 위 "지금 묶음 ▾" 버튼(목록 시트) + 돋보기 원.
+                val tabs = state.tabs
+                if (tabs.isNotEmpty()) {
+                    GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
                 }
                 Hud("기록 ${counts.first} · 묶음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
             }

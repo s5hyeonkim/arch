@@ -760,8 +760,9 @@ private fun Picker(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm, b
             }
         }
         if (if (r.kind == "parent") r.targets.isEmpty() else r.targets.size < 10) {
-            Box(Modifier.widthIn(min = 120.dp)) {
-                Input(r.text, if (r.targets.isEmpty()) hint else "예: 운동 · 한강 달리기", { vm.setText(i, it) }, TextStyle(fontSize = 13.sp, color = Paper.ink), onFocus = { vm.focus(i); vm.setKeywordOpen(false) })
+            // 기록을 고른 뒤에는 예시를 지우고 "+ 더 찾기"만(2026-11-11: 고른 뒤에도 예시가 남아 헷갈린다는 의견).
+            Box(Modifier.widthIn(min = if (r.targets.isEmpty()) 120.dp else 72.dp)) {
+                Input(r.text, if (r.targets.isEmpty()) hint else "+ 더 찾기", { vm.setText(i, it) }, TextStyle(fontSize = 13.sp, color = Paper.ink), onFocus = { vm.focus(i); vm.setKeywordOpen(false) })
             }
         }
     }

@@ -6,7 +6,16 @@ plugins {
 }
 
 // google-services.json이 있을 때만 적용한다. 없으면 이 플러그인이 빌드를 막기 때문.
-if (file("google-services.json").exists()) {
+// 실제 서버(arch.backend=firebase)인데 파일이 없으면 서버 없이 조용히 돌지 않게 빌드를 멈춘다(2026-11-12).
+// memory·local·emulator는 이 파일 없이 돈다.
+val hasGoogleServices = file("google-services.json").exists()
+if (providers.gradleProperty("arch.backend").orNull == "firebase" && !hasGoogleServices) {
+    throw GradleException(
+        "arch.backend=firebase 인데 app/google-services.json 이 없습니다. " +
+            "Firebase 콘솔 > 프로젝트 설정 > 내 앱(com.arch.sns)에서 받아 app/ 에 넣어 주세요."
+    )
+}
+if (hasGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -56,6 +65,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
+    // 회원가입 화면(2026-11-12): 프로필 저장 ViewModel과 뒤로 화살표.
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)

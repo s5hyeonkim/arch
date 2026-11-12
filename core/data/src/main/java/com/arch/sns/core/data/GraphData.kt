@@ -119,6 +119,10 @@ class FirestoreGraphRepository(
 
     override suspend fun delete(blockId: String): GraphWriteResult = call("deleteBlock", mapOf("blockId" to blockId), blockId)
 
+    /** 묶음 지우기(2026-11-12): 서버 deleteGroup이 나무 전체를 한 번에. 오래 걸릴 수 있어 5분까지 기다린다. */
+    override suspend fun deleteGroup(coreId: String, ids: List<String>): GraphWriteResult =
+        call("deleteGroup", mapOf("coreId" to coreId), coreId, timeoutMinutes = 5)
+
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)
 
@@ -155,10 +159,10 @@ class FirestoreGraphRepository(
         blockId,
     )
 
-    private suspend fun call(name: String, payload: Map<String, Any?>, blockId: String): GraphWriteResult {
+    private suspend fun call(name: String, payload: Map<String, Any?>, blockId: String, timeoutMinutes: Long? = null): GraphWriteResult {
         val fns = functions ?: return GraphWriteResult.Err("functions_missing")
         return try {
-            fns.getHttpsCallable(name).call(payload).await()
+            fns.getHttpsCallable(name).apply { timeoutMinutes?.let { setTimeout(it, java.util.concurrent.TimeUnit.MINUTES) } }.call(payload).await()
             GraphWriteResult.Ok(blockId)
         } catch (e: FirebaseFunctionsException) {
             GraphWriteResult.Err(

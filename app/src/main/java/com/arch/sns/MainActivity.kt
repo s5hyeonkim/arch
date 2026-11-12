@@ -21,7 +21,8 @@ import com.arch.sns.core.data.SocialGraph
 import com.arch.sns.core.designsystem.ArchTheme
 import com.arch.sns.feature.auth.SignInScreen
 import com.arch.sns.feature.main.MainScreen
-import com.arch.sns.feature.profile.EditProfileRoute
+import com.arch.sns.feature.auth.SignUpAccountScreen
+import com.arch.sns.feature.auth.SignUpProfileScreen
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Gate { SignIn, Boot, Setup, App }
+private enum class Gate { SignIn, SignUp, Boot, Setup, App }
 
 @Composable
 private fun AppEntry(auth: AuthClient) {
@@ -72,9 +73,20 @@ private fun AppEntry(auth: AuthClient) {
         Gate.SignIn -> SignInScreen(
             auth = auth,
             onSignedIn = { gate = Gate.Boot },
+            onSignUp = { notice = null; gate = Gate.SignUp },
             notice = notice,
             modifier = Modifier.fillMaxSize(),
         )
+        // 회원가입 1/2 · 계정(2026-11-12). 만들면 Boot → 프로필이 없으니 Setup(가입 2/2).
+        Gate.SignUp -> {
+            androidx.activity.compose.BackHandler { gate = Gate.SignIn }
+            SignUpAccountScreen(
+                auth = auth,
+                onBack = { gate = Gate.SignIn },
+                onSignedIn = { gate = Gate.Boot },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Gate.Boot -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
@@ -85,9 +97,9 @@ private fun AppEntry(auth: AuthClient) {
                     CircularProgressIndicator()
                 }
             } else {
-                EditProfileRoute(
+                // 회원가입 2/2 · 프로필(2026-11-12). Google로 처음 들어온 사람도 여기로.
+                SignUpProfileScreen(
                     graph = ready,
-                    firstTime = true,
                     onBack = {
                         auth.signOut()
                         graph = null
