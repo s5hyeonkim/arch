@@ -1,6 +1,5 @@
 import { defineSecret } from "firebase-functions/params";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION, requireUid } from "./common.js";
+import { fail, REGION, requireUid, callable } from "./common.js";
 
 /**
  * 장소 자료형의 검색(api.md "searchPlace", 2026-11-05).
@@ -90,7 +89,7 @@ export function allowCall(uid: string, now: number, store: Map<string, number[]>
   return true;
 }
 
-export const searchPlace = onCall({ region: REGION, secrets: [KAKAO_REST_KEY] }, async (request) => {
+export const searchPlace = callable({ secrets: [KAKAO_REST_KEY] }, async (request) => {
   const uid = requireUid(request.auth);
   const req = parsePlaceRequest(request.data);
   const now = Date.now();

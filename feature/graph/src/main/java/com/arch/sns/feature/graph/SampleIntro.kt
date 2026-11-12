@@ -2,6 +2,9 @@ package com.arch.sns.feature.graph
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -60,20 +63,21 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
     ) {
         Column(
             Modifier.padding(20.dp).widthIn(max = 380.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Paper.bg)
-                .padding(horizontal = 20.dp).padding(top = 22.dp, bottom = 16.dp),
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 22.dp, bottom = 16.dp),
         ) {
             Text("예시 기록을 넣어 두었어요", color = Paper.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "서울 여행 기록 다섯 개로 기록이 어떻게 이어지는지 보여드릴게요!.",
+                "서울 여행 기록으로 기록이 어떻게 이어지는지 보여드릴게요.",
                 color = Paper.sub,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
-            IntroRow("@", "종류 · 타이틀", "여행 · 종로 2박 — 무슨 기록인지와 무엇에 대한 기록인지")
-            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 이어진 기록은 한 묶음으로 모여요")
-            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요")
+            IntroRow("@", "종류 · 타이틀 · 상위", "기록 하나를 세 칸으로 나눠 적어요")
+            KindTitleTable()
+            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 한 묶음으로 모여요")
+            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 묶음은 합치지 않아요")
             IntroRow("≡", "같은 기록", "광장시장 빈대떡을 두 번 기록하면 시간순으로 이어지고 통계가 생겨요")
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,6 +85,42 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
                 IntroButton("예시 보기", Paper.accent, Paper.accentInk, Modifier.weight(1f), onShow)
             }
         }
+    }
+}
+
+/**
+ * 종류·타이틀·상위를 한 표로(2026-11-11 다시 정리). 줄마다 칸 하나: 칸 이름 · 뜻 · 예.
+ * 예는 한 기록(맛집 · 광장시장 빈대떡, 상위 종로 2박)으로 이어 읽히게 한다. 빈 칸은 두지 않는다.
+ */
+@Composable
+private fun KindTitleTable() {
+    val line = Color(0xFFE3E0DB)
+    val rows = listOf(
+        Triple("종류", "무엇에 대한 기록", "맛집"),
+        Triple("타이틀", "그 종류 안의 분류", "광장시장 빈대떡"),
+        Triple("상위", "이 기록이 속한 부모 기록", "종로 2박"),
+    )
+    Column(
+        Modifier.padding(top = 4.dp, bottom = 6.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp)).border(1.dp, line, RoundedCornerShape(10.dp)),
+    ) {
+        TableRow("칸", "뜻", "예", head = true)
+        rows.forEach { (name, meaning, example) ->
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            TableRow(name, meaning, example)
+        }
+    }
+}
+
+@Composable
+private fun TableRow(name: String, meaning: String, example: String, head: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().background(if (head) Color(0xFFF4F2EE) else Color.Transparent).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(name, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+        Text(meaning, color = if (head) Paper.ink else Color(0xFF5C5953), fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = if (head) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Text(example, color = Paper.ink, fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = if (head) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.width(72.dp))
     }
 }
 

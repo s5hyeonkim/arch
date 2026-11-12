@@ -1,6 +1,6 @@
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
 type FieldType =
   | { kind: "text" }
@@ -20,13 +20,41 @@ type FieldType =
 
 /** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
 export function dateValue(value: unknown): string | null {
+  // 기간(2026-11-11): `YYYY/MM/DD` 하루 또는 `YYYY/MM/DD~YYYY/MM/DD`. 끝은 `MM/DD`나 `DD`로 줄여 써도 된다.
   if (typeof value !== "string") return null;
-  const m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(value.trim());
-  if (!m) return null;
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const norm = value.trim().replace(/[–—]/g, "~").replace(/\s+-\s+/g, "~");
+  const parts = norm.split("~").map((p) => p.trim());
+  if (parts.length > 2) return null;
+  const start = oneDate(parts[0]);
+  if (!start) return null;
+  if (parts.length === 1 || !parts[1]) return fmtDate(start);
+  const end = endDate(parts[1], start);
+  if (!end || end.getTime() < start.getTime()) return null;
+  return end.getTime() === start.getTime() ? fmtDate(start) : `${fmtDate(start)}~${fmtDate(end)}`;
+}
+
+function makeDate(y: number, mo: number, d: number): Date | null {
   const t = new Date(Date.UTC(y, mo - 1, d));
-  const ok = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
-  return ok ? `${m[1]}/${String(mo).padStart(2, "0")}/${String(d).padStart(2, "0")}` : null;
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? t : null;
+}
+
+function oneDate(s: string): Date | null {
+  const m = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(s) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  return m ? makeDate(Number(m[1]), Number(m[2]), Number(m[3])) : null;
+}
+
+function endDate(s: string, start: Date): Date | null {
+  const full = oneDate(s);
+  if (full) return full;
+  const md = /^(\d{1,2})[/.-](\d{1,2})$/.exec(s);
+  if (md) return makeDate(start.getUTCFullYear(), Number(md[1]), Number(md[2]));
+  const d = /^(\d{1,2})$/.exec(s);
+  if (d) return makeDate(start.getUTCFullYear(), start.getUTCMonth() + 1, Number(d[1]));
+  return null;
+}
+
+function fmtDate(t: Date): string {
+  return `${t.getUTCFullYear()}/${String(t.getUTCMonth() + 1).padStart(2, "0")}/${String(t.getUTCDate()).padStart(2, "0")}`;
 }
 
 /** 예전에 쓰던 pct·num·pairs도 받아 db.md 이름으로 저장한다. 검색 색인 꼬리표는 바꾸지 않는다. */
@@ -458,9 +486,10 @@ function previewFields(fields: PublishField[]) {
 /**
  * 앱 발행·재발행. 수정이면 주인 확인 후 빠진 links를 지우고 frames를 맞춘다.
  */
-export const publishPost = onCall({ region: REGION }, async (request) => {
+export const publishPost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "publishPost", [perMinute(5), perDay(50)]);
   }
   const uid = request.auth.uid;
   const req = readPublishRequest(request.data);

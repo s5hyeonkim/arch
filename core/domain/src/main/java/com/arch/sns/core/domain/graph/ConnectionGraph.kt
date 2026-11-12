@@ -162,11 +162,20 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
 
     private fun flowKey(b: GraphBlock) = normalize(b.keyword) + "\u0000" + normalize(b.title)
 
-    /** 은하들(크기 큰 순)과 마지막에 들판(링크 없는 블록이 있을 때만). */
+    /** 은하(묶음)들: 상위·하위 나무마다 하나(크기 큰 순), 마지막에 들판(상위도 하위도 없는 기록이 있을 때만). */
     val galaxies: List<Galaxy> by lazy { buildGalaxies() }
 
+    /** 기록 id → 묶음 차례(들판 포함). */
+    val galaxyOf: Map<String, Int> by lazy { buildMap { galaxies.forEach { g -> g.blocks.forEach { put(it.id, g.index) } } } }
+
+    /** 두 기록이 같은 묶음인가(들판은 같은 묶음으로 보지 않는다). */
+    fun sameGalaxy(a: String, b: String): Boolean {
+        val ga = galaxyOf[a] ?: return false
+        return ga == galaxyOf[b] && galaxies.getOrNull(ga)?.isField == false
+    }
+
     private fun buildGalaxies(): List<Galaxy> {
-        // 상위와 링크로 이어진 덩어리(연결 요소).
+        // 상위·하위로만 이어진 덩어리(나무, 2026-11-11). 링크는 묶음을 합치지 않는다(다른 묶음으로 가는 링크는 원자 보기에서만).
         val parent = HashMap<String, String>()
         fun find(x: String): String {
             var r = x
@@ -183,7 +192,6 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
         for (b in blocks) parent[b.id] = b.id
         for (b in blocks) {
             parentOf(b)?.let { union(b.id, it.id); linked += b.id; linked += it.id }
-            for ((t, _) in linkTargets(b)) { union(b.id, t.id); linked += b.id; linked += t.id }
         }
         val groups = blocks.filter { it.id in linked }.groupBy { find(it.id) }.values
         val ordered = groups.sortedWith(

@@ -88,6 +88,7 @@ fun GraphRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBlock: (String?) -> Unit, modifier: Modifier = Modifier) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = LocalContext.current
     val density = LocalDensity.current.density
     // 기기 설정 "애니메이션 줄이기"면 돌지 않고 흐르는 점도 그리지 않는다.
@@ -115,7 +116,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 if (last != 0L && motion) {
                     val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
                     val s = current
-                    val paused = !s.rotating || s.focus != null || s.search != null || levelOf(s.layout, camera) == Level.Close
+                    val paused = !s.rotating || s.focus != null || s.search != null || levelOf(s.shown, camera) == Level.Close
                     if (!paused) simT.floatValue += dt
                     flowT.floatValue += dt
                     if (s.focus != null && s.rotating && s.edit == null) atomT.floatValue += dt
@@ -128,20 +129,27 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     fun fitAll() {
         val (w, h) = size
         if (w <= 0f) return
-        val b = state.layout.bounds()
+        val b = state.shown.bounds()
         camera.x = (b[0] + b[2]) / 2
         camera.y = (b[1] + b[3]) / 2
         camera.s = min(w / (b[2] - b[0]), h / (b[3] - b[1])) * 0.92f
     }
 
     /** 축소 한계: 전체 맞춤 배율의 절반(0.02보다 작아질 때만). 블록이 아주 많아도 끝까지 축소된다. */
-    LaunchedEffect(state.layout, size) {
+    LaunchedEffect(state.shown, size) {
         val (w, h) = size
         if (w > 0f) {
-            val b = state.layout.bounds()
+            val b = state.shown.bounds()
             val full = min(w / (b[2] - b[0]), h / (b[3] - b[1])) * 0.92f
             camera.minS = min(0.02f, full * 0.5f)
         }
+    }
+
+    // 탭을 바꾸면(2026-11-11) 그 묶음을 화면에 맞춘다.
+    var lastTab by remember { mutableStateOf<String?>("^init") }
+    LaunchedEffect(state.tab, size) {
+        if (lastTab != "^init" && lastTab != state.tab && size.first > 0f) fitAll()
+        if (size.first > 0f) lastTab = state.tab
     }
 
     LaunchedEffect(size, fitPending) {
@@ -150,7 +158,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
 
     fun fitFirst() {
         val (w, h) = size
-        val g = state.layout.galaxies.firstOrNull() ?: return
+        val g = state.shown.galaxies.firstOrNull() ?: return
         camera.x = g.x
         camera.y = g.y
         camera.s = min(w, h) * 0.46f / g.radius
@@ -160,8 +168,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     LaunchedEffect(state.loading, size) {
         if (!fitted && !state.loading && size.first > 0f && state.graph.blocks.isNotEmpty()) {
             val recent = state.graph.blocks.maxByOrNull { it.updatedAt }
-            val gi = recent?.let { state.layout.blocks[it.id]?.galaxy } ?: 0
-            val g = state.layout.galaxies.getOrNull(gi)
+            val gi = recent?.let { state.shown.blocks[it.id]?.galaxy } ?: 0
+            val g = state.shown.galaxies.getOrNull(gi)
             if (g != null) {
                 camera.x = g.x; camera.y = g.y; camera.s = min(size.first, size.second) * 0.46f / g.radius
             } else fitFirst()
@@ -171,8 +179,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
 
     // 기록을 지우면(2026-11-10) 배치가 새로 계산돼 은하 자리가 바뀐다. 카메라가 빈 곳을 보지 않게 전체를 맞춰 보인다.
     var lastCount by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(state.layout) {
-        val n = state.layout.blocks.size
+    LaunchedEffect(state.shown) {
+        val n = state.shown.blocks.size
         if (fitted && lastCount >= 0 && n in 1 until lastCount && size.first > 0f) fitAll()
         lastCount = n
     }
@@ -181,9 +189,9 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     LaunchedEffect(state.locate) {
         val id = state.locate ?: return@LaunchedEffect
         val (w, h) = size
-        val p = state.layout.position(id, simT.floatValue)
+        val p = state.shown.position(id, simT.floatValue)
         if (p != null && w > 0f) {
-            val target = scaleFor(state.layout, id, simT.floatValue, w, h)
+            val target = scaleFor(state.shown, id, simT.floatValue, w, h)
             val ax = Animatable(camera.x); val ay = Animatable(camera.y); val asc = Animatable(camera.s)
             launch { ax.animateTo(p.first, tween(400)) { camera.x = value } }
             launch { ay.animateTo(p.second, tween(400)) { camera.y = value } }
@@ -217,6 +225,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                             AtomTap.Core -> vm.openSheet(atom.core.id)
                             is AtomTap.Block -> vm.open(t.id)
                             is AtomTap.Row -> vm.focusRow(t.index)
+                            is AtomTap.MapLink -> runCatching { uriHandler.openUri(t.url) }
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -238,7 +247,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 )
                 if (records.isNotEmpty()) {
                     // 아래 개수 줄(상위·하위·링크)과 겹치지 않게 그 위로(2026-11-10).
-                    RecordLine(records, atom.core.id, vm::open, Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 48.dp))
+                    RecordLine(records, atom.core.id, vm::open, onStats = { vm.openStats(atom.core.id, com.arch.sns.core.domain.graph.StatsScope.Same) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 48.dp), onEditTime = vm::askTime)
                 }
                 val (up, down, links) = atomCounts(state.graph, atom.core)
                 // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
@@ -265,8 +274,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
             state.graph.blocks.isEmpty() -> EmptyState({ onNewBlock(null) }, Modifier.align(Alignment.Center))
             else -> {
                 Universe(
-                    graph = state.graph,
-                    layout = state.layout,
+                    graph = state.shown.graph,
+                    layout = state.shown,
                     camera = camera,
                     simT = simT,
                     flowT = flowT,
@@ -274,17 +283,13 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     highlight = null,
                     onTap = { id -> if (id != null) vm.open(id) },
                     onCounts = { s, g, l -> counts = Triple(s, g, l) },
+                    names = state.shown.graph.galaxies.mapNotNull { g -> g.core?.let { c -> state.groupNames[c.id]?.let { g.index to it } } }.toMap(),
                     modifier = Modifier.fillMaxSize(),
                 )
-                Row(Modifier.padding(12.dp).align(Alignment.TopStart)) {
-                    Row(
-                        Modifier.shadow(8.dp, RoundedCornerShape(999.dp)).clip(RoundedCornerShape(999.dp)).background(Paper.bg)
-                            .clickable(onClick = vm::startSearch).padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(GraphIcons.Search, contentDescription = null, tint = Paper.ink, modifier = Modifier.size(15.dp))
-                        Text(" 찾기", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
+                // 묶음 고르기와 기록 찾기(2026-11-11): 왼쪽 위 "지금 묶음 ▾" 버튼(목록 시트) + 돋보기 원.
+                val tabs = state.tabs
+                if (tabs.isNotEmpty()) {
+                    GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
                 }
                 Hud("기록 ${counts.first} · 묶음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
             }
@@ -294,7 +299,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
         if (showControls) {
             val hasRecords = atom != null && state.graph.sameRecords(atom.core).isNotEmpty()
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (hasRecords) 156.dp else 40.dp),
+                // 휴대폰 하단 바(제스처·버튼)와 아래 표시줄을 피해 더 올린다(2026-11-11).
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = if (hasRecords) 168.dp else 60.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 멈추기" else "다시 돌리기", !state.rotating, vm::toggleRotate)
@@ -326,6 +332,9 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
             )
         }
+        state.editTime?.let { id ->
+            state.graph.byId[id]?.let { b -> RecordTimeDialog(b, state.graph, onCancel = vm::cancelTime, onSave = { at -> vm.saveTime(id, at) }) }
+        }
         state.confirmDelete?.let { id ->
             state.graph.byId[id]?.let { b -> DeleteDialog(b, state.graph, onCancel = vm::cancelDelete, onDelete = vm::deleteBlock) }
         }
@@ -338,6 +347,13 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     .clip(RoundedCornerShape(999.dp)).background(Color(0xFF1B1C1A)).padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
+    }
+
+    // 통계 페이지(2026-11-11): 전체 화면 창. 기록을 누르면 닫고 그 기록의 원자 보기.
+    state.stats?.let { (id, scope) ->
+        state.graph.byId[id]?.let { b ->
+            StatsScreen(state.graph, b, scope, onOpen = { target -> vm.closeStats(); vm.open(target) }, onClose = vm::closeStats)
+        } ?: LaunchedEffect(id) { vm.closeStats() }
     }
 
     // 블록 시트: 절반 높이로 열리고, 끌어 올리면 전체 화면(상단 바까지 덮음), 끌어 내리면 닫힘.
@@ -361,6 +377,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(full = full)
                 },
                 onAddChild = { vm.closeSheet(); onNewBlock(sheetBlock.id) },
+                onStats = { scope -> vm.openStats(sheetBlock.id, scope) },
             )
         }
     }

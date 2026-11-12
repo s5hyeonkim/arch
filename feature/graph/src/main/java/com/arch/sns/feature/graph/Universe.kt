@@ -89,6 +89,8 @@ fun Universe(
     onTap: (String?) -> Unit,
     onCounts: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 정한 묶음 이름(은하 차례 → 이름, 2026-11-11). 없으면 자동 이름. */
+    names: Map<Int, String> = emptyMap(),
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -183,7 +185,9 @@ fun Universe(
                 val to = pos[b.id] ?: continue
                 val parent = graph.parentOf(b)
                 if (parent != null) pos[parent.id]?.let { from -> curve(from, to, 0.16f, b.id == highlight || parent.id == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                // 다른 묶음으로 가는 링크는 그리지 않는다(2026-11-11, 원자 보기에서만).
                 for ((target, _) in graph.linkTargets(b)) {
+                    if (!graph.sameGalaxy(b.id, target.id)) continue
                     val from = pos[target.id] ?: continue
                     curve(from, to, -0.28f, b.id == highlight || target.id == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
                 }
@@ -214,9 +218,10 @@ fun Universe(
         // 멀리서는 은하 이름
         if (level == Level.Far) {
             for (g in visible) {
-                if (g.isField || g.radius * s < 26 || g.name.isBlank()) continue
+                val gName = names[g.index] ?: g.name
+                if (g.isField || g.radius * s < 26 || gName.isBlank()) continue
                 val o = camera.toScreen(g.x, g.y, w, h)
-                val text = measurer.measure(g.name.take(20), nameStyle)
+                val text = measurer.measure(gName.take(20), nameStyle)
                 drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + g.radius * s + 4 * density))
             }
         }
@@ -225,7 +230,7 @@ fun Universe(
             for (b in graph.blocks) {
                 if (b.id !in pos) continue
                 graph.parentOf(b)?.let { if (it.id in pos) links++ }
-                links += graph.linkTargets(b).count { it.first.id in pos }
+                links += graph.linkTargets(b).count { it.first.id in pos && graph.sameGalaxy(b.id, it.first.id) }
             }
             val galaxies = visible.count { g -> !g.isField && layout.blocks.values.any { it.galaxy == g.index && it.id in pos } }
             countsHandler(shown, galaxies, links)

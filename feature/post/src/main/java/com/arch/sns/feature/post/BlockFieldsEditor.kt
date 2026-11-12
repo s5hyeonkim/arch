@@ -343,7 +343,7 @@ private fun kindTileInfo(kind: FieldKind): Triple<String, String, String> = when
     FieldKind.Percent -> Triple("%", "백분율", "40%")
     FieldKind.Score -> Triple("★", "점수", "4.5 / 5")
     FieldKind.Currency -> Triple("₩", "통화", "18,000원")
-    FieldKind.Date -> Triple("◷", "날짜", "2025/04/03")
+    FieldKind.Date -> Triple("◷", "기간", "2025/04/03~04/05")
     FieldKind.Place -> Triple("⌖", "장소", "경복궁")
     FieldKind.Table -> Triple("▦", "테이블", "크기 = M")
     FieldKind.BlockRef -> Triple("@", "기록", "@독서 데미안")
@@ -426,7 +426,7 @@ private fun TypeDetails(
             FieldKind.Text to "텍스트",
             FieldKind.Link to "URL",
             FieldKind.Place to "장소",
-            FieldKind.Date to "날짜",
+            FieldKind.Date to "기간",
             FieldKind.BlockRef to "기록",
             FieldKind.Parent to "상위",
         )
@@ -850,14 +850,14 @@ private fun keyErrorText(error: com.arch.sns.core.domain.rules.NameError): Strin
     com.arch.sns.core.domain.rules.NameError.TooLong -> "키는 20자까지입니다"
     com.arch.sns.core.domain.rules.NameError.BadStart -> "키는 글자로 시작해야 합니다"
     com.arch.sns.core.domain.rules.NameError.OnlyDigits -> "키는 숫자만으로 쓸 수 없습니다"
-    com.arch.sns.core.domain.rules.NameError.BadChar -> "키에는 띄어쓰기와 @ # : / , = ( ) [ ] 를 쓸 수 없습니다"
+    com.arch.sns.core.domain.rules.NameError.BadChar -> "키에는 띄어쓰기와 @ # : / , = [ ] 를 쓸 수 없어요"
 }
 
 /** 값 오류 글(그 값 칸 아래). */
 internal fun valueErrorText(error: com.arch.sns.core.domain.rules.ValueError): String = when (error) {
     com.arch.sns.core.domain.rules.ValueError.OutOfRange -> "범위를 벗어났습니다"
     com.arch.sns.core.domain.rules.ValueError.NotANumber -> "숫자를 적어 주세요"
-    com.arch.sns.core.domain.rules.ValueError.NotADate -> "날짜를 2025/04/03처럼 적어 주세요"
+    com.arch.sns.core.domain.rules.ValueError.NotADate -> "기간을 2025/04/03 또는 2025/04/03~04/05처럼 적어 주세요"
     else -> "값이 자료형에 맞지 않습니다"
 }
 
@@ -873,7 +873,7 @@ private fun typeLabelOf(kind: FieldKind, unit: String): String = when (kind) {
     FieldKind.Place -> "장소"
     FieldKind.BlockRef -> "기록"
     FieldKind.Parent -> "상위"
-    FieldKind.Date -> "날짜"
+    FieldKind.Date -> "기간"
 }
 
 private fun encodeDraftValue(kind: FieldKind, value: String): String {

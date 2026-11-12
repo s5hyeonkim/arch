@@ -59,8 +59,9 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
 | fields[].type | map | 예 | kind(`text`, `url`, `items`, `percent`, `number`, `score`, `money`, `date`, `table`, `place`, `block`, `parent`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text·url은 string, date는 `YYYY/MM/DD` string(2026-11-10), items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
+| fields[].value | 자료형별 | 아니오 | text·url은 string, date(화면 이름 "기간", 2026-11-11)는 `YYYY/MM/DD` 또는 `YYYY/MM/DD~YYYY/MM/DD` string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
 | photos | array\<string> | 아니오 | 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). `users/{uid}/blocks/{blockId}/{이름}.jpg`, 원 표시용 작은 사진은 같은 이름 뒤에 `_t`. 함수만 쓴다(createBlock·republishBlock이 확인), 기록을 지우면 파일도 지운다 |
+| recordedAt | timestamp | 아니오 | 사용자가 바꾼 기록 시간(2026-11-11, `setRecordedAt`). 있으면 앱이 createdAt 대신 시간 줄·통계에 쓴다 |
 | visibility | string | 예 | 처음엔 발행한 글을 따름 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | parentId | string | 아니오 | 상위 자료형 칸이 가리키는 내 블록 id(확인된 것만, 없으면 null). 발행·다시 발행·만들기 때 서버가 칸에서 뽑아 적는다. 상위 블록을 지울 때 자식을 찾는 데 쓴다(2026-11-09) |
@@ -103,11 +104,13 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
 | `users/{uid}/settings/keywordColors` | colors(map\<종류, int 0~9>), updatedAt. 연결 화면·새 기록의 종류 점 색. 앱이 직접 쓴다(본인만, 키는 colors·updatedAt, 종류 500개까지). 고른 적 없는 종류는 이름 해시 % 10(2026-11-10) |
+| `users/{uid}/settings/groupNames` | names(map\<핵 기록 id, string 20자>), updatedAt. 연결 화면 묶음(은하) 이름. 정하지 않으면 최상위 부모(핵)의 타이틀. 앱이 직접 쓴다(본인만, 키는 names·updatedAt, 500개까지). 비우면 그 키를 지운다(2026-11-11) |
 | `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type, tableKeys?}>), updatedAt. tableKeys는 테이블 칸의 표 안 키(가장 최근 블록 것). 문서 id = 정규화된 키워드. 글 발행(publishPost)과 블록 다시 발행(republishBlock) 때 그 블록의 칸 구성으로 **덮어쓰고**(뺀 칸은 지움, 상위·블록 자료형은 키와 자료형만, 2026-11-09), 앱은 켤 때 읽어 기기 양식(Room `curator_forms`)과 합치며 양식으로 저장·편집·이름 바꾸기·삭제를 직접 적는다(2026-11-05) |
 | `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
 | `users/{uid}/bookmarks/{postId}` | postId, postAuthorId, savedAt |
 | `users/{uid}/notifications/{id}` | kind, actorIds(묶음, 최근 3명), actorCount, targetPostId, targetBlockId, read, createdAt, updatedAt |
 | `handles/{handle}` | uid, reservedAt |
+| `rateLimits/{uid}` | 동작 이름마다 map\<창 초, {start(ms), count}>, updatedAt. 함수만 읽고 쓴다(앱은 읽기·쓰기 모두 막힘). 계정 삭제 때 지운다(2026-11-12, api.md "횟수 제한") |
 | `explore/hot` | items(array<{postId, authorId, authorName, title, cover: {photoPath} 또는 {keyword, title}, reactionScore}>, 20개), updatedAt. 검색 첫 화면의 지금 뜨는 글. 로그인한 사람은 읽기, 쓰기는 함수만 |
 | `blockNames/{uid}_{keyword}_{titleKey}` | blockId. `/`는 문서 id에 못 쓰므로 퍼센트 인코딩 |
 | `posts/{postId}/likes/{uid}` | uid, createdAt |

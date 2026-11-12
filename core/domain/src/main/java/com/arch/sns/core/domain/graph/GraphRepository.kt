@@ -29,11 +29,32 @@ interface GraphRepository {
      */
     suspend fun uploadPhoto(blockId: String, localPath: String): String? = localPath
 
+    /** 기록 시간 바꾸기(2026-11-11, 같은 기록 시간 줄에서 꾹 눌러). [at]은 밀리초. 바꾼 시간이 만든 시각 대신 쓰인다. */
+    suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
 
     /** 종류 색 고르기·바꾸기. 실패해도 기록 저장은 막지 않는다. */
     suspend fun setKeywordColor(keyword: String, index: Int) {}
+
+    /**
+     * 묶음(상위·하위 나무)의 기록 모두 지우기(2026-11-12). [ids]는 앱이 본 묶음의 기록(아래부터). 서버는 [coreId]의 나무를 직접 찾아 한 번에 지운다.
+     * 기본 구현(기기 모드)은 하나씩 지운다.
+     */
+    suspend fun deleteGroup(coreId: String, ids: List<String>): GraphWriteResult {
+        for (id in ids) {
+            val r = delete(id)
+            if (r is GraphWriteResult.Err) return r
+        }
+        return GraphWriteResult.Ok(coreId)
+    }
+
+    /** 묶음 이름(2026-11-11): 묶음 핵(최상위 부모) 기록 id → 이름. 정하지 않은 묶음은 없다(핵의 타이틀을 쓴다). */
+    fun observeGroupNames(): Flow<Map<String, String>> = flowOf(emptyMap())
+
+    /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
+    suspend fun setGroupName(coreId: String, name: String?) {}
 }
 
 sealed interface GraphWriteResult {
@@ -62,5 +83,7 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     }
     "unauthenticated" -> "로그인이 만료됐어요. 다시 로그인해 주세요"
     "not_owner" -> "내 기록만 고칠 수 있어요"
+    "too_many" -> "기록이 너무 많아 한 번에 지울 수 없어요(500개까지)"
+    "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
     else -> "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }

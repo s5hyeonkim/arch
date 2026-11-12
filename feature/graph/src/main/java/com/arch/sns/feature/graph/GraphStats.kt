@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,13 +49,15 @@ internal fun statSummary(s: RecordStats): String = buildList {
     (s.fields.firstOrNull { it is FieldStat.Numeric } as? FieldStat.Numeric)?.let { add("${it.key} 평균 ${withUnit(it.average, it.unit)}") }
 }.joinToString(" · ")
 
-/** 블록 시트 같은 기록 묶음 안: 요약 한 줄과 "통계 보기"(펼치면 항목마다 카드). */
+/** 블록 시트 같은 기록 묶음 안: 요약 한 줄과 "통계 ›"(2026-11-11 통계 페이지로. 예전 펼침 카드는 페이지로 옮김). */
 @Composable
-internal fun RecordStatsBlock(s: RecordStats) {
+internal fun RecordStatsBlock(s: RecordStats, onStats: (() -> Unit)? = null) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(statSummary(s), color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        if (s.fields.isNotEmpty()) {
+        if (onStats != null) {
+            StatsIconButton(onStats)
+        } else if (s.fields.isNotEmpty()) {
             Text(
                 if (open) "통계 접기 ▴" else "통계 보기 ▾",
                 color = Paper.accentInk,
@@ -129,4 +134,17 @@ private fun FrequentCard(f: FieldStat.Frequent) {
             Text("  ${n}번", color = Paper.sub, fontSize = 11.sp)
         }
     }
+}
+
+
+/** 통계 페이지로 가는 그래프 버튼(2026-11-11, "통계 ›" 글자 대신). [onDark]면 어두운 원자 보기 위. */
+@Composable
+internal fun StatsIconButton(onClick: () -> Unit, onDark: Boolean = false) {
+    Box(
+        Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (onDark) Paper.bg.copy(alpha = 0.95f) else Color(0xFFEEF4F8))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "통계" },
+        contentAlignment = Alignment.Center,
+    ) { androidx.compose.material3.Icon(GraphIcons.Chart, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(17.dp)) }
 }

@@ -42,6 +42,9 @@
 | `parent_cycle` | `failed-precondition` | 상위를 따라 올라가면 이 블록이 다시 나옴(순환). 이번 글의 새 블록끼리도 검사 | publishPost, republishBlock, createBlock | "상위 블록이 이 블록의 하위예요" |
 | `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
 | `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |
+| `too_many` | `failed-precondition` | 묶음 기록이 500개를 넘어 한 번에 지울 수 없음 | deleteGroup | |
+| `email_unverified` | `failed-precondition` | 이메일·비밀번호 가입자가 메일 확인 전에 프로필을 만들려 함(2026-11-12, 에뮬레이터는 검사 안 함). 앱은 확인 화면에서 막으므로 보통 나오지 않음 | createProfile | |
+| `rate_limited` | `resource-exhausted` | 한 사람이 너무 자주 부름(아래 "횟수 제한" 표, 2026-11-12). 앱은 "너무 자주 했어요. 잠시 뒤에 다시 해 주세요" | 호출 함수 대부분 | |
 | `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
 | `bad_id` | `invalid-argument` | id 형식이 틀림 | publishPost | |
 | `user_invalid` | `invalid-argument` | 차단 요청의 사용자 id가 틀리거나 나 자신 | blockUser, unblockUser | |
@@ -64,6 +67,7 @@
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
+| `deleteGroup` | 연결 화면 | 묶음(상위·하위 나무)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview? }`, 나무 안 어느 기록이든 맨 위로 올라가 전체. 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
@@ -238,3 +242,39 @@
 | `bad_id` | `[{id}]` | 앱 버그. 오류 문구 |
 | `profile_missing` | — | 이름·아이디 화면으로 |
 | `unauthenticated` | — | 로그인 화면으로. 작성 중인 글은 임시글에 남김 |
+
+
+## setRecordedAt (2026-11-11)
+
+기록 시간 바꾸기. 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
+
+| 입력 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | string | 내 블록 |
+| at | number | 밀리초. 2000-01-01부터 지금 + 하루까지 |
+
+**하는 일.** 내 블록인지 보고 `recordedAt`(Timestamp)과 `updatedAt`을 적는다. 범위 밖이면 `invalid_block`(key `recordedAt`, problem `time_bad`). 돌려주는 값: `{ blockId, recordedAt }`.
+
+## 횟수 제한과 App Check (2026-11-12)
+
+모든 호출 함수는 `common.ts`의 `callable()`로 만든다. 리전(서울)과 App Check를 한곳에서 정한다.
+
+| 항목 | 내용 |
+|---|---|
+| App Check | 처음엔 지켜보기(`ENFORCE_APP_CHECK = false`): 토큰 없는 호출도 받고 `app_check_missing` 경고 로그만 남긴다(에뮬레이터는 남기지 않음). 운영 로그에서 정상 앱 요청에 경고가 없으면 `true`로 바꿔 다시 배포한다. 그 뒤 토큰 없는 호출은 `unauthenticated` |
+| 횟수 제한 | `ratelimit.ts`. `rateLimits/{uid}` 문서 하나에 동작마다 창별 {start, count}를 트랜잭션으로 센다(고정 창, 막힌 호출은 세지 않음). 넘으면 `resource-exhausted` / `rate_limited` |
+| 댓글 | 앱이 직접 쓰므로 `countComment` 트리거가 센다. 넘으면 그 댓글을 지운다(`uncountComment`가 수를 되돌림) |
+
+| 동작 | 1분 | 하루 |
+|---|---|---|
+| createBlock | 20 | 500 |
+| republishBlock · setBlockVisibility · setRecordedAt | 30 | 1,000 |
+| deleteBlock | 30 | 500 |
+| deleteGroup | 3 | 20 |
+| publishPost | 5 | 50 |
+| deletePost | 20 | 300 |
+| 댓글(트리거) | 10 | 200 |
+| updateProfile | 10 | 100 |
+| createProfile · requestAccountDeletion · restoreAccount · appealReport | 5 | 20 |
+| blockUser · unblockUser | 20 | 200 |
+| searchPlace | 30 (함수 안 메모리, 예전 그대로) | |

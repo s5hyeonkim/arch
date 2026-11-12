@@ -71,7 +71,7 @@ internal val FormKinds = listOf(
     FieldKind.Table to "테이블",
     FieldKind.Link to "URL",
     FieldKind.Place to "장소",
-    FieldKind.Date to "날짜",
+    FieldKind.Date to "기간",
     FieldKind.BlockRef to "기록",
     FieldKind.Parent to "상위",
 )

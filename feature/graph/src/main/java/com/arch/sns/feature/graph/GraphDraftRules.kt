@@ -41,6 +41,7 @@ internal object GraphDraftRules {
         if (key.isEmpty()) return null
         // 상위·링크를 비운 자리는 save 전에 이미 빠진다.
         if ((kind == "parent" || kind == "block") && targets.isEmpty() && text.isBlank()) return null
+        if (isEmptyPlaceSlot) return null
         val label = when (kind) {
             "text" -> "텍스트"
             "url" -> "URL"
@@ -51,7 +52,7 @@ internal object GraphDraftRules {
             "money" -> "통화(${GraphWire.moneyCodes.firstOrNull { it.first == code }?.second ?: "원"})"
             "table" -> "테이블($rows*$cols)"
             "place" -> "장소"
-            "date" -> "날짜"
+            "date" -> "기간"
             "block" -> "기록"
             "parent" -> "상위"
             else -> "텍스트"
@@ -92,7 +93,7 @@ internal object GraphDraftRules {
             NameError.Empty -> "키 이름을 입력해주세요"
             NameError.OnlyDigits -> "키 이름은 숫자만으로 쓸 수 없어요"
             NameError.TooLong -> "키 이름은 20자까지예요"
-            NameError.BadChar -> "키 이름에는 띄어쓰기와 기호(@ # : / [ ] ( ) = ,)를 쓸 수 없어요"
+            NameError.BadChar -> "키 이름에는 띄어쓰기와 기호(@ # : / [ ] = ,)를 쓸 수 없어요"
             NameError.BadStart -> "키 이름은 숫자만으로 쓸 수 없어요"
         }
         is BlockProblem.UnknownType -> key to "'$label'은 없는 자료형입니다"
@@ -113,7 +114,7 @@ internal object GraphDraftRules {
             ValueError.TooManyDecimals ->
                 if (row?.code == "KRW" || row?.code == "JPY") "금액을 정수로 적어 주세요"
                 else "금액을 소수 둘째 자리까지 적어 주세요"
-            ValueError.NotADate -> "날짜를 2025/04/03처럼 적어 주세요"
+            ValueError.NotADate -> "기간을 2025/04/03 또는 2025/04/03~04/05처럼 적어 주세요"
             ValueError.BadPair -> "표의 키를 적어 주세요"
             ValueError.PairCount -> "표 칸 수에 맞게 적어 주세요"
             ValueError.BadList, ValueError.Unclosed -> "리스트를 [항목, 항목]처럼 적어 주세요"

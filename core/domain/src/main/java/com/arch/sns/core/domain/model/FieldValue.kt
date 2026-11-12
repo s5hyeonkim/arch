@@ -14,7 +14,7 @@ sealed interface FieldValue {
     data class Money(val minor: Long) : FieldValue
     data class Pairs(val pairs: List<Pair<String, String>>) : FieldValue
 
-    /** 날짜(2026-11-10). [value]는 `YYYY/MM/DD`. */
+    /** 기간(2026-11-11, 예전 날짜). [value]는 `YYYY/MM/DD`(하루) 또는 `YYYY/MM/DD~YYYY/MM/DD`. */
     data class Date(val value: String) : FieldValue
 
     /**

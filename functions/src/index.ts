@@ -5,7 +5,7 @@ initializeApp();
 export { createProfile } from "./profile.js";
 export { publishPost } from "./publishPost.js";
 export { deletePost } from "./deletePost.js";
-export { createBlock, republishBlock, setBlockVisibility, deleteBlock } from "./blockOps.js";
+export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt } from "./blockOps.js";
 export { updateProfile, requestAccountDeletion, restoreAccount } from "./account.js";
 export { dailyCleanup } from "./cleanup.js";
 export { blockUser, unblockUser } from "./blockUser.js";

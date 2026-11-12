@@ -1,7 +1,7 @@
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { onCall } from "firebase-functions/v2/https";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
-import { fail, REGION } from "./common.js";
+import { fail, REGION, callable } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import {
   allocateArchiveNos,
   hasParentCycle,
@@ -105,9 +105,10 @@ async function stripBlockFromPosts(db: Db, blockId: string) {
 /**
  * 마이 프로필에서 블록 다시 발행. version +1, versions 보관, 링크한 글 요약 갱신.
  */
-export const republishBlock = onCall({ region: REGION }, async (request) => {
+export const republishBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
@@ -217,9 +218,10 @@ export const republishBlock = onCall({ region: REGION }, async (request) => {
 /**
  * 공개/비공개. preview면 남의 글 링크 수만 돌려준다.
  */
-export const setBlockVisibility = onCall({ region: REGION }, async (request) => {
+export const setBlockVisibility = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
@@ -263,9 +265,10 @@ export const setBlockVisibility = onCall({ region: REGION }, async (request) => 
 /**
  * 블록 삭제. preview면 남의 글 링크 수만.
  */
-export const deleteBlock = onCall({ region: REGION }, async (request) => {
+export const deleteBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   }
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; preview?: boolean };
@@ -308,14 +311,103 @@ export const deleteBlock = onCall({ region: REGION }, async (request) => {
   return { blockId: ref.id, deleted: true, foreignLinkCount: foreign, detachedChildren: children.size };
 });
 
+/** 묶음 한 번에 지울 수 있는 기록 수(2026-11-12). 넘으면 too_many(앱이 나눠 지우거나 알린다). */
+export const MAX_GROUP_DELETE = 500;
+
+/**
+ * 묶음(상위·하위 나무)의 기록 id들을 아래부터(깊은 것 먼저) 늘어놓는다. [rootId]에서 parentId를 따라 내려간다.
+ * 순환이 있어도 한 번씩만. [blocks]는 내 기록의 id·parentId.
+ */
+export function groupOrder(rootId: string, blocks: { id: string; parentId?: string | null }[]): string[] {
+  const kids = new Map<string, string[]>();
+  for (const b of blocks) {
+    if (!b.parentId || b.parentId === b.id) continue;
+    const list = kids.get(b.parentId) ?? [];
+    list.push(b.id);
+    kids.set(b.parentId, list);
+  }
+  const depth = new Map<string, number>([[rootId, 0]]);
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    for (const c of kids.get(id) ?? []) {
+      if (depth.has(c)) continue;
+      depth.set(c, depth.get(id)! + 1);
+      queue.push(c);
+    }
+  }
+  return [...depth.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id);
+}
+
+/**
+ * 묶음 지우기(2026-11-12): 상위·하위 나무 하나의 내 기록을 모두 지운다. [coreId]가 나무 안의 어느 기록이든 맨 위까지 올라가 그 나무 전체.
+ * 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표 풀기, 버전·사진 지우기, 삭제 요청 기록)를 한다. 나무 안끼리는 상위를 떼지 않는다(모두 지우므로).
+ * 나무 밖에서 이 기록들을 상위로 둔 기록은 없다(나무의 정의). 다른 묶음의 링크는 글자로 남는다(정리 작업).
+ * 여러 batch로 나눠 쓰므로 중간에 멈추면 남은 것만 다시 부르면 된다(이미 지운 것은 건너뜀). 묶음 이름도 지운다.
+ * preview면 지울 기록 수와 남의 글에 링크된 수만.
+ */
+export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => {
+  if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = request.auth.uid;
+  await rateLimit(uid, "deleteGroup", [perMinute(3), perDay(20)]);
+  const data = (request.data ?? {}) as { coreId?: string; preview?: boolean };
+  const { db, snap } = await requireOwnedBlock(uid, data.coreId ?? "");
+  // 맨 위로(순환 방지 50단계)
+  let rootId = snap.id;
+  let parentId = snap.get("parentId") as string | null | undefined;
+  for (let i = 0; parentId && i < 50; i++) {
+    const p = await db.collection("blocks").doc(parentId).get();
+    if (!p.exists || p.get("ownerId") !== uid) break;
+    rootId = p.id;
+    parentId = p.get("parentId") as string | null | undefined;
+  }
+  const mine = await db.collection("blocks").where("ownerId", "==", uid).select("parentId").get();
+  const ids = groupOrder(rootId, mine.docs.map((d) => ({ id: d.id, parentId: d.get("parentId") as string | null })));
+  if (ids.length > MAX_GROUP_DELETE) throw fail("failed-precondition", "too_many");
+  let foreign = 0;
+  for (const id of ids) foreign += await foreignLinkCount(db, id, uid);
+  if (data.preview) return { coreId: rootId, count: ids.length, foreignLinkCount: foreign, applied: false };
+
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const batch = db.batch();
+    for (const id of chunk) {
+      const ref = db.collection("blocks").doc(id);
+      const doc = await ref.get();
+      if (!doc.exists || doc.get("ownerId") !== uid) continue;
+      await stripBlockFromPosts(db, id);
+      const keyword = doc.get("keyword") as string | undefined;
+      const title = doc.get("title") as string | undefined;
+      if (keyword && title) await releaseName(db, batch, uid, keyword, title, id);
+      const versions = await ref.collection("versions").get();
+      for (const v of versions.docs) batch.delete(v.ref);
+      batch.delete(ref);
+      batch.set(db.collection("deleteBlockRequests").doc(`${uid}_${id}_${Date.now()}`), {
+        uid, blockId: id, group: rootId, at: FieldValue.serverTimestamp(),
+      });
+      deleted++;
+    }
+    await batch.commit();
+    await Promise.all(chunk.map((id) => getStorage().bucket().deleteFiles({ prefix: `users/${uid}/blocks/${id}/` }).catch(() => undefined)));
+  }
+  // 묶음 이름(정했으면) 지우기
+  await db.doc(`users/${uid}/settings/groupNames`).set(
+    { names: { [rootId]: FieldValue.delete() }, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  ).catch(() => undefined);
+  return { coreId: rootId, deleted, foreignLinkCount: foreign, applied: true };
+});
+
 /**
  * 글 없이 블록 하나를 만든다(연결 화면의 블록 만들기, 하위 블록 추가, 2026-11-09).
  * 발행과 같은 규칙: 키워드·타이틀 검사, 같은 이름 막기, 링크 칸 확인, 상위 순환 검사, 아카이브 번호, 양식 갱신.
  * 글에 들어가지 않았으므로 listable은 false(검색 결과에는 없고 기존 블록 후보에는 있음).
  */
-export const createBlock = onCall({ region: REGION }, async (request) => {
+export const createBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "createBlock", [perMinute(20), perDay(500)]);
   }
   const uid = request.auth.uid;
   const input = readCreateBlock(request.data);
@@ -459,3 +551,31 @@ export function readCreateBlock(data: unknown): CreateBlockInput {
   const visibility = d.visibility === "private" ? "private" : "public";
   return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true, photos: d.photos };
 }
+
+/**
+ * 기록 시간 읽기(2026-11-11). 밀리초 수, 2000-01-01부터 지금 + 하루까지. 맞지 않으면 time_bad.
+ */
+export function recordedAtValue(blockId: string, value: unknown, now = Date.now()): number {
+  const min = Date.UTC(2000, 0, 1);
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > now + 86_400_000) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "recordedAt", problem: "time_bad" }] });
+  }
+  return Math.floor(value);
+}
+
+/**
+ * 기록 시간 바꾸기(2026-11-11). 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
+ * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(시간 줄 순서, 통계).
+ */
+export const setRecordedAt = callable({}, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  await rateLimit(request.auth!.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
+  }
+  const uid = request.auth.uid;
+  const data = (request.data ?? {}) as { blockId?: string; at?: unknown };
+  const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const at = recordedAtValue(ref.id, data.at);
+  await ref.set({ recordedAt: Timestamp.fromMillis(at), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { blockId: ref.id, recordedAt: at };
+});

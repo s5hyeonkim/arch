@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { checkProfile, normalizeHandle } from "./profile.js";
+import { checkProfile, normalizeHandle, needsVerifiedEmail } from "./profile.js";
 
 type Case = {
   name: string;
@@ -33,4 +33,12 @@ test("handle: the ~ search symbol is stripped like @", () => {
 test("handle: missing value is empty, not 'undefined'", () => {
   assert.equal(normalizeHandle(undefined), "");
   assert.deepEqual(checkProfile({ name: "줄리" }), { ok: false, problem: "handle_shape" });
+});
+
+test("이메일 가입은 확인해야 프로필을 만든다(2026-11-12)", () => {
+  assert.equal(needsVerifiedEmail({ email_verified: false, firebase: { sign_in_provider: "password" } }), true);
+  assert.equal(needsVerifiedEmail({ firebase: { sign_in_provider: "password" } }), true);
+  assert.equal(needsVerifiedEmail({ email_verified: true, firebase: { sign_in_provider: "password" } }), false);
+  assert.equal(needsVerifiedEmail({ email_verified: false, firebase: { sign_in_provider: "google.com" } }), false);
+  assert.equal(needsVerifiedEmail(undefined), false);
 });

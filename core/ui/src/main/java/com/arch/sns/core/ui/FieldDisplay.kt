@@ -24,7 +24,7 @@ fun Field.displayText(): String = when (val value = value) {
     is FieldValue.Pairs -> value.pairs.joinToString(", ") { (k, v) -> "$k=$v" }
     is FieldValue.Place -> value.name
     is FieldValue.BlockRef -> value.label
-    is FieldValue.Date -> value.value
+    is FieldValue.Date -> com.arch.sns.core.domain.rules.Values.periodLabel(value.value).replace("~", " ~ ")
 }
 
 private fun formatNumber(value: Double): String =

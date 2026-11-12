@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * local 모드 연결 화면 기록을 Room(`local_graph`)에 저장한다(2026-11-10).
- * 한 사람 한 행: { blocks: [{id, keyword, title, archiveNo, photos, fields, createdAt, updatedAt}], deleted: [id], colors: {종류: 0~9} }.
+ * 한 사람 한 행: { blocks: [{id, keyword, title, archiveNo, photos, fields, createdAt, updatedAt}], deleted: [id], colors: {종류: 0~9}, times, groupNames: {핵 id: 이름} }.
  * 칸은 서버와 같은 모양(wire)으로 두고, 읽을 때 [GraphWire.block]으로 다시 만든다.
  */
 internal class LocalGraphPersistence(private val dao: LocalDao, private val ownerId: String) {
@@ -17,6 +17,10 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         val blocks: Map<String, GraphBlock> = emptyMap(),
         val deleted: Set<String> = emptySet(),
         val colors: Map<String, Int> = emptyMap(),
+        /** 바꾼 기록 시간(id → 밀리초). */
+        val times: Map<String, Long> = emptyMap(),
+        /** 묶음 이름(핵 기록 id → 이름, 2026-11-11). */
+        val groupNames: Map<String, String> = emptyMap(),
     )
 
     suspend fun load(): State {
@@ -43,6 +47,8 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         }))
         put("deleted", JSONArray(s.deleted.toList()))
         put("colors", JSONObject(s.colors as Map<*, *>))
+        put("times", JSONObject(s.times as Map<*, *>))
+        put("groupNames", JSONObject(s.groupNames as Map<*, *>))
     }
 
     private fun decode(o: JSONObject): State {
@@ -63,7 +69,9 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         }
         val deleted = (o.optJSONArray("deleted") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
         val colors = o.optJSONObject("colors")?.let { c -> c.keys().asSequence().associateWith { c.getInt(it) } }.orEmpty()
-        return State(blocks, deleted, colors)
+        val times = o.optJSONObject("times")?.let { c -> c.keys().asSequence().associateWith { c.getLong(it) } }.orEmpty()
+        val names = o.optJSONObject("groupNames")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } }.orEmpty()
+        return State(blocks, deleted, colors, times, names)
     }
 
     companion object {

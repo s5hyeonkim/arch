@@ -32,6 +32,8 @@ sealed interface AtomTap {
     data object Core : AtomTap
     data class Block(val id: String) : AtomTap
     data class Row(val index: Int) : AtomTap
+    /** 주소·장소 칸: 카카오맵으로(2026-11-11). */
+    data class MapLink(val url: String) : AtomTap
 }
 
 /**
@@ -110,6 +112,7 @@ fun AtomView(
                     when {
                         editing && e.row != null -> consider(o, 20f, AtomTap.Row(e.row))
                         !editing && e.isLink -> consider(o, 18f, AtomTap.Block(e.targets.first().id))
+                        !editing && e.mapUrl != null -> consider(o, 18f, AtomTap.MapLink(e.mapUrl))
                     }
                 }
                 if (!editing) {
@@ -145,11 +148,13 @@ fun AtomView(
             drawCircle(Brush.radialGradient(listOf(oc.copy(alpha = 0.4f), oc.copy(alpha = 0f)), center = at, radius = 14 * density), 14 * density, at)
             drawCircle(oc, 4.5f * density, at)
             val below = at.y >= cy - 4 * density
-            val rel = measurer.measure(o.label, subStyle.copy(color = if (o.kind == OuterKind.Link) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold))
+            // 링크 상대는 이름표가 비어 있을 수 있다(같은 묶음, 2026-11-12): 그때는 타이틀만.
+            val rel = o.label.takeIf { it.isNotBlank() }?.let { measurer.measure(it, subStyle.copy(color = if (o.kind == OuterKind.Link) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold)) }
+            val relH = rel?.size?.height ?: 0
             val name = measurer.measure(o.block.title.take(18), titleStyle)
-            val ty = if (below) at.y + 10 * density else at.y - 10 * density - rel.size.height - name.size.height
-            drawText(rel, topLeft = Offset(at.x - rel.size.width / 2f, ty))
-            drawText(name, topLeft = Offset(at.x - name.size.width / 2f, ty + rel.size.height))
+            val ty = if (below) at.y + 10 * density else at.y - 10 * density - relH - name.size.height
+            if (rel != null) drawText(rel, topLeft = Offset(at.x - rel.size.width / 2f, ty))
+            drawText(name, topLeft = Offset(at.x - name.size.width / 2f, ty + relH))
         }
         if (extra > 0) {
             val m = measurer.measure("+$extra", subStyle)
@@ -161,10 +166,10 @@ fun AtomView(
             val vc = e.targets.firstOrNull()?.let { GraphColors.keyword(it.keyword) } ?: Color(0xFFF4F6FB)
             drawCircle(col.copy(alpha = 0.35f), 7 * density, o)
             drawCircle(if (e.bad) Color(0xFFFF8A8A) else vc, (if (e.isLink) 3.6f else 3f) * density, o)
-            if (e.isLink) drawCircle(vc, 6 * density, o, style = Stroke(1f * density))
+            if (e.isLink || e.mapUrl != null) drawCircle(vc, 6 * density, o, style = Stroke(1f * density))
             if (editing && e.row == activeRow) drawCircle(Color.White, 10 * density, o, style = Stroke(1.5f * density))
             val k = measurer.measure("#${e.key}", keyStyle.copy(color = if (e.bad) Color(0xFFFF8A8A) else col))
-            val v = measurer.measure(clip16(e.text) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink) vc else GraphColors.label))
+            val v = measurer.measure(clip16(e.text) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink || e.mapUrl != null) vc else GraphColors.label))
             val lx = o.x + cos(a) * 14 * density
             val ly = o.y + sin(a) * 14 * density - k.size.height / 2f
             val wMax = maxOf(k.size.width, v.size.width)

@@ -34,13 +34,16 @@ class ConnectionGraphTest {
     )
 
     @Test
-    fun galaxiesAreLinkedGroupsAndFieldHoldsLooseBlocks() {
+    fun galaxiesAreParentTreesAndLinksDoNotMerge() {
+        // 2026-11-11: 묶음은 상위·하위 나무만. 링크(봉골레 → 시음, 후기 인상파 → 모네)는 묶음을 합치지 않는다.
         val g = ConnectionGraph(laphroaig)
-        assertEquals(3, g.galaxies.size)
-        assertEquals(setOf("d", "w", "t1", "t2", "p", "v"), g.galaxies[0].blocks.map { it.id }.toSet())
-        assertEquals(setOf("e1", "e2"), g.galaxies[1].blocks.map { it.id }.toSet())
-        assertTrue(g.galaxies[2].isField)
-        assertEquals(listOf("x"), g.galaxies[2].blocks.map { it.id })
+        assertEquals(2, g.galaxies.size)
+        assertEquals(setOf("d", "w", "t1", "t2", "p"), g.galaxies[0].blocks.map { it.id }.toSet())
+        assertTrue(g.galaxies[1].isField)
+        assertEquals(setOf("v", "e1", "e2", "x"), g.galaxies[1].blocks.map { it.id }.toSet())
+        assertTrue(g.sameGalaxy("t1", "d"))
+        assertTrue(!g.sameGalaxy("v", "t1"))
+        assertTrue(!g.sameGalaxy("e1", "e2")) // 들판끼리는 같은 묶음이 아니다
     }
 
     @Test
@@ -50,7 +53,7 @@ class ConnectionGraphTest {
         assertEquals("시음", clouds.first().keyword) // 블록 수가 가장 많은 구름
         // 최상위 부모(증류소)는 구름이 아니라 은하 핵(2026-11-10).
         assertEquals("증류소", g.galaxies[0].core?.keyword)
-        assertEquals(setOf("위스키", "시음", "구매", "요리"), clouds.map { it.keyword }.toSet())
+        assertEquals(setOf("위스키", "시음", "구매"), clouds.map { it.keyword }.toSet())
         assertEquals(g.galaxies[0].size, g.galaxies[0].blocks.size)
     }
 
@@ -69,10 +72,11 @@ class ConnectionGraphTest {
         val many = listOf(b("hub", "시음")) + (1..12).map { b("n$it", "시음", links = if (it <= 3) listOf("hub") else emptyList(), updated = it.toLong()) } +
             listOf(b("o", "요리", links = listOf("hub")))
         val g = ConnectionGraph(many)
-        // 상위가 없는 은하는 링크가 가장 많은 블록이 핵이 된다.
-        assertEquals("hub", g.galaxies[0].core?.id)
+        // 상위가 없으면 링크만으로는 묶음이 되지 않아 모두 들판(2026-11-11). 들판의 구름도 링크 많은 블록이 안쪽.
+        assertTrue(g.galaxies.single().isField)
         val cloud = g.galaxies[0].clouds.first { it.keyword == "시음" }
-        assertTrue(cloud.shells[0].all { it.id in setOf("n1", "n2", "n3") }) // 첫 껍질(2칸)은 링크가 있는 블록부터
+        assertEquals("hub", cloud.shells[0].first().id)
+        assertTrue(cloud.shells[0].all { it.id in setOf("hub", "n1", "n2", "n3") }) // 첫 껍질(2칸)은 링크가 있는 블록부터
     }
 
     @Test

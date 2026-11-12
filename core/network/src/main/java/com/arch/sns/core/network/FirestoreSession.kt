@@ -3,6 +3,9 @@ package com.arch.sns.core.network
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.appcheck.AppCheckProviderFactory
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -40,8 +43,12 @@ class FirestoreSession(context: Context) {
 
 }
 
-/** 에뮬레이터 백엔드면 demo 앱을 띄우고 로컬 포트에 붙인다. memory 에서는 아무것도 하지 않는다. */
+/**
+ * 에뮬레이터 백엔드면 demo 앱을 띄우고 로컬 포트에 붙인다. 실제 서버(firebase)면 App Check를 켠다.
+ * memory·local 에서는 아무것도 하지 않는다.
+ */
 fun prepareFirebase(context: Context) {
+    if (BuildConfig.BACKEND == "firebase") { installAppCheck(context); return }
     if (BuildConfig.BACKEND != "emulator" || FirebaseApp.getApps(context).isNotEmpty()) return
     FirebaseApp.initializeApp(context, DEMO_OPTIONS)
     FirebaseFirestore.getInstance().useEmulator(BuildConfig.EMULATOR_HOST, 8080)
@@ -56,3 +63,24 @@ private val DEMO_OPTIONS: FirebaseOptions = FirebaseOptions.Builder()
     .setApplicationId("1:000000000000:android:0000000000000000")
     .setApiKey("AIzaSyDemoKeyForEmulatorOnly00000000000")
     .build()
+
+@Volatile private var appCheckInstalled = false
+
+/**
+ * App Check(2026-11-12): 함수·Firestore·Storage 요청에 "진짜 우리 앱"이라는 토큰을 붙인다.
+ * 출시 빌드는 Play Integrity(Play에서 받은 앱만 통과). 디버그 빌드는 디버그 공급자: 처음 켜면 로그캣에
+ * "Enter this debug secret into the allow list" 줄로 토큰이 찍히고, 그 값을 콘솔 App Check > 디버그 토큰 관리에 넣는다.
+ * 디버그 공급자는 디버그 빌드에만 들어 있어서(debugImplementation) 이름으로 찾는다.
+ */
+private fun installAppCheck(context: Context) {
+    if (appCheckInstalled || FirebaseApp.getApps(context).isEmpty()) return
+    appCheckInstalled = true
+    val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val factory = (if (debuggable) debugAppCheckFactory() else null) ?: PlayIntegrityAppCheckProviderFactory.getInstance()
+    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
+}
+
+private fun debugAppCheckFactory(): AppCheckProviderFactory? = runCatching {
+    Class.forName("com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory")
+        .getMethod("getInstance").invoke(null) as AppCheckProviderFactory
+}.getOrNull()
