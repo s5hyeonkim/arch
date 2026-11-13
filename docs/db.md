@@ -62,7 +62,8 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | fields[].value | 자료형별 | 아니오 | text·url은 string, date(화면 이름 "기간", 2026-11-11)는 `YYYY/MM/DD` 또는 `YYYY/MM/DD~YYYY/MM/DD` string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
 | photos | array\<string> | 아니오 | 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). `users/{uid}/blocks/{blockId}/{이름}.jpg`, 원 표시용 작은 사진은 같은 이름 뒤에 `_t`. 함수만 쓴다(createBlock·republishBlock이 확인), 기록을 지우면 파일도 지운다 |
 | recordedAt | timestamp | 아니오 | 사용자가 바꾼 기록 시간(2026-11-11, `setRecordedAt`). 있으면 앱이 createdAt 대신 시간 줄·통계에 쓴다 |
-| visibility | string | 예 | 처음엔 발행한 글을 따름 |
+| visibility | string | 예 | 처음엔 발행한 글을 따름. `public`·`private`, 공유 묶음 기록은 `members`(2026-11-13, 멤버만 읽음. listable은 늘 false) |
+| shareId | string | 아니오 | 공유 묶음 id(= 맨 위 기록 id, 2026-11-13). 공유를 시작하면 나무의 주인 기록에, 묶음 안에 새로 만든 기록에 적는다. 규칙은 이 값으로 `shares` 멤버에게 읽기를 연다 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | parentId | string | 아니오 | 상위 자료형 칸이 가리키는 내 블록 id(확인된 것만, 없으면 null). 발행·다시 발행·만들기 때 서버가 칸에서 뽑아 적는다. 상위 블록을 지울 때 자식을 찾는 데 쓴다(2026-11-09) |
 | originPostId | string | 아니오 | 처음 발행한 글. 글 없이 만든 블록(createBlock)이면 null. 그 글이 지워지면 null |
@@ -97,6 +98,23 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | followerCount, followingCount, publicPostCount | int | 예 | 함수가 갱신 |
 | state | string | 예 | `active` 또는 `deleting` |
 | createdAt | timestamp | 예 |  |
+
+### shares/{rootId} (2026-11-13)
+
+공유 묶음. 함수만 쓴다. 주인과 멤버가 읽는다(`memberIds`).
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| rootId | string | 맨 위 기록 id(문서 id와 같음) |
+| ownerUid | string | 주인 |
+| name | string | 초대할 때의 묶음 이름(정한 이름 또는 맨 위 타이틀) |
+| members | map\<uid, string> | `owner`·`editor`·`viewer` |
+| memberIds | array\<string> | members의 uid(주인 포함). 내가 든 공유 찾기(`array-contains`)와 규칙 |
+| pending | map\<uid, string> | 대기 중 초대의 역할 |
+| ended | bool | 공유를 끝냄. 멤버는 못 읽고 주인만 남은 기록을 본다 |
+| createdAt, updatedAt | timestamp | |
+
+`users/{uid}/shareInvites/{rootId}`: 받은 초대 `{ rootId, ownerUid, ownerHandle, name, role, createdAt }`. 받은 사람만 읽고, 답은 `respondShare`. 14일 지나면 답할 때 없는 것으로 친다.
 
 ### 나머지 컬렉션
 

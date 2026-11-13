@@ -79,14 +79,30 @@ service cloud.firestore {
     }
 
     // ---------- 블록과 링크 ----------
+    // 공유 묶음(2026-11-13): shares/{rootId}의 주인은 늘(끝난 뒤에도), 멤버는 끝나기 전까지 묶음 기록을 읽는다.
+    function shareMember(shareId) {
+      let s = get(/databases/$(database)/documents/shares/$(shareId)).data;
+      return signedIn() && (s.ownerUid == request.auth.uid
+        || (s.get('ended', false) != true && request.auth.uid in s.memberIds));
+    }
+    function inShare(b) {
+      return b.get('shareId', null) is string && shareMember(b.shareId);
+    }
+
     match /blocks/{blockId} {
-      allow read: if resource.data.listable == true || isMe(resource.data.ownerId);
+      allow read: if resource.data.listable == true || isMe(resource.data.ownerId) || inShare(resource.data);
       allow write: if false;
 
       match /versions/{version} {
         allow read: if isMe(get(/databases/$(database)/documents/blocks/$(blockId)).data.ownerId);
         allow write: if false;
       }
+    }
+
+    // 공유 묶음 문서. 주인과 멤버가 읽는다(멤버 목록·역할). 쓰기는 함수만.
+    match /shares/{shareId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow write: if false;
     }
 
     match /links/{linkId} {
@@ -161,6 +177,12 @@ service cloud.firestore {
           && canSeePost(postId)
           && !blockedBetween(uid, post(postId).authorId);
         allow update: if false;
+      }
+
+      // 받은 공유 초대(2026-11-13). 답은 respondShare 함수로.
+      match /shareInvites/{rootId} {
+        allow read: if isMe(uid);
+        allow write: if false;
       }
 
       match /notifications/{id} {

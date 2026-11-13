@@ -45,6 +45,12 @@
 | `too_many` | `failed-precondition` | 묶음 기록이 500개를 넘어 한 번에 지울 수 없음 | deleteGroup | |
 | `email_unverified` | `failed-precondition` | 이메일·비밀번호 가입자가 메일 확인 전에 프로필을 만들려 함(2026-11-12, 에뮬레이터는 검사 안 함). 앱은 확인 화면에서 막으므로 보통 나오지 않음 | createProfile | |
 | `invalid_import` | `invalid-argument` | 가져오기 요청 모양이 틀림. `problem`: `levels_shape`(계층 1~8개), `keyword_*`(계층 종류 이름), `fields_shape`(항목 30개까지), `key_bad`, `kind_bad`(text·url·items·percent·number·score·money·date·check만), `key_is_level`(항목 이름이 계층 종류와 같음), `key_duplicate`, `rows_shape`(1~200줄), `row_shape`(경로 길이가 계층 수와 다름) | importBlocks | |
+| `share_missing` · `invite_missing` · `member_missing` | `not-found` | 공유 묶음·초대(14일 지나면 없음)·멤버가 없음 | 공유 함수 | |
+| `user_missing` | `not-found` | 그 닉네임이 없음(차단 관계도 이것으로 알림) | inviteToShare | "그 닉네임을 찾지 못했어요" |
+| `self` · `role_invalid` · `not_root` · `group_single` | `invalid-argument`·`failed-precondition` | 나를 초대함 · 역할이 editor/viewer가 아님 · 맨 위 기록이 아님 · 하위가 없는 기록(홀로)은 공유하지 않음 | inviteToShare | |
+| `already_member` | `already-exists` | 이미 멤버 | inviteToShare | |
+| `share_full` · `share_limit` · `owner_cannot_leave` | `failed-precondition` | 묶음 20명 넘음 · 한 사람 공유 묶음 50개 넘음 · 주인은 나가지 못하고 끝내기만 | 공유 함수 | |
+| `share_viewer` | `permission-denied` | 공유 묶음에서 보기 권한이라 기록을 더하거나 고치지 못함 | createBlock, republishBlock, deleteBlock | "보기 권한이라 기록을 쓸 수 없어요" |
 | `rate_limited` | `resource-exhausted` | 한 사람이 너무 자주 부름(아래 "횟수 제한" 표, 2026-11-12). 앱은 "너무 자주 했어요. 잠시 뒤에 다시 해 주세요" | 호출 함수 대부분 | |
 | `photo_missing` | `failed-precondition` | 사진이 없거나 내 폴더가 아님 | publishPost | |
 | `bad_id` | `invalid-argument` | id 형식이 틀림 | publishPost | |
@@ -66,6 +72,7 @@
 | `deletePost` | 3 글 상세 | 글 삭제와 연쇄 | 3단계에서 |
 | `createBlock` | 10 연결 화면 | 글 없이 블록 만들기(블록 만들기, 하위 블록 추가) | 아래 |
 | `importBlocks` | 연결 화면 | CSV 가져오기(2026-11-13, 계층 열). 아래 | 아래 |
+| `inviteToShare` · `respondShare` · `cancelShareInvite` · `setShareRole` · `removeShareMember` · `leaveShare` · `endShare` | 연결 화면 | 공유 묶음(2026-11-13). 아래 | 아래 |
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
@@ -274,6 +281,32 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 돌려줌 `{ created, reused, merged, skipped: [{ row, reason, key? }], rootIds }`. `row`는 1부터(열 이름 줄 빼고). `rootIds`는 만든 블록들의 맨 위 기록(이미 있는 기록이면 그 id) — 앱이 끝나고 그 묶음 탭을 연다. 여러 배치로 나눠 써서 중간에 실패하면 앞부분은 남는다.
 
+## 공유 묶음 (2026-11-13)
+
+명세 "공유 묶음". 묶음 하나(맨 위 기록과 그 아래 나무)를 여럿이 같이 기록한다. 데이터는 db.md `shares`.
+
+| 함수 | 입력 | 하는 일 |
+|---|---|---|
+| `inviteToShare` | `{ rootId, handle, role }` | 주인만. `rootId`는 상위가 없고 하위가 있는 내 기록. 처음이면 `shares/{rootId}`를 만들고 나무의 내 기록에 `shareId`를 적는다(끝난 공유면 다시 연다). 닉네임(`@` 빼고 소문자)으로 찾아 `pending`과 `users/{uid}/shareInvites/{rootId}`를 쓴다. 이미 대기 중이면 역할만 바꾼다. 돌려줌 `{ rootId, invitee, role }` |
+| `respondShare` | `{ rootId, accept }` | 받은 사람. 초대를 지우고, 수락이면 `members`·`memberIds`에 넣는다. 돌려줌 `{ rootId, accepted, role }` |
+| `cancelShareInvite` | `{ rootId, uid }` | 주인. 대기 중 초대 취소 |
+| `setShareRole` | `{ rootId, uid, role }` | 주인. 멤버 역할 editor↔viewer |
+| `removeShareMember` | `{ rootId, uid }` | 주인. 그 사람이 쓴 기록은 묶음에 남고 "멤버만"은 비공개 |
+| `leaveShare` | `{ rootId }` | 멤버. 위와 같이 남는다. 주인은 `owner_cannot_leave` |
+| `endShare` | `{ rootId }` | 주인. `ended: true`, 멤버·초대 비움, 모든 "멤버만" 기록은 비공개. 주인은 남은 기록을 계속 본다 |
+
+기록 함수의 바뀐 점:
+
+| 함수 | 공유 묶음에서 |
+|---|---|
+| `createBlock` | 상위 칸이 내가 주인·편집인 공유 묶음의 기록이면 확인된 상위가 되고(전에는 내 기록만), 새 기록은 `shareId`를 물려받고 공개 범위 `members`. 보기 권한이면 `share_viewer` |
+| `republishBlock` | 쓴 사람(보기로 바뀌면 못 함) 또는 공유 주인. 주인이 남의 기록을 고치면 사진은 그대로, 이름 표는 쓴 사람 것, 양식은 쓰지 않음. 상위를 바꿔 묶음 안으로 들어가면 `shareId`·`members`, 밖으로 나가면 `shareId`를 지우고 "멤버만"은 비공개 |
+| `deleteBlock` | 쓴 사람 또는 공유 주인. 다른 멤버의 하위도 상위를 떼고 묶음에서 뺀다 |
+| `setBlockVisibility` | `members`는 `shareId`가 있는 기록만 |
+| `deleteGroup` | 공유 주인이면 멤버 기록까지 모두 지우고 `shares` 문서와 대기 초대도 지운다 |
+
+알림은 아직 보내지 않는다(알림 화면이 추후 업데이트). 받은 초대는 앱이 `users/{uid}/shareInvites`를 읽어 연결 화면 띠로 보인다.
+
 ## setRecordedAt (2026-11-11)
 
 기록 시간 바꾸기. 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
@@ -302,6 +335,9 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 | republishBlock · setBlockVisibility · setRecordedAt | 30 | 1,000 |
 | deleteBlock | 30 | 500 |
 | deleteGroup | 3 | 20 |
+| inviteToShare | 10 | 50 |
+| respondShare | 20 | 200 |
+| cancelShareInvite · setShareRole · removeShareMember · leaveShare · endShare (`shareManage`) | 20 | 300 |
 | importBlocks | 6 | 30번, 그리고 **줄 수로 하루 1,000줄**(`importRows`, 한 번에 줄 수만큼 셈) |
 | publishPost | 5 | 50 |
 | deletePost | 20 | 300 |

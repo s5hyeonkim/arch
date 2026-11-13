@@ -55,6 +55,13 @@ beforeEach(async () => {
     await setDoc(doc(db, "posts/public1/comments/c1"), { authorId: BOB, body: "좋아요", createdAt: new Date() });
     await setDoc(doc(db, "users/alice/notifications/n1"), { kind: "like", read: false });
     await setDoc(doc(db, "users/alice/private/meta"), { allPostCount: 2, recentSearches: [] });
+    // 공유 묶음(2026-11-13): alice가 주인, bob이 멤버. ended1은 끝난 공유.
+    await setDoc(doc(db, "shares/s1"), { rootId: "s1", ownerUid: ALICE, members: { alice: "owner", bob: "editor" }, memberIds: [ALICE, BOB], pending: {} });
+    await setDoc(doc(db, "blocks/s1"), { ownerId: ALICE, keyword: "여행", listable: false, visibility: "private", shareId: "s1" });
+    await setDoc(doc(db, "blocks/sb"), { ownerId: BOB, keyword: "식사", listable: false, visibility: "members", shareId: "s1", parentId: "s1" });
+    await setDoc(doc(db, "shares/ended1"), { rootId: "ended1", ownerUid: ALICE, members: { alice: "owner" }, memberIds: [ALICE], ended: true });
+    await setDoc(doc(db, "blocks/eb"), { ownerId: CAROL, keyword: "식사", listable: false, visibility: "private", shareId: "ended1" });
+    await setDoc(doc(db, "users/bob/shareInvites/s9"), { rootId: "s9", ownerUid: ALICE, role: "viewer" });
   });
 });
 
@@ -283,5 +290,39 @@ describe("횟수 제한(2026-11-12)", () => {
     const db = env.authenticatedContext(ALICE).firestore();
     await assertFails(getDoc(doc(db, "rateLimits/alice")));
     await assertFails(setDoc(doc(db, "rateLimits/alice"), { createBlock: {} }));
+  });
+});
+
+describe("공유 묶음(2026-11-13)", () => {
+  test("멤버는 묶음 기록을 읽고, 멤버가 아니면 못 읽는다", async () => {
+    await assertSucceeds(getDoc(doc(as(BOB), "blocks/s1")));
+    await assertSucceeds(getDoc(doc(as(ALICE), "blocks/sb")));
+    await assertFails(getDoc(doc(as(CAROL), "blocks/s1")));
+    await assertFails(getDoc(doc(as(CAROL), "blocks/sb")));
+  });
+
+  test("멤버는 묶음 기록을 shareId로 모아 읽는다", async () => {
+    await assertSucceeds(getDocs(query(collection(as(BOB), "blocks"), where("shareId", "==", "s1"))));
+    await assertFails(getDocs(query(collection(as(CAROL), "blocks"), where("shareId", "==", "s1"))));
+  });
+
+  test("끝난 공유: 주인은 남은 기록을 보고, 예전 멤버는 자기 것만", async () => {
+    await assertSucceeds(getDoc(doc(as(ALICE), "blocks/eb")));
+    await assertSucceeds(getDoc(doc(as(CAROL), "blocks/eb")));
+    await assertFails(getDoc(doc(as(BOB), "blocks/eb")));
+  });
+
+  test("공유 문서는 멤버만 읽고, 내가 든 공유를 모아 읽는다. 쓰기는 못 한다", async () => {
+    await assertSucceeds(getDoc(doc(as(BOB), "shares/s1")));
+    await assertFails(getDoc(doc(as(CAROL), "shares/s1")));
+    await assertSucceeds(getDocs(query(collection(as(BOB), "shares"), where("memberIds", "array-contains", BOB))));
+    await assertFails(updateDoc(doc(as(ALICE), "shares/s1"), { [`members.${CAROL}`]: "editor" }));
+  });
+
+  test("받은 초대는 나만 읽고 직접 지우거나 쓰지 못한다", async () => {
+    await assertSucceeds(getDoc(doc(as(BOB), "users/bob/shareInvites/s9")));
+    await assertFails(getDoc(doc(as(CAROL), "users/bob/shareInvites/s9")));
+    await assertFails(deleteDoc(doc(as(BOB), "users/bob/shareInvites/s9")));
+    await assertFails(setDoc(doc(as(BOB), "users/bob/shareInvites/s8"), { rootId: "s8" }));
   });
 });

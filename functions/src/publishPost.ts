@@ -179,14 +179,20 @@ export async function resolveBlockRefs(
   read: (blockId: string) => Promise<{ exists: boolean; data?: Record<string, unknown> }>,
   uid: string,
   fields: PublishField[],
+  /** 남의 블록을 상위로 둘 수 있는가(공유 묶음에서 편집 권한, 2026-11-13). 없으면 내 블록만. */
+  parentOk?: (data: Record<string, unknown>) => Promise<boolean>,
 ): Promise<PublishField[]> {
   const resolveOne = async (value: Record<string, unknown>, kind: string): Promise<Record<string, unknown>> => {
     if (typeof value.blockId !== "string") return value;
     const snap = await read(value.blockId);
     const data = snap.data ?? {};
     const owner = typeof data.ownerId === "string" ? data.ownerId : "";
-    // 상위는 내 블록만. 블록 자료형은 내 블록이나 남의 공개 블록.
-    const readable = snap.exists && owner !== "" && (owner === uid || (kind === "block" && data.visibility === "public"));
+    // 상위는 내 블록(공유 묶음이면 내가 쓸 수 있는 묶음의 블록). 블록 자료형은 내 블록이나 남의 공개 블록.
+    const readable = snap.exists && owner !== "" && (
+      owner === uid
+      || (kind === "block" && data.visibility === "public")
+      || (kind === "parent" && parentOk != null && await parentOk(data))
+    );
     if (!readable) {
       const { blockId: _drop, keyword: _k, title: _t, ownerId: _o, ...rest } = value;
       return rest;
