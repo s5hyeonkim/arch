@@ -63,7 +63,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | photos | array\<string> | 아니오 | 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). `users/{uid}/blocks/{blockId}/{이름}.jpg`, 원 표시용 작은 사진은 같은 이름 뒤에 `_t`. 함수만 쓴다(createBlock·republishBlock이 확인), 기록을 지우면 파일도 지운다 |
 | recordedAt | timestamp | 아니오 | 사용자가 바꾼 기록 시간(2026-11-11, `setRecordedAt`). 있으면 앱이 createdAt 대신 시간 줄·통계에 쓴다 |
 | visibility | string | 예 | 처음엔 발행한 글을 따름. `public`·`private`, 공유 묶음 기록은 `members`(2026-11-13, 멤버만 읽음. listable은 늘 false) |
-| shareId | string | 아니오 | 공유 묶음 id(= 맨 위 기록 id, 2026-11-13). 공유를 시작하면 나무의 주인 기록에, 묶음 안에 새로 만든 기록에 적는다. 규칙은 이 값으로 `shares` 멤버에게 읽기를 연다 |
+| shareId | string | 아니오 | 공유 묶음 id(= 맨 위 기록 id, 2026-11-13). 공유를 시작하면 묶음의 주인 기록에, 묶음 안에 새로 만든 기록에 적는다. 규칙은 이 값으로 `shares` 멤버에게 읽기를 연다 |
 | moderation | string | 예 | `normal`, `review`, `removed` |
 | parentId | string | 아니오 | 상위 자료형 칸이 가리키는 내 블록 id(확인된 것만, 없으면 null). 발행·다시 발행·만들기 때 서버가 칸에서 뽑아 적는다. 상위 블록을 지울 때 자식을 찾는 데 쓴다(2026-11-09) |
 | originPostId | string | 아니오 | 처음 발행한 글. 글 없이 만든 블록(createBlock)이면 null. 그 글이 지워지면 null |

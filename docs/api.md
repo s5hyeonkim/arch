@@ -76,7 +76,7 @@
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
-| `deleteGroup` | 연결 화면 | 묶음(상위·하위 나무)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview? }`, 나무 안 어느 기록이든 맨 위로 올라가 전체. 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
+| `deleteGroup` | 연결 화면 | 묶음(상위·하위로 쌓인 블록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
@@ -283,11 +283,11 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 ## 공유 묶음 (2026-11-13)
 
-명세 "공유 묶음". 묶음 하나(맨 위 기록과 그 아래 나무)를 여럿이 같이 기록한다. 데이터는 db.md `shares`.
+명세 "공유 묶음". 묶음 하나(맨 위 기록과 그 위에 쌓인 기록)를 여럿이 같이 기록한다. 데이터는 db.md `shares`.
 
 | 함수 | 입력 | 하는 일 |
 |---|---|---|
-| `inviteToShare` | `{ rootId, handle, role }` | 주인만. `rootId`는 상위가 없고 하위가 있는 내 기록. 처음이면 `shares/{rootId}`를 만들고 나무의 내 기록에 `shareId`를 적는다(끝난 공유면 다시 연다). 닉네임(`@` 빼고 소문자)으로 찾아 `pending`과 `users/{uid}/shareInvites/{rootId}`를 쓴다. 이미 대기 중이면 역할만 바꾼다. 돌려줌 `{ rootId, invitee, role }` |
+| `inviteToShare` | `{ rootId, handle, role }` | 주인만. `rootId`는 상위가 없고 하위가 있는 내 기록. 처음이면 `shares/{rootId}`를 만들고 묶음의 내 기록에 `shareId`를 적는다(끝난 공유면 다시 연다). 닉네임(`@` 빼고 소문자)으로 찾아 `pending`과 `users/{uid}/shareInvites/{rootId}`를 쓴다. 이미 대기 중이면 역할만 바꾼다. 돌려줌 `{ rootId, invitee, role }` |
 | `respondShare` | `{ rootId, accept }` | 받은 사람. 초대를 지우고, 수락이면 `members`·`memberIds`에 넣는다. 돌려줌 `{ rootId, accepted, role }` |
 | `cancelShareInvite` | `{ rootId, uid }` | 주인. 대기 중 초대 취소 |
 | `setShareRole` | `{ rootId, uid, role }` | 주인. 멤버 역할 editor↔viewer |

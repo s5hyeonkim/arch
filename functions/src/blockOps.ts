@@ -379,7 +379,7 @@ export const deleteBlock = callable({}, async (request) => {
 export const MAX_GROUP_DELETE = 500;
 
 /**
- * 묶음(상위·하위 나무)의 기록 id들을 아래부터(깊은 것 먼저) 늘어놓는다. [rootId]에서 parentId를 따라 내려간다.
+ * 묶음(상위·하위로 쌓인 블록)의 기록 id들을 아래부터(깊은 것 먼저) 늘어놓는다. [rootId]에서 parentId를 따라 내려간다.
  * 순환이 있어도 한 번씩만. [blocks]는 내 기록의 id·parentId.
  */
 export function groupOrder(rootId: string, blocks: { id: string; parentId?: string | null }[]): string[] {
@@ -404,9 +404,9 @@ export function groupOrder(rootId: string, blocks: { id: string; parentId?: stri
 }
 
 /**
- * 묶음 지우기(2026-11-12): 상위·하위 나무 하나의 내 기록을 모두 지운다. [coreId]가 나무 안의 어느 기록이든 맨 위까지 올라가 그 나무 전체.
- * 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표 풀기, 버전·사진 지우기, 삭제 요청 기록)를 한다. 나무 안끼리는 상위를 떼지 않는다(모두 지우므로).
- * 나무 밖에서 이 기록들을 상위로 둔 기록은 없다(나무의 정의). 다른 묶음의 링크는 글자로 남는다(정리 작업).
+ * 묶음 지우기(2026-11-12): 상위·하위로 쌓인 묶음 하나의 내 기록을 모두 지운다. [coreId]가 묶음 안의 어느 기록이든 맨 위까지 올라가 그 묶음 전체.
+ * 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표 풀기, 버전·사진 지우기, 삭제 요청 기록)를 한다. 묶음 안끼리는 상위를 떼지 않는다(모두 지우므로).
+ * 묶음 밖에서 이 기록들을 상위로 둔 기록은 없다(묶음의 정의). 다른 묶음의 링크는 글자로 남는다(정리 작업).
  * 여러 batch로 나눠 쓰므로 중간에 멈추면 남은 것만 다시 부르면 된다(이미 지운 것은 건너뜀). 묶음 이름도 지운다.
  * preview면 지울 기록 수와 남의 글에 링크된 수만.
  */

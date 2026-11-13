@@ -4,7 +4,7 @@ import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import { groupOrder } from "./blockOps.js";
 
 /**
- * 공유 묶음(명세 "공유 묶음", 2026-11-13). 묶음 하나(맨 위 기록과 그 아래 나무)를 여럿이 같이 기록한다.
+ * 공유 묶음(명세 "공유 묶음", 2026-11-13). 묶음 하나(맨 위 기록과 그 위에 쌓인 기록)를 여럿이 같이 기록한다.
  *
  * `shares/{rootId}`: { rootId, ownerUid, name, members: {uid: "owner"|"editor"|"viewer"}, memberIds: [uid…],
  *   pending: {uid: "editor"|"viewer"}, ended?, createdAt, updatedAt }
@@ -104,7 +104,7 @@ async function membershipCount(db: Firestore, uid: string): Promise<number> {
   return agg.data().count;
 }
 
-/** 묶음 나무의 주인 기록에 shareId를 적는다(공유를 시작할 때). */
+/** 묶음의 주인 기록에 shareId를 적는다(공유를 시작할 때). */
 async function markTree(db: Firestore, ownerUid: string, rootId: string): Promise<number> {
   const mine = await db.collection("blocks").where("ownerId", "==", ownerUid).select("parentId").get();
   const ids = groupOrder(rootId, mine.docs.map((d) => ({ id: d.id, parentId: d.get("parentId") as string | null })));
@@ -129,7 +129,7 @@ async function privatizeMembersOnly(db: Firestore, rootId: string, uid: string |
 }
 
 /**
- * 닉네임으로 초대(주인만). 처음 초대하면 공유를 만든다(묶음 나무의 내 기록에 shareId).
+ * 닉네임으로 초대(주인만). 처음 초대하면 공유를 만든다(묶음 묶음의 내 기록에 shareId).
  * 입력 { rootId, handle, role }. 이미 대기 중이면 역할만 바꾼다.
  */
 export const inviteToShare = callable({ timeoutSeconds: 120 }, async (request) => {

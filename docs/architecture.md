@@ -117,9 +117,9 @@ data class IndexRow(
 | `FieldForm` + 빈 칸 4개, `FieldKind.Link` | `FieldType` sealed, `Link` 없음 | 크기를 타입이 강제, 명세에서 빠진 자료형 제거 |
 | 값이 전부 `String` | `FieldValue` sealed, 통화는 `Long` | 검증·필터·인덱스를 타입으로, 소수 오차 없음 |
 | `NoteFrame(photoKey?, blockId?)` | `Frame` sealed | 둘 중 하나만 차는 것을 타입이 보장. **진행(2026-11-10)**: local `StoredPost.frames`는 domain `Frame`(사진 캡션 포함). SNS UI는 `toNoteFrames()` 투영 |
-| `Post`, `Note`, `StoredPost` 세 벌 | `Post` 하나 + 화면용 `PostView` | 모델 중복 제거. **진행(2026-11-10)**: domain `Post`+`PostView`+data `PostRead`. 글 상세·피드는 `observe*Read`→`PostView`. 검색·카드 Compose는 당분간 `asModelPost`. visibility·moderation은 `StatusMapping` |
+| `Post`, `Note`, `StoredPost` 세 벌 | `Post` 하나 + 화면용 `PostView` | 모델 중복 제거. **진행(2026-11-12)**: domain `Post`+`PostView`+data `PostRead`/`ProfileRead`. 상세·피드·검색·담기·프로필 읽기는 `observe*Read`. 검색 매칭은 `SearchablePost`(+`searchPostReads`). 피드 카드·일부 Compose는 당분간 model `Post`. visibility·moderation은 `StatusMapping` |
 | `Post.rank`, `likedByMe` | 없앰, `PostView`에서 계산 | 랭킹은 보는 사람마다 다르다. local은 `PostView.rank`·반응 수를 뷰에만 둠 |
-| `Profile.posts` 전체 | 프로필과 글 목록 페이징 분리 | 끝없이 커지지 않게 |
+| `Profile.posts` 전체 | 프로필과 글 목록 페이징 분리 | 끝없이 커지지 않게. **진행(2026-11-12)**: 화면은 `ProfileRead.posts: List<PostRead>`. model `Profile`은 `asModelProfile` 투영 |
 | `tags`, `publishPost(body, tags)`, `MAX_LENGTH = 280` | 없앰. 댓글은 `Limits.COMMENT`(500) | 예전 단문 SNS의 흔적(2026-11-10) |
 
 키워드와 키 이름은 저장 전에 정규화합니다. 앞뒤 공백을 지우고, 유니코드 NFC로 맞추고, 영문은 소문자로 바꿉니다.
