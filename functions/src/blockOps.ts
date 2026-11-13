@@ -544,6 +544,75 @@ export const createBlock = callable({}, async (request) => {
   return { blockId: input.blockId, archiveNo };
 });
 
+/** 같은 기록 판정용 타이틀(앱 연결 화면과 같이: 띄어쓰기 빼고 소문자, NFC). */
+export function sameRecordTitle(title: string): string {
+  return title.normalize("NFC").replace(/\s+/g, "").toLowerCase();
+}
+
+/**
+ * 종류·타이틀 바꾸기(2026-11-14). 기록 편집에서 종류나 타이틀을 바꾸면 앱이 "같은 기록도 바꿀까요?"를 묻고 부른다.
+ * 입력 { blockId, keyword, title, all }. all이면 이 기록과 같은 기록(쓴 사람·종류·타이틀이 같은 것) 모두.
+ * 종류가 바뀌면 새 종류의 아카이브 번호를 다시 매긴다. 바꾼 이름이 이미 있으면 같은 기록으로 합쳐진다(이름 표는 가장 최근).
+ * 링크한 글의 요약도 고친다. 돌려줌 { changed, keyword, title }.
+ */
+export const renameRecord = callable({ timeoutSeconds: 120 }, async (request) => {
+  if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = request.auth.uid;
+  await rateLimit(uid, "renameRecord", [perMinute(20), perDay(300)]);
+  const data = (request.data ?? {}) as { blockId?: string; keyword?: unknown; title?: unknown; all?: unknown };
+  const { db, snap, author } = await requireEditableBlock(uid, data.blockId ?? "");
+  const keyword = typeof data.keyword === "string" ? data.keyword.trim() : "";
+  const kp = keywordProblem(keyword);
+  if (kp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId: snap.id, key: "@", problem: kp }] });
+  const title = typeof data.title === "string" ? data.title.trim() : "";
+  if (!title || [...title].length > 40) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId: snap.id, key: "title", problem: title ? "title_long" : "title_empty" }] });
+  }
+  const oldKeyword = snap.get("keyword") as string;
+  const oldTitle = snap.get("title") as string;
+  let targets = [snap];
+  if (data.all === true) {
+    const same = await db.collection("blocks").where("ownerId", "==", author).where("keyword", "==", oldKeyword).get();
+    targets = same.docs.filter((d) => sameRecordTitle(d.get("title") as string) === sameRecordTitle(oldTitle));
+    if (!targets.some((d) => d.id === snap.id)) targets.push(snap);
+  }
+  if (targets.length > 500) throw fail("failed-precondition", "too_many");
+  const keywordChanged = keyword !== oldKeyword;
+  let nextNo = keywordChanged ? await allocateArchiveNos(db, author, keyword, targets.length) : 0;
+  // 오래된 것부터 번호를 매기고, 이름 표는 가장 최근 것을 가리키게 한다.
+  const ms = (d: FirebaseFirestore.DocumentSnapshot) => (d.get("createdAt") as Timestamp | undefined)?.toMillis?.() ?? 0;
+  const ordered = [...targets].sort((a, b) => ms(a) - ms(b));
+  for (let i = 0; i < ordered.length; i += 200) {
+    const batch = db.batch();
+    for (const d of ordered.slice(i, i + 200)) {
+      await releaseName(db, batch, author, d.get("keyword") as string, d.get("title") as string, d.id);
+      batch.set(d.ref, {
+        keyword,
+        title,
+        titleKey: title,
+        ...(keywordChanged ? { archiveNo: nextNo++ } : {}),
+        version: ((d.get("version") as number) ?? 1) + 1,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    await batch.commit();
+  }
+  const newest = ordered[ordered.length - 1];
+  await db.collection("blockNames").doc(`${author}_${keyword}_${title}`).set({ blockId: newest.id, ownerId: author, keyword, title });
+  for (const d of ordered) {
+    await syncLinkedSummaries(db, d.id, {
+      keyword,
+      title,
+      ownerId: author,
+      preview: previewFields((d.get("fields") as PublishField[]) ?? []),
+      visibility: d.get("visibility"),
+      moderation: d.get("moderation") ?? "normal",
+      version: ((d.get("version") as number) ?? 1) + 1,
+    });
+  }
+  return { changed: ordered.length, keyword, title };
+});
+
 /** 기록 사진은 3장까지(2026-11-10). 첫 장이 대표 사진. */
 export const MAX_BLOCK_PHOTOS = 3;
 
