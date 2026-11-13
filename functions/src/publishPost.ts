@@ -16,9 +16,18 @@ type FieldType =
   /** 상위 자료형: 이 블록이 속한 블록 하나(2026-11-09). 값 모양은 블록 자료형과 같다. */
   | { kind: "parent" }
   /** 날짜(2026-11-10). 값은 `YYYY/MM/DD` 글자. */
-  | { kind: "date" };
+  | { kind: "date" }
+  /** 체크(2026-11-13): 값은 true/false. */
+  | { kind: "check" };
 
 /** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
+/** 체크 값(2026-11-13): true, "네", "true", "예", "y"(대소문자 무시)면 true, 나머지는 false. */
+export function checkValue(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") return ["네", "true", "예", "y", "yes", "o"].includes(value.trim().toLowerCase());
+  return false;
+}
+
 export function dateValue(value: unknown): string | null {
   // 기간(2026-11-11): `YYYY/MM/DD` 하루 또는 `YYYY/MM/DD~YYYY/MM/DD`. 끝은 `MM/DD`나 `DD`로 줄여 써도 된다.
   if (typeof value !== "string") return null;
@@ -69,6 +78,7 @@ export function storedFields(fields: PublishField[]): PublishField[] {
     }
     if (type.kind === "place") return { ...field, type: { kind: "place" }, value: placeValue(field.value) };
     if (type.kind === "date") return { ...field, type: { kind: "date" }, value: dateValue(field.value) };
+    if (type.kind === "check" || type.kind === "bool") return { ...field, type: { kind: "check" }, value: checkValue(field.value) };
     if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
     return field;
