@@ -130,3 +130,18 @@ test("가져오기 값 읽기", () => {
   assert.equal(importValue("date", "어제"), null);
   assert.equal(sameTitle(" 라프로익 10년 "), sameTitle("라프로익10년"));
 });
+
+test("가져오기: 칸에 종류를 따로 적으면(@종류 타이틀) 그 칸만 그 종류", () => {
+  const input = readImport({
+    levels: ["여행", "지역"],
+    fields: [{ key: "메모", type: { kind: "text" } }],
+    rows: [
+      { path: ["국내", { keyword: "도시", title: "부산" }], values: ["a"] },
+      { path: ["국내", "서울"], values: ["b"] },
+      { path: [{ keyword: "메모", title: "x" }, "y"], values: ["c"] },
+    ],
+  });
+  const plan = planImport(input, []);
+  assert.deepEqual(plan.blocks.map((b) => `${b.keyword}:${b.title}`), ["여행:국내", "도시:부산", "지역:서울"]);
+  assert.deepEqual(plan.skipped, [{ row: 3, reason: "key_is_level", key: "메모" }]);
+});

@@ -264,7 +264,7 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 |---|---|
 | `levels` | 계층 종류, 왼쪽이 부모. 1~8개, 키워드 규칙 |
 | `fields` | 항목 열. 30개까지. 자료형은 text·url·items·percent·number·score(max 5·6·10·100, 아니면 5)·money(code 세 글자, 없으면 KRW)·date·check |
-| `rows[].path` | 계층 칸 타이틀(40자까지). 빈 칸이면 그 단계를 건너뛴다. 값이 있는 가장 오른쪽 칸이 마지막 단계 |
+| `rows[].path` | 계층 칸 타이틀(40자까지). 빈 칸이면 그 단계를 건너뛴다. 값이 있는 가장 오른쪽 칸이 마지막 단계. 칸이 `{ keyword, title }`이면 그 칸만 그 종류(CSV 칸 `@종류 타이틀`). 상위 종류가 항목 이름과 같으면 그 줄은 `key_is_level` |
 | `rows[].values` | `fields` 순서의 값. 저장 모양 그대로(check는 true/false, items는 글자 목록, date는 `2026-10-03`·`2026/10/03`). `null`·`""`이면 그 줄에서 뺌 |
 | `rows[].at` | 선택. 기록 시간(밀리초, 2000년~지금+하루). 블록 `recordedAt` |
 | 위 단계 | 같은 상위 아래 같은 종류·타이틀(띄어쓰기 무시, 소문자)이 이번 가져오기나 이미 있는 내 기록에 있으면 다시 쓴다. 이미 있는 것이 여럿이면 하위가 있는 것 |
@@ -302,7 +302,7 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 | republishBlock · setBlockVisibility · setRecordedAt | 30 | 1,000 |
 | deleteBlock | 30 | 500 |
 | deleteGroup | 3 | 20 |
-| importBlocks | 3 | 30번, 그리고 **줄 수로 하루 1,000줄**(`importRows`, 한 번에 줄 수만큼 셈) |
+| importBlocks | 6 | 30번, 그리고 **줄 수로 하루 1,000줄**(`importRows`, 한 번에 줄 수만큼 셈) |
 | publishPost | 5 | 50 |
 | deletePost | 20 | 300 |
 | 댓글(트리거) | 10 | 200 |

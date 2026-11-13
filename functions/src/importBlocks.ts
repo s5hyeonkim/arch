@@ -20,7 +20,9 @@ const MAX_ITEMS = 30;
 const IMPORT_KINDS = new Set(["text", "url", "items", "percent", "number", "score", "money", "date", "check"]);
 
 export type ImportField = { key: string; type: { kind: string; max?: number; code?: string } };
-export type ImportRow = { path: string[]; values: unknown[]; at?: number };
+/** 경로 칸 하나. 계층 열 종류를 그 칸만 바꿀 수 있다(CSV 칸 `@종류 타이틀`, 내보내기에서 단계 종류가 섞일 때). */
+export type ImportStep = { keyword: string; title: string };
+export type ImportRow = { path: ImportStep[]; values: unknown[]; at?: number };
 export type ImportInput = { levels: string[]; fields: ImportField[]; rows: ImportRow[] };
 
 /** 이미 있는 내 기록(계층에 쓰는 종류만). */
@@ -77,7 +79,18 @@ export function readImport(data: unknown): ImportInput {
   }
   if (!Array.isArray(d.rows) || d.rows.length < 1 || d.rows.length > IMPORT_MAX_ROWS) throw bad("rows_shape");
   const rows: ImportRow[] = (d.rows as Record<string, unknown>[]).map((r) => {
-    const path = Array.isArray(r?.path) ? r.path.map((c) => (typeof c === "string" ? c.trim() : "")) : [];
+    const path: ImportStep[] = Array.isArray(r?.path)
+      ? r.path.map((c, i) => {
+        if (c && typeof c === "object") {
+          const o = c as { keyword?: unknown; title?: unknown };
+          const keyword = typeof o.keyword === "string" ? o.keyword.trim() : "";
+          const p = keywordProblem(keyword);
+          if (p) throw bad(p, keyword);
+          return { keyword, title: typeof o.title === "string" ? o.title.trim() : "" };
+        }
+        return { keyword: levels[i] ?? "", title: typeof c === "string" ? c.trim() : "" };
+      })
+      : [];
     const values = Array.isArray(r?.values) ? r.values : [];
     if (path.length !== levels.length || values.length > fields.length) throw bad("row_shape");
     const at = typeof r?.at === "number" ? r.at : undefined;
@@ -142,11 +155,14 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
 
   input.rows.forEach((row, index) => {
     const n = index + 1;
-    const steps = row.path.map((title, i) => ({ keyword: input.levels[i], title })).filter((s) => s.title);
+    const steps = row.path.filter((s) => s.title);
     if (steps.length === 0) return skipped.push({ row: n, reason: "path_empty" });
     const long = steps.find((s) => [...s.title].length > MAX_TITLE);
     if (long) return skipped.push({ row: n, reason: "title_long", key: long.keyword });
     if (!atOk(row.at, now)) return skipped.push({ row: n, reason: "time_bad" });
+    // 상위 칸 키(상위 종류)가 항목 이름과 같으면 한 기록에 같은 키가 둘
+    const upKey = steps.length > 1 ? steps[steps.length - 2].keyword : null;
+    if (upKey && input.fields.some((f) => f.key === upKey)) return skipped.push({ row: n, reason: "key_is_level", key: upKey });
 
     const values: PublishField[] = [];
     for (let i = 0; i < input.fields.length; i++) {
@@ -200,18 +216,18 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
 }
 
 /**
- * 가져오기 호출. 한 번 200줄, 하루 1,000줄, 1분 3번(명세).
+ * 가져오기 호출. 한 번 200줄, 하루 1,000줄, 1분 6번(1,000줄을 200줄씩 다섯 번에 나눠 보낼 수 있게).
  * 돌려줌 `{ created, reused, merged, skipped: [{ row, reason, key? }], rootIds }`.
  */
 export const importBlocks = callable({ timeoutSeconds: 120 }, async (request) => {
   if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
   const uid = request.auth.uid;
   const input = readImport(request.data);
-  await rateLimit(uid, "importBlocks", [perMinute(3), perDay(30)]);
+  await rateLimit(uid, "importBlocks", [perMinute(6), perDay(30)]);
   await rateLimit(uid, "importRows", [perDay(1000)], Date.now(), input.rows.length);
 
   const db = getFirestore();
-  const levelKeywords = [...new Set(input.levels)];
+  const levelKeywords = [...new Set([...input.levels, ...input.rows.flatMap((r) => r.path.map((p) => p.keyword))])].slice(0, 30);
   const snap = await db.collection("blocks").where("ownerId", "==", uid).where("keyword", "in", levelKeywords)
     .select("keyword", "title", "parentId").get();
   const parentIds = new Set(snap.docs.map((d) => d.get("parentId") as string | null).filter((p): p is string => !!p));
