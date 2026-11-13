@@ -29,8 +29,8 @@
 
 | 파일 | 내용 |
 |---|---|
-| `FieldRole.kt` | `enum Role { Sum, Average, Divisor, Count, Place, Goal, None }`, 근거 `enum RoleSource { User, Preset, Type, Name, Shape }`. 항목 식별 `FieldKey(keyword, key, unit)`: 통화가 다르면 다른 항목. `RoleGuess(role, source)`, `source`가 Name·Shape이면 "추정" |
-| `RoleRules.kt` | `infer(fieldKey, kind, values, prefs, preset)`: 사용자 → 종류 틀 → 자료형 → 이름 사전 → 값 모양. 이름 사전(예산·목표·계획 → Goal을 가격보다 먼저, 가격·비용·요금·…비·…료·거리·시간 → Sum, 점수·평점·별점 → Average, 박·인원·명 → Divisor, 메뉴·태그·동행 → Count)과 동의어 표(평점=별점=점수, 가격=금액)를 여기 둔다 |
+| `FieldRole.kt` | `enum Role { Sum, Average, Divisor, Count, Place, Goal, Period, None }`(Period는 기간, 2026-11-14), 근거 `enum RoleSource { User, Preset, Name, Type }`(값 모양 짐작은 없앰, 2026-11-14). 항목 식별 `FieldKey(keyword, key, unit)`: 통화나 만점이 다르면 다른 항목. `RoleGuess(role, source)`, `source`가 Name이면 "추정" |
+| `RoleRules.kt` | `infer(fieldKey, kind, prefs, preset)`: 사용자 → 종류 틀 → 이름 사전 → 자료형(2026-11-14 순서 바꿈). 이름 사전은 자료형과 맞을 때만(더하기·평균·나누기·목표는 숫자 자료형, 세기는 글자 자료형). 이름 사전(예산·목표·계획 → Goal을 가격보다 먼저, 가격·비용·요금·…비·…료·거리·시간 → Sum, 점수·평점·별점 → Average, 박·인원·명 → Divisor, 메뉴·태그·동행 → Count)과 동의어 표(평점=별점=점수, 가격=금액)를 여기 둔다 |
 | `Buckets.kt` | `unitFor(range)`, `bucketize(records, range, unit, zone)` → 구간 목록(빈 구간 포함, 시작·끝 시각) |
 | `Series.kt` | `cumulative`, `movingAverage(window)`, `relativeFrequency`(언급 중 %), `frequencyLines`(위 4개 + 그 밖, 빈 구간은 `null`로 끊김, 기록 2개 미만 구간 표시), `cumulativeFrequencyBars`, `periodFrequencyBars`, `distribution(scoreMax)` |
 | `MoreStats.kt` | `perUnit`(더하는 값 ÷ 나누는 값, 0·없음 제외), `revisits`(횟수 순 5위, 평균 간격, 평균 내는 값 첫→최근), `valueMap`(점 x·y·크기, 평균선, 칸), `preference`(자주 고른 값 TOP 5와 그 평균 값, 구간마다 처음/익숙 비율, 기준 = 타이틀 또는 세는 값), `groupAverage`(세는 값의 값마다 평균 내는 값, 리스트면 값마다 나눠 받음), `regionShare`(시·도/구·군 상대도수, 처음 간 지역), `goalProgress`(목표, 누적 꺾은선, %, 남음/넘음, 기간이 있으면 오늘 선과 예상 도착) |
@@ -75,7 +75,7 @@
 
 | 묶음 | 경우 |
 |---|---|
-| 역할 | 자료형만 / 이름만 / 값 모양만 / 사용자가 고친 것이 가장 먼저 / "숙박 예산"은 Goal / 처음 보는 이름 |
+| 역할 | 자료형만 / 이름만 / 이름이 자료형과 안 맞으면 자료형 / 사용자가 고친 것이 가장 먼저 / "숙박 예산"은 Goal / 숫자는 평균 / 체크는 세기 / 기간은 Period / 처음 보는 이름 |
 | 구간 | 빈 구간, 기간 경계(자정, 월요일), 하루짜리 기간 |
 | 상대도수 | 리스트 항목 합 100%, 기록 5개 미만이면 횟수 |
 | 빈도 꺾은선 | 위 4개 + 그 밖, 빈 구간 끊김, 구간 2개 미만이면 못 고름 |
