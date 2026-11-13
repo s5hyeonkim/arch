@@ -326,7 +326,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun closeFocus() = _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, hideOthers = false) }
 
-    fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전을 멈췄어요" else "다시 돌아요") }
+    fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
     fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "다른 기록을 보여요" else "다른 기록을 숨겼어요") }
@@ -334,7 +334,17 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
 
-    fun locate(id: String) = _state.update { it.copy(locate = id, focus = null, history = emptyList(), sheet = null, search = null, hideOthers = false) }
+    /** 위치 보기: 그 기록이 든 묶음 탭(홀로 포함)으로 옮겨 그 안에서 찾아 보인다(2026-11-14, 전에는 지금 탭 그대로). */
+    fun locate(id: String) = _state.update { s ->
+        val key = s.tabs.firstOrNull { t -> tabBlocks(s.graph, t.key)?.any { it.id == id } == true }?.key
+        val list = key?.let { tabBlocks(s.graph, it) }
+        val inTab = when {
+            key == null || list.isNullOrEmpty() -> s
+            s.tab == key && s.tabLayout != null -> s
+            else -> s.copy(tab = key, tabLayout = GraphLayout(ConnectionGraph(list)))
+        }
+        inTab.copy(locate = id, focus = null, history = emptyList(), sheet = null, search = null, hideOthers = false)
+    }
     fun located() = _state.update { it.copy(locate = null) }
     fun toastShown() = _state.update { it.copy(toast = null) }
 

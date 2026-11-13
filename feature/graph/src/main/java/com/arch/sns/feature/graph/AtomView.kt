@@ -217,7 +217,8 @@ fun AtomView(
             drawCircle(col, 8 * density, g.center)
         }
         val note = when {
-            atom.electrons.isEmpty() -> "칸이 없는 기록"
+            // 항목이 없으면 안내 대신 타이틀(2026-11-14).
+            atom.electrons.isEmpty() -> atom.core.title.trim().takeIf { it.isNotEmpty() }?.let { if (it.length > 24) it.take(23) + "…" else it }
             else -> null
         }
         note?.let {

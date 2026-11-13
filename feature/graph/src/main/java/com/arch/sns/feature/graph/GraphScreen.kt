@@ -149,7 +149,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(state)
 
-    // 시간: 전체 화면 회전은 원자 보기·찾기·가까이 확대·회전 멈춤이면 멈춘다. 흐르는 점은 계속.
+    // 시간: 전체 화면 회전은 원자 보기·찾기·가까이 확대·회전 멈춤이면 멈춘다.
+    // 회전 중지(2026-11-14)면 선 위를 흐르는 점까지 모두 멈춘다(점이 움직여 회전이 안 멈춘 것처럼 보였다).
     LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
@@ -159,7 +160,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     val s = current
                     val paused = !s.rotating || s.focus != null || s.search != null || levelOf(s.shown, camera) == Level.Close
                     if (!paused) simT.floatValue += dt
-                    flowT.floatValue += dt
+                    if (s.rotating) flowT.floatValue += dt
                     if (s.focus != null && s.rotating && s.edit == null) atomT.floatValue += dt
                 }
                 last = now
@@ -332,7 +333,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = if (hasRecords) 168.dp else 60.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 멈추기" else "다시 돌리기", !state.rotating, vm::toggleRotate)
+                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate)
                 if (atom != null) {
                     ViewButton(GraphIcons.Eye, if (state.hideOthers) "다른 기록 보이기" else "다른 기록 숨기기", state.hideOthers, vm::toggleHide)
                 }
