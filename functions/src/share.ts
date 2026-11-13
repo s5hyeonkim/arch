@@ -4,7 +4,7 @@ import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import { groupOrder } from "./blockOps.js";
 
 /**
- * 공유 묶음(명세 "공유 묶음", 2026-11-13). 묶음 하나(맨 위 기록과 그 위에 쌓인 기록)를 여럿이 같이 기록한다.
+ * 공유 묶음(명세 "공유 묶음", 2026-11-13). 묶음 하나(맨 위 기록과 그 아래 추가한 기록)를 여럿이 같이 기록한다.
  *
  * `shares/{rootId}`: { rootId, ownerUid, name, members: {uid: "owner"|"editor"|"viewer"}, memberIds: [uid…],
  *   pending: {uid: "editor"|"viewer"}, ended?, createdAt, updatedAt }
