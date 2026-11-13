@@ -41,13 +41,18 @@ import com.arch.sns.core.domain.graph.GraphBlock
  */
 
 private const val PREFS = "arch_graph"
-private const val SEEN = "sample_intro_seen"
 
-internal fun sampleIntroSeen(context: Context): Boolean =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SEEN, false)
+/**
+ * 본 적 있는지는 계정마다(2026-11-12). 예시 맨 위 기록 id(`sample_{uid}_japan`)로 기억한다.
+ * 예전엔 기기 하나에 한 번만 기억해서, 같은 폰에서 새 계정으로 가입하면 안내가 안 떴다.
+ */
+private fun seenKey(rootId: String) = "sample_intro_seen:$rootId"
 
-internal fun markSampleIntroSeen(context: Context) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SEEN, true).apply()
+internal fun sampleIntroSeen(context: Context, rootId: String): Boolean =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(seenKey(rootId), false)
+
+internal fun markSampleIntroSeen(context: Context, rootId: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(seenKey(rootId), true).apply()
 }
 
 /** 예시 기록의 맨 위(상위 없는 것). 없으면 null. */

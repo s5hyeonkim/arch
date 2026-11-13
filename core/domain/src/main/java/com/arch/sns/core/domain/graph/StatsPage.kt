@@ -106,6 +106,7 @@ object StatsPage {
     /** 키 이름이 [key]인 리스트·텍스트 값들(쉼표로 나눔). */
     fun wordsOf(block: GraphBlock, key: String): List<String> {
         val v = block.wire.firstOrNull { (it["key"] as? String)?.trim() == key }?.get("value") ?: return emptyList()
+        if (v is Boolean) return listOf(GraphWire.checkText(v))
         val raw = if (v is List<*>) v.map { it?.toString().orEmpty() } else v.toString().split(',')
         return raw.map { it.trim() }.filter { it.isNotEmpty() }
     }

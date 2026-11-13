@@ -281,10 +281,10 @@ private fun Mini(items: List<Triple<String, String, Color>>, columns: Int = item
 }
 
 @Composable
-private fun Big(label: String, value: String, unit: String) {
+private fun Big(label: String, value: String, unit: String, size: Int = 32) {
     Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
         Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp, bottom = 5.dp))
-        Text(value, color = Paper.ink, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value, color = Paper.ink, fontSize = size.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(unit, color = Paper.sub, fontSize = 14.sp, modifier = Modifier.padding(start = 3.dp, bottom = 5.dp))
     }
 }
@@ -331,12 +331,17 @@ private fun SameBody(recs: List<GraphBlock>, prev: List<GraphBlock>, range: Stat
                 val vs = pf?.let { f.average - it.average }
                 if (vs != null && abs(vs) > 1e-9) CardHead(f.key, "이전 기간 평균보다 ${if (vs > 0) "▲" else "▼"} ${num(abs(vs), f.unit)}", if (vs > 0) Up else Down)
                 else CardHead(f.key, "${f.points.size}번 기록")
-                Big("평균", num(f.average), f.unit)
+                // 가격처럼 더하는 값(통화, 또는 이름이 가격·금액·비용…인 숫자)은 평균 옆에 합계도 크게(2026-11-12).
+                val summable = f.kind == "money" || isPriceKey(f.key)
+                if (summable) Row(Modifier.fillMaxWidth()) {
+                    Box(Modifier.weight(1f)) { Big("평균", num(f.average), f.unit, size = 24) }
+                    Box(Modifier.weight(1f)) { Big("합계", num(f.total), f.unit, size = 24) }
+                } else Big("평균", num(f.average), f.unit)
                 val ch = delta(f.change, f.unit)
                 Mini(
-                    if (f.kind == "money") listOf(
+                    if (summable) listOf(
                         Triple("최고", num(f.max, f.unit), Paper.ink), Triple("최저", num(f.min, f.unit), Paper.ink),
-                        Triple("합계", num(f.total, f.unit), Paper.ink), Triple("처음 → 마지막", ch.first, ch.second),
+                        Triple("처음 → 마지막", ch.first, ch.second), Triple("기록", "${f.points.size}번", Paper.ink),
                     ) else listOf(
                         Triple("최고", num(f.max, f.unit), Paper.ink), Triple("최저", num(f.min, f.unit), Paper.ink),
                         Triple("처음 → 마지막", ch.first, ch.second), Triple("기록", "${f.points.size}번", Paper.ink),
@@ -637,11 +642,17 @@ private fun KindBody(block: GraphBlock, recs: List<GraphBlock>, key: String?, on
         }
         if (rows.size > 12) Text("외 ${rows.size - 12}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    if (isMoneyUnit(k.unit)) StatCard {
+    if (isMoneyUnit(k.unit) || isPriceKey(k.key)) StatCard {
         CardHead("${k.key} 합계", num(rows.sumOf { it.total }, k.unit))
         Spacer(Modifier.height(4.dp))
         val bySum = rows.sortedByDescending { it.total }.take(5)
         val most = bySum.first().total.takeIf { it > 0 } ?: 1.0
         bySum.forEachIndexed { i, r -> RankRow(i + 1, r.title, num(r.total, k.unit), (r.total / most).toFloat(), { onOpen(r.latestId) }, ConnectionGraph.normalize(r.title) == me) }
     }
+}
+
+/** 이름이 가격 같은 숫자 항목(통화 자료형이 아니어도 합계를 보여 준다, 2026-11-12). */
+internal fun isPriceKey(key: String): Boolean {
+    val k = key.replace(" ", "")
+    return listOf("가격", "금액", "비용", "요금", "값", "가격(원)", "지출", "결제").any { k.contains(it) } || k.endsWith("비") || k.endsWith("료")
 }

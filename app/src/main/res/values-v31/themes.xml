@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12+: 앱을 열 때 바탕(#FBF9F6) 가운데에 아치 로고 -->
+    <!-- Android 12+: 앱을 열 때 밤하늘(#0B1020, 연결 화면 캔버스와 같은 남색) 가운데에 흰빛 아치 로고(2026-11-12). 창 바탕은 그대로 #FBF9F6 -->
     <style name="Theme.Arch" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/arch_ground</item>
-        <item name="android:windowSplashScreenBackground">@color/arch_ground</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="android:windowSplashScreenBackground">@color/arch_night</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo_night</item>
     </style>
 </resources>

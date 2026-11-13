@@ -38,7 +38,8 @@ sealed interface AtomTap {
 
 /**
  * 원자 보기(명세 "블록 하나 (원자 보기)"). 핵 = 블록, 전자 = 칸(보어 껍질, 한 바퀴 20초 × n),
- * 바깥 궤도 = 상위·하위·링크한 블록(한 바퀴 150초). 상위·하위 곡선은 핵에서, 링크는 그 칸 전자에서.
+ * 바깥 궤도 = 상위·하위·링크한 블록·이 블록을 링크한 블록(한 바퀴 150초). 상위·하위 곡선은 핵에서, 링크는 그 칸 전자에서,
+ * 가리켜진 링크는 그 기록에서 핵 가장자리로 점선과 화살촉(2026-11-13).
  * [topPad]·[bottomPad]는 카드와 시간 줄·편집 칸을 피할 px.
  */
 @Composable
@@ -139,17 +140,37 @@ fun AtomView(
             val at = g.outer[i]
             val oc = GraphColors.keyword(o.block.keyword)
             val near = o.electron?.let { g.electrons.getOrNull(it)?.first } ?: g.center
+            // 가리켜진 링크(2026-11-13): 그 기록에서 핵 가장자리까지 점선, 핵 쪽에 작은 화살촉.
+            val coreR = (if (hasCover) 34f else 14f) * density
+            val edge = run {
+                val dx = at.x - g.center.x; val dy = at.y - g.center.y
+                val d = hypot(dx, dy).coerceAtLeast(1f)
+                Offset(g.center.x + dx / d * coreR, g.center.y + dy / d * coreR)
+            }
             val (from, to) = when (o.kind) {
                 OuterKind.Parent -> at to g.center
                 OuterKind.Child -> g.center to at
                 OuterKind.Link -> at to near
+                OuterKind.Backlink -> at to edge
             }
-            curve(from, to, if (o.kind == OuterKind.Link) -0.24f else 0.16f, false, if (o.kind == OuterKind.Child) col else oc, flowT.value, i * 7 + 3, motion, 0.32f)
+            val back = o.kind == OuterKind.Backlink
+            curve(from, to, if (o.kind == OuterKind.Link || back) -0.24f else 0.16f, false, if (o.kind == OuterKind.Child) col else oc, flowT.value, i * 7 + 3, motion, if (back) 0.45f else 0.32f, dashed = back)
+            if (back) {
+                // 화살촉: 핵 가장자리에서 바깥쪽으로 벌어진 두 선.
+                val dx = at.x - edge.x; val dy = at.y - edge.y
+                val d = hypot(dx, dy).coerceAtLeast(1f)
+                val ux = dx / d; val uy = dy / d
+                val len = 7f * density; val wid = 4f * density
+                val base = Offset(edge.x + ux * len, edge.y + uy * len)
+                val ac = GraphColors.edge.copy(alpha = 0.7f)
+                drawLine(ac, edge, Offset(base.x - uy * wid, base.y + ux * wid), 1.2f * density)
+                drawLine(ac, edge, Offset(base.x + uy * wid, base.y - ux * wid), 1.2f * density)
+            }
             drawCircle(Brush.radialGradient(listOf(oc.copy(alpha = 0.4f), oc.copy(alpha = 0f)), center = at, radius = 14 * density), 14 * density, at)
             drawCircle(oc, 4.5f * density, at)
             val below = at.y >= cy - 4 * density
             // 링크 상대는 이름표가 비어 있을 수 있다(같은 묶음, 2026-11-12): 그때는 타이틀만.
-            val rel = o.label.takeIf { it.isNotBlank() }?.let { measurer.measure(it, subStyle.copy(color = if (o.kind == OuterKind.Link) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold)) }
+            val rel = o.label.takeIf { it.isNotBlank() }?.let { measurer.measure(it, subStyle.copy(color = if (o.kind == OuterKind.Link || o.kind == OuterKind.Backlink) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold)) }
             val relH = rel?.size?.height ?: 0
             val name = measurer.measure(o.block.title.take(18), titleStyle)
             val ty = if (below) at.y + 10 * density else at.y - 10 * density - relH - name.size.height

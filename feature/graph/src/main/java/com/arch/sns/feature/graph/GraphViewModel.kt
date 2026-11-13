@@ -70,6 +70,10 @@ data class EditDraft(
     val initial: Pair<String, List<EditRow>>? = null,
     /** 기록 사진(3장까지, 첫 장이 대표, 2026-11-10). */
     val photos: List<PhotoSlot> = emptyList(),
+    /** 종류·타이틀을 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-14). */
+    val renameAsk: Int? = null,
+    /** 물음에 답한 것: true 같은 기록 모두, false 이 기록만. */
+    val renameAll: Boolean? = null,
     /** 편집을 열 때의 사진 경로(바꿨을 때만 서버에 보낸다). */
     val initialPhotos: List<String> = emptyList(),
     /** 기록 편집에서 종류 색 줄을 펼쳤는가(2026-11-10). */
@@ -277,6 +281,17 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun closeStats() = _state.update { it.copy(stats = null) }
 
     /** 탭 고르기(2026-11-11). null이면 전체. 같은 탭을 다시 누르면 전체로. */
+    fun showToast(text: String) = _state.update { it.copy(toast = text) }
+
+    /** 이 기록이 든 묶음 탭을 연다(CSV 가져오기 뒤, 2026-11-13). 아직 목록에 없으면 false. */
+    fun selectGroupOf(blockId: String): Boolean {
+        val s = _state.value
+        if (s.graph.blocks.none { it.id == blockId }) return false
+        val tab = s.tabs.firstOrNull { t -> t.key != FIELD_TAB && tabBlocks(s.graph, t.key)?.any { it.id == blockId } == true } ?: return true
+        if (s.tab != tab.key) selectTab(tab.key)
+        return true
+    }
+
     fun selectTab(key: String?) = _state.update { s ->
         val k = key?.takeIf { it != s.tab }
         val list = k?.let { tabBlocks(s.graph, it) }
@@ -397,6 +412,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 기록 편집 양식의 동작(새 기록 화면과 같은 양식, 2026-11-10). 종류는 고치지 않는다. */
     internal val form: RecordForm = object : RecordForm {
         override fun setTitle(v: String) = editTitle(v)
+        // 종류도 고칠 수 있다(2026-11-14). 저장할 때 같은 기록이 더 있으면 함께 바꿀지 묻는다.
+        override fun setKeyword(v: String) = updateEdit { it.copy(keyword = v.trim().removePrefix("@"), error = null, errorKey = null) }
         override fun setKey(i: Int, v: String) = editKey(i, v)
         override fun setText(i: Int, v: String) = editText(i, v)
         override fun setRow(i: Int, value: EditRow) = editRow(i, value)
@@ -490,10 +507,24 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             return
         }
         val fields = d.rows.filterNot { it.isEmptyPlaceSlot }.mapNotNull { r -> wireOf(r, s.graph) }
-        updateEdit { it.copy(saving = true, error = null) }
+        // 종류·타이틀 바꾸기(2026-11-14): 같은 기록이 더 있으면 먼저 묻는다.
+        val orig = if (d.isNew) null else s.graph.byId[d.blockId]
+        val renamed = orig != null && (d.keyword.trim() != orig.keyword || d.title.trim() != orig.title)
+        val sameCount = if (orig == null) 0 else s.graph.blocks.count { it.keyword == orig.keyword && ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(orig.title) }
+        if (renamed && sameCount > 1 && d.renameAll == null) {
+            updateEdit { it.copy(renameAsk = sameCount) }
+            return
+        }
+        updateEdit { it.copy(saving = true, error = null, renameAsk = null) }
         viewModelScope.launch {
             val result = if (d.isNew) {
                 repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, photos = d.photoPaths)
+            } else if (renamed && orig != null) {
+                // 칸·사진은 예전 이름으로 먼저 저장하고, 이름은 renameRecord가 같은 기록과 함께 바꾼다.
+                when (val r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })) {
+                    is GraphWriteResult.Ok -> repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = d.renameAll == true)
+                    is GraphWriteResult.Err -> r
+                }
             } else {
                 repo.republish(d.blockId, d.title.trim(), fields, d.photoPaths.takeIf { it != d.initialPhotos })
             }
@@ -519,6 +550,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             }
         }
     }
+
+    /** 같은 기록도 바꿀지 답하고 저장을 이어 간다. */
+    fun saveRename(all: Boolean) {
+        updateEdit { it.copy(renameAsk = null, renameAll = all) }
+        save()
+        updateEdit { it.copy(renameAll = null) }
+    }
+
+    fun cancelRename() = updateEdit { it.copy(renameAsk = null) }
 
     private fun updateEdit(f: (EditDraft) -> EditDraft) = _state.update { s -> s.edit?.let { s.copy(edit = f(it)) } ?: s }
     private fun updateRow(i: Int, f: (EditRow) -> EditRow) = updateEdit { d ->
@@ -580,6 +620,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                     "value" to r.pairs.filter { it.first.isNotBlank() }.map { mapOf("k" to it.first.trim(), "v" to it.second.trim()) }.ifEmpty { null },
                 )
                 "money" -> GraphWire.moneyField(key, r.code, if (r.text.isBlank()) null else GraphWire.moneyFromText(r.code, r.text))
+                // 체크(2026-11-13): 빈 글자도 아니요(false)로 저장.
+                "check" -> GraphWire.field(key, "check", GraphWire.checkOf(r.text))
                 in GraphWire.editableKinds -> GraphWire.field(key, r.kind, if (r.text.isBlank()) null else GraphWire.valueFromText(r.kind, r.text))
                 else -> r.original?.let { it + ("key" to key) }
             }

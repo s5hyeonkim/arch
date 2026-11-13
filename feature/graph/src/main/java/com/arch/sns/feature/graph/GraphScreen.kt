@@ -70,16 +70,57 @@ fun GraphRoute(
     onFocusConsumed: () -> Unit = {},
     topBar: @Composable (onNewBlock: () -> Unit) -> Unit,
     placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
+    /** + 메뉴의 [CSV로 추가](2026-11-13). */
+    onImportCsv: () -> Unit = {},
+    /** CSV 가져오기를 마치고 돌아왔을 때 이 기록의 묶음 탭을 연다. */
+    groupRequest: String? = null,
+    onGroupConsumed: () -> Unit = {},
 ) {
     val vm = viewModel<GraphViewModel>(factory = viewModelFactory { initializer { GraphViewModel(repository) } })
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(focusRequest) {
         focusRequest?.let { vm.open(it); onFocusConsumed() }
     }
+    // 가져온 기록이 목록에 들어오면 그 묶음 탭으로(들어오기 전이면 기다린다).
+    LaunchedEffect(groupRequest, state.graph) {
+        groupRequest?.let { if (vm.selectGroupOf(it)) onGroupConsumed() }
+    }
+    var addMenu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var exportText by remember { mutableStateOf("") }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(exportText.toByteArray(Charsets.UTF_8)) } != null }.getOrDefault(false)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.showToast(if (ok) "CSV로 저장했어요" else "저장하지 못했어요") }
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalGraphPlaceSearch provides placeSearch) {
     Column(Modifier.fillMaxSize().background(GraphColors.canvas)) {
         // 전체 화면이면 상단 바를 가리고 캔버스가 상태 표시줄 아래부터 쓴다.
-        if (!state.immersive) topBar { onNewBlock(null) }
+        if (!state.immersive) Box {
+            topBar { addMenu = true }
+            // + 메뉴(2026-11-13): 새 기록 · CSV로 추가 · CSV로 내보내기(지금 탭, 전체면 모두)
+            Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp)) {
+                androidx.compose.material3.DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("새 기록") }, onClick = { addMenu = false; onNewBlock(null) })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("CSV로 추가") }, onClick = { addMenu = false; onImportCsv() })
+                    val blocks = state.tab?.let { tabBlocks(state.graph, it) } ?: state.graph.blocks
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(if (state.tab != null) "CSV로 내보내기 · 이 묶음" else "CSV로 내보내기 · 전체") },
+                        enabled = blocks.isNotEmpty(),
+                        onClick = {
+                            addMenu = false
+                            exportText = com.arch.sns.core.domain.graph.CsvExport.of(blocks)
+                            val name = state.tab?.let { t -> state.tabs.firstOrNull { it.key == t }?.name } ?: "아치_전체"
+                            exportLauncher.launch("${name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.csv")
+                        },
+                    )
+                }
+            }
+        }
         GraphScreen(state, vm, author, onNewBlock, Modifier.weight(1f).then(if (state.immersive) Modifier.statusBarsPadding() else Modifier))
     }
     }
@@ -206,7 +247,6 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
 
     Box(modifier.fillMaxSize().onSizeChanged { size = it.width.toFloat() to it.height.toFloat() }) {
         val atom = atomOf(state)
-        val searchView = state.search?.let { searchViewOf(state.graph, it) }
         when {
             atom != null -> {
                 val records = state.graph.sameRecords(atom.core).takeIf { state.edit == null }.orEmpty()
@@ -253,22 +293,11 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
                 Hud("상위 $up · 하위 $down · 링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) " · 숨김" else "", Modifier.align(Alignment.BottomStart))
             }
-            searchView != null || state.search != null -> {
-                if (searchView != null) {
-                    SearchCanvas(
-                        view = searchView,
-                        graph = state.graph,
-                        flowT = flowT,
-                        motion = motion,
-                        topPad = 110 * density,
-                        onGroup = vm::pickGroup,
-                        onBlock = vm::open,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(Color(0xFF0B1020)))
-                }
-                SearchBar(state.search ?: SearchState(), vm::query, vm::searchBack, vm::closeSearch, Modifier.padding(12.dp).fillMaxWidth())
+            state.search != null -> {
+                // 찾기(2026-11-14): 종류만 먼저 보이고 단계마다 누르던 별 모양 대신, 기록마다 종류와 타이틀을 목록으로.
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B1020)))
+                SearchResults(state.graph, state.search.query, vm::open, Modifier.fillMaxSize().padding(top = 76.dp))
+                SearchBar(state.search, vm::query, vm::searchBack, vm::closeSearch, Modifier.padding(12.dp).fillMaxWidth())
             }
             state.loading -> Unit
             state.graph.blocks.isEmpty() -> EmptyState({ onNewBlock(null) }, Modifier.align(Alignment.Center))
@@ -315,13 +344,15 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
             }
         }
         // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
-        var introSeen by remember { mutableStateOf(sampleIntroSeen(context)) }
-        val sample = if (!introSeen && !state.loading && state.focus == null && state.edit == null) sampleRoot(state.graph) else null
+        // 계정마다 한 번(2026-11-12): 예시 맨 위 기록 id로 기억한다.
+        val root = if (!state.loading) sampleRoot(state.graph) else null
+        var introSeen by remember(root?.id) { mutableStateOf(root?.let { sampleIntroSeen(context, it.id) } ?: true) }
+        val sample = root?.takeIf { !introSeen && state.focus == null && state.edit == null }
         if (sample != null) {
             SampleIntro(
                 sample,
-                onShow = { markSampleIntroSeen(context); introSeen = true; vm.open(sample.id) },
-                onSkip = { markSampleIntroSeen(context); introSeen = true },
+                onShow = { markSampleIntroSeen(context, sample.id); introSeen = true; vm.open(sample.id) },
+                onSkip = { markSampleIntroSeen(context, sample.id); introSeen = true },
             )
         }
         state.alert?.let { msg ->

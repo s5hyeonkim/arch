@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="arch_ground">#FBF9F6</color>
+    <!-- 첫 화면·시작 화면 밤하늘(2026-11-12) -->
+    <color name="arch_night">#0B1020</color>
 </resources>

@@ -249,12 +249,21 @@ internal fun DrawScope.curve(
     seed: Int,
     motion: Boolean,
     alpha: Float,
+    /** 점선(가리켜진 링크, 2026-11-13). */
+    dashed: Boolean = false,
 ) {
     val mx = (from.x + to.x) / 2
     val my = (from.y + to.y) / 2
     val c = Offset(mx - (to.y - from.y) * bend, my + (to.x - from.x) * bend)
     val path = Path().apply { moveTo(from.x, from.y); quadraticTo(c.x, c.y, to.x, to.y) }
-    drawPath(path, if (hot) color.copy(alpha = 0.9f) else GraphColors.edge.copy(alpha = alpha), style = Stroke(if (hot) 1.6f * density else 1f * density))
+    drawPath(
+        path,
+        if (hot) color.copy(alpha = 0.9f) else GraphColors.edge.copy(alpha = alpha),
+        style = Stroke(
+            if (hot) 1.6f * density else 1f * density,
+            pathEffect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f * density, 5f * density)) else null,
+        ),
+    )
     if (!motion) return
     val phase = ((seed * 0.6180339f) % 1f)
     val u = ((flowT / 3f + phase) % 1f)

@@ -78,6 +78,7 @@ internal val NEW_BLOCK_KINDS = listOf(
     "percent" to "백분율",
     "money" to "통화",
     "date" to "기간",
+    "check" to "체크",
     "score" to "점수",
     "place" to "장소",
     "table" to "테이블",
@@ -109,6 +110,8 @@ internal data class RecordFormState(
     val keywordColorIndex: Int = 0,
     val showColor: Boolean = false,
     val keywordLocked: Boolean = false,
+    /** 기록 편집에서 종류를 고칠 수 있게(2026-11-14). 잠긴 상태에서도 글자 칸을 연다(후보 목록은 없음). */
+    val keywordEditable: Boolean = false,
 )
 
 /** 기록 양식의 동작. 새 기록 뷰모델과 연결 화면 뷰모델(편집)이 각자 구현한다. */
@@ -403,7 +406,10 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             LabeledLine("종류", trailing = if (state.keywordLocked) null else "필수", bad = d.errorKey == "@") {
                 Text("@", color = if (d.keyword.isBlank()) Paper.sub else Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 // 이미 있는 기록을 고칠 때는 종류를 바꾸지 않는다(글자만).
-                if (state.keywordLocked) Text(d.keyword, color = Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp))
+                if (state.keywordLocked && state.keywordEditable) Box(Modifier.weight(1f)) {
+                    Input(d.keyword, "예: 맛집", vm::setKeyword, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), hintSize = 14.sp)
+                }
+                else if (state.keywordLocked) Text(d.keyword, color = Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp))
                 else Box(Modifier.weight(1f)) {
                     Input(d.keyword, "예: 맛집", vm::setKeyword, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(true) }, hintSize = 14.sp)
                 }
@@ -979,7 +985,7 @@ private val KIND_GROUPS = listOf(
     "글자" to listOf("text", "items", "url"),
     "숫자" to listOf("number", "percent", "score", "money"),
     // 장소는 자료형 판에서 뺐다(2026-11-11): 상위 아래 장소 줄로만 넣는다.
-    "그 밖" to listOf("date", "table"),
+    "그 밖" to listOf("date", "table", "check"),
 )
 private val KIND_INFO = mapOf(
     "text" to ("Aa" to "헤르만 헤세"),
@@ -992,6 +998,7 @@ private val KIND_INFO = mapOf(
     "date" to ("◷" to "2025/04/03~04/05"),
     "place" to ("⌖" to "경복궁"),
     "table" to ("▦" to "크기 = M"),
+    "check" to ("☑" to "네 / 아니요"),
 )
 
 @Composable

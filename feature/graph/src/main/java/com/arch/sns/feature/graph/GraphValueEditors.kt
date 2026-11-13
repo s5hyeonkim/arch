@@ -62,10 +62,34 @@ internal fun ExtraValueEditor(
         "score" -> ScoreEditor(row, onRow, onFocus)
         "place" -> PlaceEditor(row, onRow, onFocus, recent)
         "table" -> TableEditor(row, onRow, onFocus)
+        "check" -> CheckEditor(row, onRow, onFocus)
     }
 }
 
-internal fun isExtraKind(kind: String) = kind == "score" || kind == "place" || kind == "table"
+internal fun isExtraKind(kind: String) = kind == "score" || kind == "place" || kind == "table" || kind == "check"
+
+/**
+ * 체크 칸(2026-11-13): 글자 칸 대신 누르면 켜지고 꺼지는 상자 하나와 "네"/"아니요". 값은 줄의 글자("네"/"아니요")로 둔다.
+ * 처음(빈 글자)은 아니요.
+ */
+@Composable
+private fun CheckEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {
+    val on = com.arch.sns.core.domain.graph.GraphWire.checkOf(row.text)
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp))
+            .clickable { onFocus(); onRow(row.copy(text = if (on) "아니요" else "네")) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                .then(if (on) Modifier.background(Paper.accentInk) else Modifier.border(1.5.dp, Color(0xFFB9B4AC), RoundedCornerShape(6.dp))),
+            contentAlignment = Alignment.Center,
+        ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        Spacer(Modifier.width(8.dp))
+        Text(if (on) "네" else "아니요", color = if (on) Paper.ink else Paper.sub, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
 
 @Composable
 private fun ScoreEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {

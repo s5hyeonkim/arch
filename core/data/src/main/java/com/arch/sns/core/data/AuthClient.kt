@@ -59,6 +59,21 @@ interface AuthClient {
 
     suspend fun continueSample(): AuthResult
 
+    /**
+     * 이메일 인증(2026-11-12). 이메일·비밀번호로 가입했는데 아직 메일 링크를 누르지 않았으면 true.
+     * Google 가입, 기기 안 계정(memory·local), 에뮬레이터는 늘 false.
+     */
+    fun needsEmailVerification(): Boolean = false
+
+    /** 인증 메일을 (다시) 보낸다. 성공하면 null, 아니면 오류 코드. */
+    suspend fun sendEmailVerification(): String? = null
+
+    /** 서버에서 인증 여부를 다시 읽는다(토큰도 새로 받아 서버 함수가 확인된 걸 보게). 확인됐으면 true. */
+    suspend fun refreshEmailVerified(): Boolean = true
+
+    /** 비밀번호 재설정 메일. 성공하면 null, 아니면 오류 코드. */
+    suspend fun sendPasswordReset(email: String): String? = "provider_unavailable"
+
     /** 계정 삭제 전에 같은 계정으로 다시 로그인한다. */
     suspend fun confirmSignIn(activity: Activity?, email: String, password: String): AuthResult
 
@@ -397,6 +412,48 @@ class FirebaseAuthClient(
         return local.continueSample()
     }
 
+    override fun needsEmailVerification(): Boolean {
+        if (BuildConfig.BACKEND == "emulator") return false
+        val user = auth.currentUser ?: return false
+        val byPassword = user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+        val byOther = user.providerData.any { it.providerId == "google.com" || it.providerId == "apple.com" }
+        return byPassword && !byOther && !user.isEmailVerified
+    }
+
+    override suspend fun sendEmailVerification(): String? {
+        val user = auth.currentUser ?: return "unauthenticated"
+        return try {
+            auth.setLanguageCode("ko")
+            user.sendEmailVerification().await()
+            null
+        } catch (error: Exception) {
+            authCode(error)
+        }
+    }
+
+    override suspend fun refreshEmailVerified(): Boolean {
+        val user = auth.currentUser ?: return false
+        return try {
+            user.reload().await()
+            val fresh = auth.currentUser ?: return false
+            if (fresh.isEmailVerified) fresh.getIdToken(true).await()
+            fresh.isEmailVerified
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override suspend fun sendPasswordReset(email: String): String? {
+        val normalized = normalizeEmail(email) ?: return "email_invalid"
+        return try {
+            auth.setLanguageCode("ko")
+            auth.sendPasswordResetEmail(normalized).await()
+            null
+        } catch (error: Exception) {
+            authCode(error)
+        }
+    }
+
     override fun saveProfile(id: String, name: String, handle: String, bio: String, photoPath: String?) {
         local.saveProfile(id, name, handle, bio, photoPath)
     }
@@ -421,6 +478,8 @@ class FirebaseAuthClient(
         return try {
             if (create) {
                 auth.createUserWithEmailAndPassword(normalized, password).await()
+                // 가입하면 바로 인증 메일(실패해도 확인 화면에서 다시 보낼 수 있다).
+                runCatching { sendEmailVerification() }
             } else {
                 auth.signInWithEmailAndPassword(normalized, password).await()
             }
@@ -447,11 +506,14 @@ class FirebaseAuthClient(
     }
 }
 
-private fun authCode(error: Exception): String = when (error) {
-    is FirebaseAuthUserCollisionException -> "email_taken"
-    is FirebaseAuthWeakPasswordException -> "password_short"
-    is FirebaseAuthInvalidCredentialsException -> "wrong_password"
-    is FirebaseAuthInvalidUserException -> "unknown_email"
+private fun authCode(error: Exception): String = when {
+    // 콘솔 비밀번호 정책(2026-11-12: 대·소문자, 숫자, 특수문자, 8자 이상)에 어긋남. 하위 예외보다 먼저 본다.
+    (error as? com.google.firebase.auth.FirebaseAuthException)?.errorCode == "ERROR_PASSWORD_DOES_NOT_MEET_REQUIREMENTS" -> "password_policy"
+    error is com.google.firebase.FirebaseTooManyRequestsException -> "too_many_requests"
+    error is FirebaseAuthUserCollisionException -> "email_taken"
+    error is FirebaseAuthWeakPasswordException -> "password_short"
+    error is FirebaseAuthInvalidCredentialsException -> "wrong_password"
+    error is FirebaseAuthInvalidUserException -> "unknown_email"
     else -> "auth_failed"
 }
 

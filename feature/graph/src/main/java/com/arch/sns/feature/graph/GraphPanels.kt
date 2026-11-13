@@ -54,14 +54,14 @@ import java.time.ZoneId
 
 /** 밝은 테마의 판(카드, 시트, 편집 칸) 색. */
 internal object Paper {
-    val bg = Color(0xFFFBF9F6)
+    val bg = com.arch.sns.core.designsystem.ArchColors.paper
     val white = Color(0xFFFFFFFF)
-    val ink = Color(0xFF1B1C1A)
+    val ink = com.arch.sns.core.designsystem.ArchColors.ink
     val sub = Color(0xFF6B6862)
     val line = Color(0xFFEFEDE9)
     val chip = Color(0xFFEFEDE9)
-    val accent = Color(0xFFCDE3EF)
-    val accentInk = Color(0xFF1D4A63)
+    val accent = com.arch.sns.core.designsystem.ArchColors.accent
+    val accentInk = com.arch.sns.core.designsystem.ArchColors.accentInk
     val error = Color(0xFFD64545)
     val parentTag = Color(0xFFF6EEDF)
     val parentInk = Color(0xFF6B4A1D)
@@ -289,10 +289,26 @@ internal fun EditorContent(
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+        // 종류·타이틀을 바꿨는데 같은 기록이 더 있으면 묻는다(2026-11-14).
+        draft.renameAsk?.let { n ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = vm::cancelRename,
+                title = { Text("같은 기록도 바꿀까요?", fontSize = 16.sp) },
+                text = {
+                    Text(
+                        "'${graph.byId[draft.blockId]?.let { "@${it.keyword} ${it.title}" }.orEmpty()}'과 같은 기록이 ${n}개 있어요. " +
+                            "'@${draft.keyword.trim()} ${draft.title.trim()}'(으)로 함께 바꿀까요? 이 기록만 바꾸면 같은 기록에서 빠져요.",
+                        fontSize = 13.sp, lineHeight = 19.sp,
+                    )
+                },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = true) }) { Text("같은 기록 모두 (${n}개)") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = false) }) { Text("이 기록만") } },
+            )
+        }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
             RecordFormCard(
                 RecordFormState(
-                    graph, draft, keywordLocked = true,
+                    graph, draft, keywordLocked = true, keywordEditable = true,
                     keywordColorIndex = com.arch.sns.core.domain.graph.KeywordColors.indexOf(draft.keyword, GraphColors.assigned),
                     showColor = draft.colorOpen,
                 ),

@@ -126,6 +126,33 @@ class FirestoreGraphRepository(
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)
 
+    override suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult =
+        call("renameRecord", mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "all" to all), blockId, timeoutMinutes = 2)
+
+    /** CSV 가져오기(2026-11-13): 200줄을 서버가 계층부터 차례로 만든다. 2분까지 기다린다. */
+    override suspend fun importRows(body: Map<String, Any?>): com.arch.sns.core.domain.graph.GraphImportResult {
+        val fns = functions ?: return com.arch.sns.core.domain.graph.GraphImportResult.Err("functions_missing")
+        return try {
+            val res = fns.getHttpsCallable("importBlocks").apply { setTimeout(2, java.util.concurrent.TimeUnit.MINUTES) }.call(body).await()
+            val data = res.getData() as? Map<*, *> ?: emptyMap<String, Any?>()
+            fun int(k: String) = (data[k] as? Number)?.toInt() ?: 0
+            com.arch.sns.core.domain.graph.GraphImportResult.Ok(
+                created = int("created"),
+                reused = int("reused"),
+                merged = int("merged"),
+                skipped = (data["skipped"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.map {
+                    com.arch.sns.core.domain.graph.CsvProblem((it["row"] as? Number)?.toInt() ?: 0, it["reason"] as? String ?: "", it["key"] as? String)
+                },
+                rootIds = (data["rootIds"] as? List<*>).orEmpty().filterIsInstance<String>(),
+            )
+        } catch (e: FirebaseFunctionsException) {
+            com.arch.sns.core.domain.graph.GraphImportResult.Err(e.reason() ?: "import_failed", e.firstItem("problem"), e.firstItem("key"))
+        } catch (e: Exception) {
+            android.util.Log.w("ArchGraph", "importBlocks 실패(서버에 닿기 전)", e)
+            com.arch.sns.core.domain.graph.GraphImportResult.Err(if (e.isAuthProblem()) "unauthenticated" else "import_failed")
+        }
+    }
+
     /** 기록 사진: 줄인 원본(긴 변 2048px)과 작은 사진(256px)을 `users/{uid}/blocks/{blockId}/`에 올린다. */
     override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
         val st = storage ?: return null

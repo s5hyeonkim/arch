@@ -55,6 +55,30 @@ interface GraphRepository {
 
     /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
     suspend fun setGroupName(coreId: String, name: String?) {}
+
+    /**
+     * 종류·타이틀 바꾸기(renameRecord, 2026-11-14). [all]이면 같은 기록(같은 종류·타이틀) 모두.
+     * 기기 모드는 못 한다.
+     */
+    suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult = GraphWriteResult.Err("rename_unavailable")
+
+    /** CSV 가져오기 한 번(importBlocks, 2026-11-13). [body]는 [CsvImport.requests]의 요청 하나(200줄까지). 기기 모드는 못 한다. */
+    suspend fun importRows(body: Map<String, Any?>): GraphImportResult = GraphImportResult.Err("import_unavailable")
+}
+
+sealed interface GraphImportResult {
+    /** [skipped]의 row는 요청 안의 줄 번호(1부터). [rootIds]는 만든 기록들의 맨 위 기록. */
+    data class Ok(val created: Int, val reused: Int, val merged: Int, val skipped: List<CsvProblem>, val rootIds: List<String>) : GraphImportResult
+    data class Err(val reason: String, val problem: String? = null, val key: String? = null) : GraphImportResult
+}
+
+/** 가져오기 오류를 문장으로. */
+fun GraphImportResult.Err.message(): String = when (reason) {
+    "rate_limited" -> "오늘 가져올 수 있는 줄(1,000줄)을 넘었거나 너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
+    "invalid_import" -> "CSV 모양을 서버가 받지 못했어요" + (key?.let { " ('$it')" } ?: "")
+    "import_unavailable" -> "예시 모드에서는 가져올 수 없어요. 로그인해 주세요"
+    "unauthenticated" -> "로그인이 만료됐어요. 다시 로그인해 주세요"
+    else -> "가져오지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }
 
 sealed interface GraphWriteResult {
@@ -85,5 +109,7 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "not_owner" -> "내 기록만 고칠 수 있어요"
     "too_many" -> "기록이 너무 많아 한 번에 지울 수 없어요(500개까지)"
     "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
+    "rename_unavailable" -> "예시 모드에서는 종류·타이틀을 바꿀 수 없어요"
+    "share_viewer" -> "보기 권한이라 기록을 쓸 수 없어요"
     else -> "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }

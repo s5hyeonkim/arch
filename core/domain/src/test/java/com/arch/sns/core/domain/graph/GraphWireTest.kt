@@ -86,3 +86,15 @@ class GraphWireTest {
         org.junit.Assert.assertEquals("2025/04/03", GraphWire.valueText(GraphWire.field("날짜", "date", "2025/04/03")))
     }
 }
+
+class GraphWireCheckTest {
+    @org.junit.Test
+    fun checkValuesReadAndShow() {
+        org.junit.Assert.assertEquals("네", GraphWire.checkText(true))
+        org.junit.Assert.assertEquals("아니요", GraphWire.checkText(false))
+        org.junit.Assert.assertEquals(true, GraphWire.valueFromText("check", "네"))
+        org.junit.Assert.assertEquals(false, GraphWire.valueFromText("check", "아니요"))
+        val f = GraphWire.field("NCF", "check", true)
+        org.junit.Assert.assertEquals("네", GraphWire.valueText(f))
+    }
+}

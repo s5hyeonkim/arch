@@ -53,6 +53,8 @@ internal object GraphDraftRules {
             "table" -> "테이블($rows*$cols)"
             "place" -> "장소"
             "date" -> "기간"
+            // 체크(2026-11-13): 값은 늘 맞으니 키 이름만 확인하도록 글자로 넘긴다.
+            "check" -> "텍스트"
             "block" -> "기록"
             "parent" -> "상위"
             else -> "텍스트"
