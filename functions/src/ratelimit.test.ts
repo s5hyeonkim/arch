@@ -27,3 +27,22 @@ test("횟수 제한: 깨진 상태는 새로 센다", () => {
   assert.equal(s.ok, true);
   assert.equal(s.next["60"].count, 1);
 });
+
+test("횟수 제한 호출이 throw 뒤(같은 if 안)에 묻혀 실행 안 되는 일이 없다", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const dir = join(__dirname, "../src");
+  const dead = /\n[ \t]*throw fail\([^;]*\);[ \t]*\n[ \t]*await (rateLimit|allowRate)\(/; // 줄 첫머리 throw 바로 다음 줄은 실행되지 않는다
+  for (const name of readdirSync(dir).filter((n: string) => n.endsWith(".ts") && !n.endsWith(".test.ts"))) {
+    assert.equal(dead.test(readFileSync(join(dir, name), "utf8")), false, name);
+  }
+});
+
+test("횟수 제한: weight만큼 센다(가져오기 줄 수)", () => {
+  const limits = [perDay(1000)];
+  const a = checkLimits(undefined, 0, limits, 200);
+  assert.equal(a.next["86400"].count, 200);
+  const b = checkLimits(a.next, 1, limits, 800);
+  assert.equal(b.ok, true);
+  assert.equal(checkLimits(b.next, 2, limits, 1).ok, false);
+});

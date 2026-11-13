@@ -108,8 +108,8 @@ async function stripBlockFromPosts(db: Db, blockId: string) {
 export const republishBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
     blockId?: string;
@@ -221,8 +221,8 @@ export const republishBlock = callable({}, async (request) => {
 export const setBlockVisibility = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
     blockId?: string;
@@ -268,8 +268,8 @@ export const setBlockVisibility = callable({}, async (request) => {
 export const deleteBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   }
+  await rateLimit(request.auth.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; preview?: boolean };
   const { db, ref, snap } = await requireOwnedBlock(uid, data.blockId ?? "");
@@ -407,8 +407,8 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
 export const createBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "createBlock", [perMinute(20), perDay(500)]);
   }
+  await rateLimit(request.auth.uid, "createBlock", [perMinute(20), perDay(500)]);
   const uid = request.auth.uid;
   const input = readCreateBlock(request.data);
   const db = getFirestore();
@@ -570,8 +570,8 @@ export function recordedAtValue(blockId: string, value: unknown, now = Date.now(
 export const setRecordedAt = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; at?: unknown };
   const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");

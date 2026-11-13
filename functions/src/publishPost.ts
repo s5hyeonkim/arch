@@ -499,8 +499,8 @@ function previewFields(fields: PublishField[]) {
 export const publishPost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "publishPost", [perMinute(5), perDay(50)]);
   }
+  await rateLimit(request.auth.uid, "publishPost", [perMinute(5), perDay(50)]);
   const uid = request.auth.uid;
   const req = readPublishRequest(request.data);
   validate(req);

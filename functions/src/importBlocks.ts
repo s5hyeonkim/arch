@@ -1,0 +1,311 @@
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { callable, fail } from "./common.js";
+import { perDay, perMinute, rateLimit } from "./ratelimit.js";
+import { allocateArchiveNos, dateValue, keywordProblem, storedFields, writeTemplate, type PublishField } from "./publishPost.js";
+
+/**
+ * CSV 가져오기(명세 "CSV 가져오기·내보내기", 2026-11-13 계층 열).
+ * 앱이 CSV를 읽어 계층 열(`@종류`)과 항목 열로 나눠 보낸다. 서버는 줄마다 경로를 위에서부터 찾거나 만들고
+ * (이미 있는 내 기록은 다시 쓴다), 마지막 단계에 항목을 넣은 새 기록을 만든다(같은 이름이면 같은 기록으로 추가).
+ */
+
+export const IMPORT_MAX_ROWS = 200;
+export const IMPORT_MAX_LEVELS = 8;
+export const IMPORT_MAX_FIELDS = 30;
+const MAX_TITLE = 40;
+const MAX_TEXT = 1000;
+const MAX_ITEMS = 30;
+
+/** 가져오기에서 받는 자료형. 상위·기록·장소·표는 CSV로 만들지 않는다. */
+const IMPORT_KINDS = new Set(["text", "url", "items", "percent", "number", "score", "money", "date", "check"]);
+
+export type ImportField = { key: string; type: { kind: string; max?: number; code?: string } };
+export type ImportRow = { path: string[]; values: unknown[]; at?: number };
+export type ImportInput = { levels: string[]; fields: ImportField[]; rows: ImportRow[] };
+
+/** 이미 있는 내 기록(계층에 쓰는 종류만). */
+export type ExistingBlock = { id: string; keyword: string; title: string; parentId: string | null; hasChildren: boolean };
+
+/** 만들 기록 하나. parent는 이미 있는 블록 id이거나, 이번에 만들 기록의 ref(`new:n`). */
+export type PlannedBlock = {
+  ref: string;
+  keyword: string;
+  title: string;
+  parent: string | null;
+  fields: PublishField[];
+  at?: number;
+  row: number;
+  leaf: boolean;
+};
+
+export type ImportPlan = {
+  blocks: PlannedBlock[];
+  reused: number;
+  merged: number;
+  skipped: { row: number; reason: string; key?: string }[];
+};
+
+/** 같은 기록 판정용 타이틀(연결 화면과 같이: 띄어쓰기 빼고 소문자, NFC). */
+export function sameTitle(title: string): string {
+  return title.normalize("NFC").replace(/\s+/g, "").toLowerCase();
+}
+
+/** 요청 모양 검사. 틀리면 invalid-argument. 줄 하나의 값 문제는 계획에서 건너뛴다. */
+export function readImport(data: unknown): ImportInput {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const bad = (problem: string, key?: string) =>
+    fail("invalid-argument", "invalid_import", { items: [key === undefined ? { problem } : { problem, key }] });
+  if (!Array.isArray(d.levels) || d.levels.length < 1 || d.levels.length > IMPORT_MAX_LEVELS) throw bad("levels_shape");
+  const levels = d.levels.map((k) => (typeof k === "string" ? k.trim() : ""));
+  for (const k of levels) {
+    const p = keywordProblem(k);
+    if (p) throw bad(p, k);
+  }
+  if (!Array.isArray(d.fields) || d.fields.length > IMPORT_MAX_FIELDS) throw bad("fields_shape");
+  const fields: ImportField[] = [];
+  for (const raw of d.fields as Record<string, unknown>[]) {
+    const key = typeof raw?.key === "string" ? raw.key.trim() : "";
+    const type = (raw?.type ?? {}) as { kind?: unknown; max?: unknown; code?: unknown };
+    if (!key || [...key].length > 20 || /[\s#@,:]/.test(key) || /^\d+$/.test(key)) throw bad("key_bad", key);
+    if (typeof type.kind !== "string" || !IMPORT_KINDS.has(type.kind)) throw bad("kind_bad", key);
+    if (levels.includes(key)) throw bad("key_is_level", key);
+    if (fields.some((f) => f.key === key)) throw bad("key_duplicate", key);
+    const t: ImportField["type"] = { kind: type.kind };
+    if (type.kind === "score") t.max = [5, 6, 10, 100].includes(Number(type.max)) ? Number(type.max) : 5;
+    if (type.kind === "money") t.code = typeof type.code === "string" && /^[A-Z]{3}$/.test(type.code) ? type.code : "KRW";
+    fields.push({ key, type: t });
+  }
+  if (!Array.isArray(d.rows) || d.rows.length < 1 || d.rows.length > IMPORT_MAX_ROWS) throw bad("rows_shape");
+  const rows: ImportRow[] = (d.rows as Record<string, unknown>[]).map((r) => {
+    const path = Array.isArray(r?.path) ? r.path.map((c) => (typeof c === "string" ? c.trim() : "")) : [];
+    const values = Array.isArray(r?.values) ? r.values : [];
+    if (path.length !== levels.length || values.length > fields.length) throw bad("row_shape");
+    const at = typeof r?.at === "number" ? r.at : undefined;
+    return { path, values, at };
+  });
+  return { levels, fields, rows };
+}
+
+/** 칸 값 하나를 저장 모양으로. 비었으면 undefined(그 줄에서 뺌), 틀리면 null. */
+export function importValue(kind: string, value: unknown): unknown {
+  if (value == null || value === "") return undefined;
+  switch (kind) {
+    case "text":
+    case "url":
+      return typeof value === "string" ? (value.trim() ? value.trim().slice(0, MAX_TEXT) : undefined) : null;
+    case "items": {
+      if (!Array.isArray(value)) return null;
+      const items = value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter((v) => v);
+      return items.length === 0 ? undefined : items.slice(0, MAX_ITEMS);
+    }
+    case "number":
+    case "percent":
+    case "score":
+    case "money":
+      return typeof value === "number" && Number.isFinite(value) ? value : null;
+    case "check":
+      return typeof value === "boolean" ? value : null;
+    case "date":
+      return dateValue(value) ?? null;
+    default:
+      return null;
+  }
+}
+
+function atOk(at: number | undefined, now: number): boolean {
+  return at === undefined || (Number.isFinite(at) && at >= Date.UTC(2000, 0, 1) && at <= now + 86_400_000);
+}
+
+/**
+ * 줄들을 만들 기록 목록으로 바꾼다(순수 함수).
+ * - 위 단계: 같은 상위 아래 같은 종류·타이틀이 이번 계획이나 이미 있는 기록에 있으면 다시 쓴다.
+ * - 마지막 단계(값이 있는 가장 오른쪽 칸): 항상 새 기록. 같은 이름이 있으면 같은 기록으로 추가(merged).
+ * - 계층 칸이 비면 그 단계를 건너뛰고 바로 위에 붙인다.
+ */
+export function planImport(input: ImportInput, existing: ExistingBlock[], now = Date.now()): ImportPlan {
+  const blocks: PlannedBlock[] = [];
+  const skipped: ImportPlan["skipped"] = [];
+  let reused = 0;
+  let merged = 0;
+  const nodeKey = (parent: string | null, keyword: string, title: string) => `${parent ?? ""}|${keyword}|${sameTitle(title)}`;
+
+  // 이미 있는 기록: 같은 자리에 여럿이면 하위가 있는 것, 그다음 먼저 나온 것.
+  const existingNodes = new Map<string, ExistingBlock>();
+  for (const b of existing) {
+    const k = nodeKey(b.parentId, b.keyword, b.title);
+    const cur = existingNodes.get(k);
+    if (!cur || (!cur.hasChildren && b.hasChildren)) existingNodes.set(k, b);
+  }
+  const plannedNodes = new Map<string, string>(); // 이번에 만든 위 단계 기록
+  const plannedLeaves = new Map<string, string>(); // 이번에 만든 마지막 단계 이름 → 가장 먼저 만든 기록
+  const reusedIds = new Set<string>();
+
+  input.rows.forEach((row, index) => {
+    const n = index + 1;
+    const steps = row.path.map((title, i) => ({ keyword: input.levels[i], title })).filter((s) => s.title);
+    if (steps.length === 0) return skipped.push({ row: n, reason: "path_empty" });
+    const long = steps.find((s) => [...s.title].length > MAX_TITLE);
+    if (long) return skipped.push({ row: n, reason: "title_long", key: long.keyword });
+    if (!atOk(row.at, now)) return skipped.push({ row: n, reason: "time_bad" });
+
+    const values: PublishField[] = [];
+    for (let i = 0; i < input.fields.length; i++) {
+      const f = input.fields[i];
+      const v = importValue(f.type.kind, row.values[i]);
+      if (v === null) return skipped.push({ row: n, reason: "value_bad", key: f.key });
+      if (v !== undefined) values.push({ key: f.key, type: f.type as PublishField["type"], value: v });
+    }
+
+    const parentField = (parent: { keyword: string; title: string; ref: string } | null): PublishField[] =>
+      parent
+        ? [{ key: parent.keyword, type: { kind: "parent" }, value: { label: `@${parent.keyword} ${parent.title}`, blockId: parent.ref, keyword: parent.keyword, title: parent.title } }]
+        : [];
+
+    let parent: { keyword: string; title: string; ref: string } | null = null;
+    for (let i = 0; i < steps.length - 1; i++) {
+      const s = steps[i];
+      const k = nodeKey(parent?.ref ?? null, s.keyword, s.title);
+      const planned = plannedNodes.get(k) ?? plannedLeaves.get(k);
+      const found = planned ? null : existingNodes.get(k);
+      let ref: string;
+      if (planned) ref = planned;
+      else if (found) {
+        ref = found.id;
+        if (!reusedIds.has(ref)) { reusedIds.add(ref); reused++; }
+      } else {
+        ref = `new:${blocks.length}`;
+        blocks.push({ ref, keyword: s.keyword, title: s.title, parent: parent?.ref ?? null, fields: parentField(parent), row: n, leaf: false });
+      }
+      plannedNodes.set(k, ref);
+      parent = { keyword: s.keyword, title: found ? found.title : s.title, ref };
+    }
+
+    const leaf = steps[steps.length - 1];
+    const lk = nodeKey(parent?.ref ?? null, leaf.keyword, leaf.title);
+    if (plannedLeaves.has(lk) || plannedNodes.has(lk) || existingNodes.has(lk)) merged++;
+    const leafRef = `new:${blocks.length}`;
+    if (!plannedLeaves.has(lk)) plannedLeaves.set(lk, leafRef);
+    blocks.push({
+      ref: leafRef,
+      keyword: leaf.keyword,
+      title: leaf.title,
+      parent: parent?.ref ?? null,
+      fields: [...parentField(parent), ...values],
+      at: row.at,
+      row: n,
+      leaf: true,
+    });
+  });
+  return { blocks, reused, merged, skipped };
+}
+
+/**
+ * 가져오기 호출. 한 번 200줄, 하루 1,000줄, 1분 3번(명세).
+ * 돌려줌 `{ created, reused, merged, skipped: [{ row, reason, key? }], rootIds }`.
+ */
+export const importBlocks = callable({ timeoutSeconds: 120 }, async (request) => {
+  if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = request.auth.uid;
+  const input = readImport(request.data);
+  await rateLimit(uid, "importBlocks", [perMinute(3), perDay(30)]);
+  await rateLimit(uid, "importRows", [perDay(1000)], Date.now(), input.rows.length);
+
+  const db = getFirestore();
+  const levelKeywords = [...new Set(input.levels)];
+  const snap = await db.collection("blocks").where("ownerId", "==", uid).where("keyword", "in", levelKeywords)
+    .select("keyword", "title", "parentId").get();
+  const parentIds = new Set(snap.docs.map((d) => d.get("parentId") as string | null).filter((p): p is string => !!p));
+  const existing: ExistingBlock[] = snap.docs.map((d) => ({
+    id: d.id,
+    keyword: d.get("keyword") as string,
+    title: d.get("title") as string,
+    parentId: (d.get("parentId") as string | null) ?? null,
+    hasChildren: parentIds.has(d.id),
+  }));
+
+  const now = Date.now();
+  const plan = planImport(input, existing, now);
+  if (plan.blocks.length === 0) return { created: 0, reused: plan.reused, merged: plan.merged, skipped: plan.skipped, rootIds: [] };
+
+  // 실제 id와 아카이브 번호
+  const ids = new Map<string, string>();
+  for (const b of plan.blocks) ids.set(b.ref, db.collection("blocks").doc().id);
+  const realId = (ref: string | null) => (ref == null ? null : ids.get(ref) ?? ref);
+  const nextNo = new Map<string, number>();
+  for (const kw of new Set(plan.blocks.map((b) => b.keyword))) {
+    const count = plan.blocks.filter((b) => b.keyword === kw).length;
+    nextNo.set(kw, await allocateArchiveNos(db, uid, kw, count));
+  }
+
+  const writes: ((batch: FirebaseFirestore.WriteBatch) => void)[] = [];
+  plan.blocks.forEach((b, i) => {
+    const id = ids.get(b.ref)!;
+    const fields = storedFields(b.fields.map((f) =>
+      (f.type as { kind: string }).kind === "parent"
+        ? { ...f, value: { ...(f.value as Record<string, unknown>), blockId: realId((f.value as { blockId: string }).blockId), ownerId: uid } }
+        : f,
+    ));
+    const archiveNo = nextNo.get(b.keyword)!;
+    nextNo.set(b.keyword, archiveNo + 1);
+    const created = Timestamp.fromMillis(now + i); // 파일 순서 = 시간 순서
+    const doc: Record<string, unknown> = {
+      ownerId: uid,
+      keyword: b.keyword,
+      title: b.title,
+      titleKey: b.title,
+      fields,
+      parentId: realId(b.parent),
+      photos: [],
+      visibility: "public",
+      moderation: "normal",
+      listable: false,
+      originPostId: null,
+      version: 1,
+      archiveNo,
+      ownerViewLinkCount: 0,
+      foreignLinkCount: 0,
+      importedAt: FieldValue.serverTimestamp(),
+      createdAt: created,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    if (b.at !== undefined) doc.recordedAt = Timestamp.fromMillis(Math.floor(b.at));
+    writes.push((batch) => batch.set(db.collection("blocks").doc(id), doc));
+    // 이름 표는 그 이름의 가장 최근 블록(같은 기록으로 추가 규칙)
+    writes.push((batch) => batch.set(db.collection("blockNames").doc(`${uid}_${b.keyword}_${b.title}`), { blockId: id, ownerId: uid, keyword: b.keyword, title: b.title }));
+  });
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    writes.slice(i, i + 400).forEach((w) => w(batch));
+    await batch.commit();
+  }
+
+  // 양식: 마지막 단계 종류마다 첫 기록의 칸 모양(값 없이) + 상위 칸
+  const templateBatch = db.batch();
+  const done = new Set<string>();
+  for (const b of plan.blocks.filter((x) => x.leaf)) {
+    if (done.has(b.keyword)) continue;
+    done.add(b.keyword);
+    const parentKey = b.fields.find((f) => (f.type as { kind: string }).kind === "parent");
+    const shape: PublishField[] = [
+      ...(parentKey ? [{ key: parentKey.key, type: { kind: "parent" } as PublishField["type"], value: null }] : []),
+      ...input.fields.map((f) => ({ key: f.key, type: f.type as PublishField["type"], value: null })),
+    ];
+    await writeTemplate(db, templateBatch, uid, b.keyword, shape);
+  }
+  await templateBatch.commit();
+
+  const roots = [...new Set(plan.blocks.map((b) => {
+    let cur: PlannedBlock | undefined = b;
+    let top = b.ref;
+    while (cur) {
+      top = cur.ref;
+      const p: string | null = cur.parent;
+      if (p == null) break;
+      cur = plan.blocks.find((x) => x.ref === p);
+      if (!cur) { top = p; break; }
+    }
+    return realId(top)!;
+  }))];
+
+  return { created: plan.blocks.length, reused: plan.reused, merged: plan.merged, skipped: plan.skipped, rootIds: roots };
+});
