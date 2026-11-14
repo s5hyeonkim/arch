@@ -2,7 +2,7 @@ package com.arch.sns.core.domain.graph.stats
 
 /**
  * 항목 역할 정하기(명세 2026-11-14). 위에서부터 처음 맞는 것:
- * ① 사용자가 칩으로 고친 것 ② 종류 틀(프리셋) ③ 이름 사전(자료형과 맞을 때만) ④ 자료형.
+ * ① 사용자가 고친 것 ② 이름 사전(자료형과 맞을 때만) ③ 자료형. 프리셋(분류 틀)은 두지 않는다(2026-11-14).
  * 값 모양으로 짐작하지 않는다: 큰 금액은 통화 자료형이고, 숫자는 이름이 맞지 않으면 평균.
  */
 object RoleRules {
@@ -56,11 +56,10 @@ object RoleRules {
     }
 
     /**
-     * 항목 하나의 역할. [prefs]는 사용자가 고친 것(①), [preset]은 종류 틀이 정한 것(항목 이름 → 역할, ②).
+     * 항목 하나의 역할. [prefs]는 사용자가 고친 것(①).
      */
-    fun infer(field: FieldKey, kind: String, prefs: Map<FieldKey, Role> = emptyMap(), preset: Map<String, Role> = emptyMap()): RoleGuess {
+    fun infer(field: FieldKey, kind: String, prefs: Map<FieldKey, Role> = emptyMap()): RoleGuess {
         prefs[field]?.let { return RoleGuess(it, RoleSource.User) }
-        preset[field.key]?.let { return RoleGuess(it, RoleSource.Preset) }
         byName(field.key)?.takeIf { fits(it, kind) && it != byType(kind) }?.let { return RoleGuess(it, RoleSource.Name) }
         return RoleGuess(byType(kind), RoleSource.Type)
     }

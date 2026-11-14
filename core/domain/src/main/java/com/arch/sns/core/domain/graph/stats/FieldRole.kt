@@ -23,7 +23,7 @@ enum class Role(val label: String) {
 }
 
 /** 역할을 정한 근거. [Name]이면 카드에 흐리게 "…으로 봤어요 · 바꾸기". */
-enum class RoleSource { User, Preset, Name, Type }
+enum class RoleSource { User, Name, Type }
 
 /**
  * 통계에서 항목 하나. 통화나 만점이 다르면 다른 항목([unit]: 통화 코드 `KRW`, 점수 만점 `5`).

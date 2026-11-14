@@ -50,10 +50,9 @@ class RoleRulesTest {
     }
 
     @Test
-    fun userAndPresetComeFirst() {
+    fun userComesFirst() {
         val key = FieldKey("위스키", "숙성년수")
         assertEquals(RoleGuess(Role.Sum, RoleSource.User), RoleRules.infer(key, "number", prefs = mapOf(key to Role.Sum)))
-        assertEquals(RoleGuess(Role.None, RoleSource.Preset), RoleRules.infer(key, "number", preset = mapOf("숙성년수" to Role.None)))
         // 다른 종류의 같은 이름은 사용자 설정이 닿지 않는다
         assertEquals(Role.Average, RoleRules.infer(FieldKey("와인", "숙성년수"), "number", prefs = mapOf(key to Role.Sum)).role)
     }
