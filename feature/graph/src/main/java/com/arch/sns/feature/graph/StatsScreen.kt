@@ -20,29 +20,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,38 +54,56 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.domain.graph.ConnectionGraph
-import com.arch.sns.core.domain.graph.FieldStat
 import com.arch.sns.core.domain.graph.GraphBlock
-import com.arch.sns.core.domain.graph.RecordStats
 import com.arch.sns.core.domain.graph.StatsPage
 import com.arch.sns.core.domain.graph.StatsPeriod
 import com.arch.sns.core.domain.graph.StatsRange
 import com.arch.sns.core.domain.graph.StatsScope
+import com.arch.sns.core.domain.graph.stats.Chart
+import com.arch.sns.core.domain.graph.stats.ChartTab
+import com.arch.sns.core.domain.graph.stats.FieldKey
+import com.arch.sns.core.domain.graph.stats.GroupBar
+import com.arch.sns.core.domain.graph.stats.GroupBy
+import com.arch.sns.core.domain.graph.stats.Method
+import com.arch.sns.core.domain.graph.stats.Role
+import com.arch.sns.core.domain.graph.stats.Series
+import com.arch.sns.core.domain.graph.stats.StatField
+import com.arch.sns.core.domain.graph.stats.Summary
+import com.arch.sns.core.domain.graph.stats.SummaryRow
 import java.time.ZoneId
-import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /*
- * 통계 페이지(2026-11-11, 명세 "통계 페이지"). 기록 하나에서 연다. 전체 화면 창.
- * 위: ← 통계 · 종류 색 점과 대상. 범위 칩(같은 기록 N · @종류 타이틀 비교 · 하위 기록 N, 볼 수 있는 것만).
- * 기간: 1개월 · 3개월 · 6개월 · 1년 · 전체 · 직접(기간 달력). 고른 기간의 기록만 센다.
- * 맨 아래: 이 기간의 기록 목록(누르면 그 기록으로).
+ * 통계 화면(2026-11-14 다시, 명세 "통계 화면: 에어테이블식 요약 줄"). 기록 하나에서 연다. 전체 화면 창.
+ * 위: ← 대상 이름 ▾(상위·하위로 옮기는 드롭박스), 총 N개 · [기간 ▾] [전체 ▾](나눠 보기: 전체 · 타이틀별 · 지역별 …), 바뀐 점 한두 줄.
+ * 가운데: 항목마다 요약 한 줄(항목 · 요약 방법 ▾ · 값). 줄을 누르면 그래프 하나가 펼쳐지고, 묶으면 줄마다 묶음별 막대.
+ * 아래: 더 알아보기(계산으로 생기는 줄), 이 기간의 기록.
+ * 계산은 모두 core/domain `Summary`. 고른 요약 방법·역할은 앱을 켜 둔 동안만 기억한다(설정 저장은 다음 단계).
  */
 
 private val Card = Color(0xFFFFFFFF)
 private val CardLine = Color(0xFFEFEBE5)
-private val Soft = Color(0xFFF7F5F1)
 private val Muted = Color(0xFF8E8A84)
+private val Grid = Color(0xFFF1EEE9)
 private val Up = Color(0xFF2F7D4F)
 private val Down = Color(0xFFB4442F)
-private val BarBlue = Color(0xFF8FB3CB)
-private val RangeLine = Color(0xFFC9D6DF)
+private val SeriesColors = listOf(Color(0xFF2A78D6), Color(0xFFEB6834), Color(0xFF1BAF7A), Color(0xFFEDA100))
+private val OtherColor = Color(0xFFBDB8B0)
+private val Blue = SeriesColors[0]
 
-private fun isMoneyUnit(u: String) = u in setOf("원", "엔", "달러", "유로", "위안")
 private fun num(d: Double, unit: String = ""): String =
     statNumber(if (unit == "원" || unit == "엔") Math.round(d).toDouble() else (d * 10).roundToInt() / 10.0) + unit
 private fun ymd(ms: Long): String = fullDate(ms)
-private fun md(ms: Long): String = fullDate(ms).drop(5)
+
+/** 고른 요약 방법과 역할(분류 + 항목마다). 앱을 켜 둔 동안만. */
+private object StatsMemory {
+    val methods = mutableStateMapOf<FieldKey, Method>()
+    val roles = mutableStateMapOf<FieldKey, Role>()
+}
+
+/** 기간 칩 글자. 나눠 보기 칩의 "전체"와 겹치지 않게 전체는 "전체 기간". */
+private fun periodLabel(p: StatsPeriod) = if (p == StatsPeriod.All) "전체 기간" else p.label
 
 @Composable
 internal fun StatsScreen(
@@ -91,209 +113,448 @@ internal fun StatsScreen(
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val scopes = remember(graph, block) { StatsPage.scopes(graph, block) }
-    var scope by remember(block.id) { mutableStateOf(startScope.takeIf { it in scopes } ?: scopes.firstOrNull() ?: StatsScope.Same) }
+    // 머리의 이름이 드롭박스(2026-11-14): 상위 · 지금 · 하위(하위 기록이 있는 것)로 옮겨 다닌다. 범위 칩은 두지 않는다.
+    // 고른 기록에 하위 기록이 있으면 그 하위 기록들을, 없으면 같은 이름으로 남긴 기록들을 센다. 맨 아래 "분류 전체".
+    var target by remember(block.id) { mutableStateOf(block) }
+    val canKind = remember(graph, target) { StatsScope.Kind in StatsPage.scopes(graph, target) }
+    var scope by remember(block.id) { mutableStateOf(startScope.takeIf { it == StatsScope.Same || it in StatsPage.scopes(graph, block) } ?: StatsScope.Same) }
+    fun goTo(b: GraphBlock) { target = b; scope = if (StatsPage.descendants(graph, b).isNotEmpty()) StatsScope.Children else StatsScope.Same }
+    val parent = target.parentId?.let { graph.byId[it] }
+    val kids = remember(graph, target) { graph.children[target.id].orEmpty().filter { graph.children[it.id].orEmpty().isNotEmpty() }.take(8) }
     var period by remember(block.id) { mutableStateOf(StatsPeriod.All) }
     var custom by remember(block.id) { mutableStateOf<StatsRange?>(null) }
-    var key by remember(block.id) { mutableStateOf<String?>(null) }
+    var group by remember(target.id, scope) { mutableStateOf<GroupBy?>(null) }
+    var open by remember(target.id, scope) { mutableStateOf<StatField?>(null) }
+    var pickTarget by remember { mutableStateOf(false) }
+    var moreExtras by remember(target.id, scope) { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
-    val all = remember(graph, block, scope) { StatsPage.records(graph, block, scope) }
+    val all = remember(graph, target, scope) { StatsPage.records(graph, target, scope) }
     val range = StatsPage.range(all, period, System.currentTimeMillis(), custom, zone)
-    // 지역(2026-11-11): 타이틀 비교·하위 기록에서 시·도 → 구·군으로 거른다(장소 칸의 지역, 없으면 주소).
-    var city by remember(block.id, scope) { mutableStateOf<String?>(null) }
-    var district by remember(block.id, scope) { mutableStateOf<String?>(null) }
-    val inPeriod = StatsPage.inRange(all, range)
-    val cities = if (scope == StatsScope.Same) emptyList() else StatsPage.cities(inPeriod)
-    if (city != null && cities.none { it.name == city }) { city = null; district = null }
-    val recs = StatsPage.inRegion(inPeriod, city, district)
-    val prev = if (period == StatsPeriod.All) emptyList() else StatsPage.inRegion(StatsPage.inRange(all, StatsPage.previous(range)), city, district)
-    val col = GraphColors.keyword(block.keyword)
+    val recs = StatsPage.inRange(all, range)
+    val prev = if (period == StatsPeriod.All) emptyList() else StatsPage.inRange(all, StatsPage.previous(range))
+    val roles = StatsMemory.roles.toMap()
+    val picked = StatsMemory.methods.toMap()
+    val rows = remember(recs, roles, picked) { Summary.rows(recs, roles, picked, zone) }
+    val options = remember(recs, rows) { Summary.groupOptions(recs, rows) }
+    if (group != null && group !in options) group = null
+    val groups = remember(recs, group) { group?.let { Summary.groups(recs, it) } }
+    val news = remember(rows, recs, prev, period) { Summary.changes(rows, recs, prev, if (period == StatsPeriod.Custom) "기간" else period.label, zone) }
+    val extras = remember(recs, rows) { Summary.extras(recs, rows, zone) }
+    val canMove = parent != null || kids.isNotEmpty() || canKind || scope == StatsScope.Kind
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Paper.bg)) {
-            // 머리
-            Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                    Icon(GraphIcons.Back, contentDescription = "뒤로", tint = Paper.ink, modifier = Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("통계", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(col))
-                        val sub = when (scope) {
-                            StatsScope.Same -> "  @${block.keyword} ${block.title}"
-                            StatsScope.Kind -> "  @${block.keyword}의 타이틀 ${all.map { ConnectionGraph.normalize(it.title) }.toSet().size}개"
-                            StatsScope.Children -> "  @${block.keyword} ${block.title} 아래 기록"
-                        }
-                        val where = listOfNotNull(city, district).joinToString(" ")
-                        Text(if (where.isEmpty()) sub else "$sub · $where", color = Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize().background(Paper.bg)) {
+            Column(Modifier.fillMaxSize()) {
+                // 상단 바: 왼쪽 ←, 페이지 타이틀(이름 드롭박스)은 항상 가운데.
+                Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp)) {
+                    Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                        Icon(GraphIcons.Back, contentDescription = "뒤로", tint = Paper.ink, modifier = Modifier.size(20.dp))
                     }
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAE8E5)))
-            if (scopes.size > 1) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    scopes.forEach { s ->
-                        val label = when (s) {
-                            StatsScope.Same -> "같은 기록 ${graph.sameRecords(block).size}"
-                            StatsScope.Kind -> "@${block.keyword} 타이틀 비교"
-                            StatsScope.Children -> "하위 기록 ${StatsPage.descendants(graph, block).size}"
+                    Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) {
+                        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = canMove) { pickTarget = true }.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (scope == StatsScope.Kind) "${target.keyword} 분류" else target.title, color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (canMove) Text("  ▾", color = Muted, fontSize = 12.sp)
                         }
-                        Pill(label, s == scope, dark = true) { scope = s; key = null }
-                    }
-                }
-            }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 28.dp)) {
-                PeriodBar(period) { p ->
-                    if (p == StatsPeriod.Custom && custom == null) custom = range
-                    period = p
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${ymd(range.from)} – ${ymd(range.to)}", color = Color(0xFF3C3A36), fontSize = 13.sp)
-                    if (period == StatsPeriod.Custom) {
-                        val text = "${ymd(range.from).replace('.', '/')}~${ymd(range.to).replace('.', '/')}"
-                        DateButton(text, range = true) { picked ->
-                            val a = picked.substringBefore('~')
-                            val b = picked.substringAfter('~', a)
-                            fun ms(d: String) = java.time.LocalDate.parse(d.replace('/', '-')).atStartOfDay(zone).toInstant().toEpochMilli()
-                            runCatching { custom = StatsRange(ms(a), ms(b)) }
+                        DropdownMenu(expanded = pickTarget, onDismissRequest = { pickTarget = false }) {
+                            @Composable
+                            fun item(label: String, note: String, on: Boolean, indent: Boolean = false, onClick: () -> Unit) = DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text((if (indent) "    " else "") + label, fontSize = 14.sp, color = if (on) Paper.accentInk else Paper.ink, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        if (note.isNotEmpty()) Text("  $note", fontSize = 11.5.sp, color = Muted, maxLines = 1)
+                                    }
+                                },
+                                onClick = { pickTarget = false; onClick() },
+                            )
+                            parent?.let { p -> item(p.title, "상위", on = false) { goTo(p) } }
+                            item(target.title, "", on = scope != StatsScope.Kind) { goTo(target) }
+                            kids.forEach { k -> item(k.title, "하위", on = false, indent = true) { goTo(k) } }
+                            if (canKind || scope == StatsScope.Kind) item("${target.keyword} 분류 전체", "", on = scope == StatsScope.Kind) { scope = StatsScope.Kind }
                         }
                     }
                 }
-                if (cities.isNotEmpty()) {
-                    RegionBar(cities, city, district, if (city != null) StatsPage.districts(inPeriod, city!!) else emptyList(), inPeriod.size) { c, d -> city = c; district = d }
-                }
-                if (recs.isEmpty()) {
-                    Text("이 기간에는 기록이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                } else {
-                    when (scope) {
-                        StatsScope.Same -> SameBody(recs, prev, range, compare = period != StatsPeriod.All)
-                        StatsScope.Kind -> KindBody(block, recs, key, { key = it }, onOpen)
-                        StatsScope.Children -> ChildrenBody(recs, prev, range, onOpen)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAE8E5)))
+                // 칩: 기간 · 전체(나눠 보기). 그 아래 총 N개.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MenuChip(periodLabel(period), on = false, items = StatsPeriod.entries.map { periodLabel(it) to (it == period) }) { i ->
+                        val p = StatsPeriod.entries[i]
+                        if (p == StatsPeriod.Custom && custom == null) custom = range
+                        period = p
                     }
-                    Text("이 기간의 기록 ${recs.size}", color = Paper.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 2.dp))
-                    recs.asReversed().take(30).forEach { m -> RecordRow(m, m.id == block.id, scope, onOpen) }
-                    if (recs.size > 30) Text("외 ${recs.size - 30}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
+                    if (options.isNotEmpty()) MenuChip(group?.label ?: "전체", on = group != null, items = listOf("전체" to (group == null)) + options.map { it.label to (it == group) }) { i ->
+                        group = if (i == 0) null else options[i - 1]
+                    }
+                }
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 28.dp)) {
+                    Text("총 ${recs.size}개", color = Paper.sub, fontSize = 12.5.sp, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+                    if (period != StatsPeriod.All) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${ymd(range.from)} – ${ymd(range.to)}", color = Muted, fontSize = 12.sp)
+                        if (period == StatsPeriod.Custom) {
+                            val text = "${ymd(range.from).replace('.', '/')}~${ymd(range.to).replace('.', '/')}"
+                            DateButton(text, range = true) { p ->
+                                val a = p.substringBefore('~')
+                                val b = p.substringAfter('~', a)
+                                fun ms(d: String) = java.time.LocalDate.parse(d.replace('/', '-')).atStartOfDay(zone).toInstant().toEpochMilli()
+                                runCatching { custom = StatsRange(ms(a), ms(b)) }
+                            }
+                        }
+                    }
+                    if (recs.isEmpty()) {
+                        Text("이 기간에는 기록이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp), textAlign = TextAlign.Center)
+                    } else {
+                        if (news.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEEF4F8)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            news.forEach { Text(it, color = Paper.accentInk, fontSize = 13.sp, lineHeight = 20.sp) }
+                        }
+                        if (rows.isEmpty()) Text("통계 낼 항목이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
+                        else ListCard {
+                            Summary.visible(rows, group).forEachIndexed { i, r ->
+                                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
+                                SummaryLine(
+                                    r, expanded = open == r.field,
+                                    onToggle = { open = if (open == r.field) null else r.field },
+                                    onMethod = { StatsMemory.methods[r.fieldKey] = it },
+                                    onRole = { StatsMemory.roles[r.fieldKey] = it; StatsMemory.methods.remove(r.fieldKey) },
+                                )
+                                // 타이틀별로 나눴으면 막대를 눌러 그 기록의 통계로 들어간다(같은 이름으로 남긴 기록들, 머리 드롭박스의 "상위"로 돌아옴).
+                                val onBar: ((String) -> Unit)? = if (group == GroupBy.Title) { name ->
+                                    recs.lastOrNull { ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(name) }?.let { goTo(it) }
+                                } else null
+                                groups?.let { g -> GroupBars(remember(g, r.field, r.method) { Summary.groupBars(g, r.field, r.method, zone = zone) }, onBar) }
+                                if (open == r.field) Expanded(r, recs, prev, range, zone)
+                            }
+                        }
+                        if (extras.isNotEmpty()) {
+                            Text("더 알아보기", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp, start = 4.dp))
+                            ListCard {
+                                (if (moreExtras) extras else extras.take(2)).forEachIndexed { i, e ->
+                                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(e.name, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        Text(e.method, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                                        Text(e.value, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                                if (!moreExtras && extras.size > 2) {
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
+                                    Text("더 보기", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable { moreExtras = true }.padding(11.dp))
+                                }
+                            }
+                        }
+                        Text("기록", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp))
+                        recs.asReversed().take(30).forEach { m -> RecordRow(m, m.id == block.id, scope, onOpen) }
+                        if (recs.size > 30) Text("외 ${recs.size - 30}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
+                    }
                 }
             }
         }
     }
 }
 
-// ---------- 공통 조각 ----------
-
-/**
- * 지역 칩(2026-11-11): "지역" · 전체 N · 서울 N · 부산 N … 시·도를 고르면 그 아래 줄에 구·군(둘 이상일 때).
- * 같은 칩을 다시 누르면 한 단계 위로. 지역이 없는 기록(장소를 고르지 않음)은 "전체"에만 들어간다.
- */
-@Composable
-private fun RegionBar(cities: List<StatsPage.RegionCount>, city: String?, district: String?, districts: List<StatsPage.RegionCount>, total: Int, onPick: (String?, String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("지역", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 2.dp))
-            Pill("전체 $total", city == null) { onPick(null, null) }
-            cities.forEach { c -> Pill("${c.name} ${c.count}", city == c.name) { if (city == c.name) onPick(null, null) else onPick(c.name, null) } }
-        }
-        if (city != null && districts.size > 1) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, start = 30.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                districts.forEach { d -> Pill("${d.name} ${d.count}", district == d.name) { onPick(city, if (district == d.name) null else d.name) } }
-            }
-        }
-    }
-}
+// ---------- 위쪽 칩 ----------
 
 @Composable
-private fun Pill(text: String, on: Boolean, dark: Boolean = false, onClick: () -> Unit) {
+private fun Chip(text: String, on: Boolean = false, arrow: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
-    Text(
-        text,
-        color = if (on) (if (dark) Color.White else Paper.accentInk) else Color(0xFF3C3A36),
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(shape)
-            .background(if (on) (if (dark) Paper.ink else Color(0xFFEEF4F8)) else Card)
-            .border(1.dp, if (on) (if (dark) Paper.ink else Paper.accentInk) else Color(0xFFE3E0DB), shape)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
-private fun PeriodBar(period: StatsPeriod, onPick: (StatsPeriod) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Paper.chip).padding(3.dp)) {
-        StatsPeriod.entries.forEach { p ->
-            val on = p == period
-            Box(
-                Modifier.weight(1f).then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(9.dp)) else Modifier).clip(RoundedCornerShape(9.dp))
-                    .background(if (on) Card else Color.Transparent).clickable { onPick(p) }.padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(p.label, color = if (on) Paper.ink else Paper.sub, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1) }
-        }
+    Row(
+        Modifier.clip(shape).background(if (on) Color(0xFFEEF4F8) else Card).border(1.dp, if (on) Color(0xFFD5E4EE) else CardLine, shape)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = if (on) Paper.accentInk else Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        if (arrow) Text(" ▾", color = Muted, fontSize = 10.sp)
     }
 }
 
+/** 누르면 목록이 열리는 칩. [items]는 (글자, 지금 고른 것인가). */
 @Composable
-private fun StatCard(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(Card).border(1.dp, CardLine, RoundedCornerShape(16.dp)).padding(14.dp)) { content() }
-}
-
-@Composable
-private fun CardHead(title: String, right: String = "", rightColor: Color = Paper.sub, dot: Color? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (dot != null) { Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(dot)); Spacer(Modifier.width(6.dp)) }
-        Text(title, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (right.isNotEmpty()) Text(right, color = rightColor, fontSize = 12.sp)
-    }
-}
-
-/** 요약 칸(2~3칸). */
-@Composable
-private fun Tiles(vararg tiles: Triple<String, Pair<String, String>, Pair<String, Color>>) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.forEach { (label, value, foot) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Card).border(1.dp, CardLine, RoundedCornerShape(14.dp)).padding(12.dp)) {
-                Text(label, color = Muted, fontSize = 11.sp)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(value.first, color = Paper.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(value.second, color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
-                }
-                Text(foot.first, color = foot.second, fontSize = 11.sp, maxLines = 1)
+private fun MenuChip(text: String, on: Boolean, items: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Chip(text, on) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEachIndexed { i, (label, picked) ->
+                DropdownMenuItem(
+                    text = { Text(label, fontSize = 14.sp, color = if (picked) Paper.accentInk else Paper.ink, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { open = false; onPick(i) },
+                )
             }
         }
     }
 }
 
-/** 칸 안의 작은 숫자 묶음(2~4칸). */
+// ---------- 요약 줄 ----------
+
 @Composable
-private fun Mini(items: List<Triple<String, String, Color>>, columns: Int = items.size) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(10.dp)).background(Soft).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        items.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { (l, v, c) ->
-                    Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                        Text(l, color = Muted, fontSize = 10.5.sp)
-                        Text(v, color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun ListCard(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).border(1.dp, CardLine, RoundedCornerShape(16.dp))) { content() }
+}
+
+private fun asRole(role: Role) = role.label + if (role.label.endsWith("값") || role.label.endsWith("간")) "으로" else "로"
+
+/** 항목 · 요약 방법 ▾ · 값. 줄을 누르면 그래프가 펼쳐지고, 요약 방법을 누르면 목록. 역할을 짐작했으면 이름 아래 흐리게 알린다. */
+@Composable
+private fun SummaryLine(r: SummaryRow, expanded: Boolean, onToggle: () -> Unit, onMethod: (Method) -> Unit, onRole: (Role) -> Unit) {
+    var methodMenu by remember { mutableStateOf(false) }
+    var roleMenu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(if (expanded) Color(0xFFFCFBF9) else Card).clickable(onClick = onToggle).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(r.field.key, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (r.guess.guessed) Box {
+                Text("${asRole(r.guess.role)} 봤어요 · 바꾸기", color = Muted, fontSize = 11.sp, modifier = Modifier.clickable { roleMenu = true }.padding(vertical = 2.dp))
+                val numeric = r.field.kind in setOf("number", "percent", "score", "money")
+                val choices = if (numeric) listOf(Role.Sum, Role.Average, Role.Divisor, Role.Goal, Role.None) else listOf(Role.Count, Role.None)
+                DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
+                    choices.forEach { c ->
+                        DropdownMenuItem(
+                            text = { Text(c.label, fontSize = 14.sp, color = if (c == r.guess.role) Paper.accentInk else Paper.ink, fontWeight = if (c == r.guess.role) FontWeight.SemiBold else FontWeight.Normal) },
+                            onClick = { roleMenu = false; onRole(c) },
+                        )
                     }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Text(r.value.text, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        Box {
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { methodMenu = true }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(r.method.label, color = Muted, fontSize = 12.sp, maxLines = 1)
+                Text(" ▾", color = Muted, fontSize = 10.sp)
+            }
+            DropdownMenu(expanded = methodMenu, onDismissRequest = { methodMenu = false }) {
+                r.methods.forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(m.label, fontSize = 14.sp, color = if (m == r.method) Paper.accentInk else Paper.ink, fontWeight = if (m == r.method) FontWeight.SemiBold else FontWeight.Normal) },
+                        onClick = { methodMenu = false; onMethod(m) },
+                    )
+                }
             }
         }
     }
 }
 
+/** 묶음별 작은 막대(값 큰 순). 기록 2개 미만 묶음은 흐리게. */
 @Composable
-private fun Big(label: String, value: String, unit: String, size: Int = 32) {
-    Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
-        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp, bottom = 5.dp))
-        Text(value, color = Paper.ink, fontSize = size.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(unit, color = Paper.sub, fontSize = 14.sp, modifier = Modifier.padding(start = 3.dp, bottom = 5.dp))
+private fun GroupBars(bars: List<GroupBar>, onPick: ((String) -> Unit)? = null) {
+    if (bars.isEmpty()) return
+    val most = bars.maxOf { it.value.number }.takeIf { it > 0 } ?: 1.0
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+        bars.forEach { b ->
+            Row(Modifier.fillMaxWidth().then(if (onPick != null && b.name != Summary.UNKNOWN) Modifier.clickable { onPick(b.name) } else Modifier).padding(vertical = 3.dp).alpha(if (b.thin) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(b.name, color = if (onPick != null) Paper.accentInk else Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(72.dp))
+                Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Grid)) {
+                    val f = (b.value.number / most).toFloat().coerceIn(0f, 1f)
+                    if (f > 0f) Box(Modifier.fillMaxWidth(f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Blue))
+                }
+                Text(b.value.text, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.width(92.dp))
+            }
+        }
     }
 }
 
-private fun delta(d: Double, unit: String): Pair<String, Color> = when {
-    d > 0 -> "▲ ${num(d, unit)}" to Up
-    d < 0 -> "▼ ${num(abs(d), unit)}" to Down
-    else -> "0$unit" to Paper.ink
+// ---------- 펼친 그래프 ----------
+
+@Composable
+private fun Expanded(r: SummaryRow, recs: List<GraphBlock>, prev: List<GraphBlock>, range: StatsRange, zone: ZoneId) {
+    val tabs = remember(r.field, r.method, prev.isEmpty()) { Summary.tabs(r.field, r.method, hasPrev = prev.isNotEmpty()) }
+    if (tabs.isEmpty()) return // 목표 대비처럼 그래프가 없는 줄
+    var tab by remember(r.field, r.method) { mutableStateOf(tabs.first()) }
+    val now = tab.takeIf { it in tabs } ?: tabs.first()
+    val chart = remember(now, recs, prev, r.field, range) { Summary.chart(now, recs, prev, r.field, range, zone) }
+    Column(Modifier.fillMaxWidth().background(Color(0xFFFCFBF9)).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+        if (tabs.size > 1) Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            tabs.forEach { t ->
+                val on = t == now
+                Column(Modifier.clickable { tab = t }.padding(vertical = 2.dp)) {
+                    Text(t.label, color = if (on) Paper.accentInk else Muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    Box(Modifier.padding(top = 2.dp).width(if (on) 24.dp else 0.dp).height(2.dp).background(Paper.accentInk))
+                }
+            }
+        }
+        when (chart) {
+            null -> Text("그릴 값이 없어요", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+            is Chart.Bars -> BarsChart(chart)
+            is Chart.Lines -> LinesChart(chart)
+            is Chart.Stack -> StackChart(chart)
+            is Chart.Rows -> RowsChart(chart)
+            is Chart.Compare -> CompareChart(chart)
+        }
+    }
 }
+
+private fun seriesColor(names: List<String>, k: Int): Color = if (names.size == 1) Blue else if (names[k] == Series.OTHERS) OtherColor else SeriesColors[k % SeriesColors.size]
+
+@Composable
+private fun Legend(names: List<String>) {
+    if (names.size < 2) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        names.forEachIndexed { k, n ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(seriesColor(names, k)))
+                Text(" $n", color = Paper.sub, fontSize = 11.5.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 세로 막대. 0은 막대 없이 글자만. 축 글자는 6개 안팎만. */
+@Composable
+private fun BarsChart(c: Chart.Bars) {
+    val measurer = rememberTextMeasurer()
+    val ink = Paper.ink
+    Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+        val n = c.values.size
+        if (n == 0) return@Canvas
+        val top = 16.dp.toPx(); val bot = 18.dp.toPx()
+        val base = size.height - bot
+        val most = c.values.max().takeIf { it > 0 } ?: 1.0
+        val slot = size.width / n
+        val bw = minOf(28.dp.toPx(), slot * 0.7f)
+        val step = ceil(n / 6.0).toInt().coerceAtLeast(1)
+        val iMax = c.values.indexOf(c.values.max())
+        drawLine(Color(0xFFE3E0DB), Offset(0f, base), Offset(size.width, base), 1f)
+        c.values.forEachIndexed { i, v ->
+            val x = slot * i + (slot - bw) / 2
+            val h = ((base - top) * (v / most)).toFloat()
+            if (v > 0) drawRoundRect(Blue, Offset(x, base - h), Size(bw, h), CornerRadius(4.dp.toPx()))
+            if (n <= 8 || i == iMax) {
+                val m = measurer.measure(c.texts[i], TextStyle(color = if (v > 0) ink else Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
+                drawText(m, topLeft = Offset((x + bw / 2 - m.size.width / 2).coerceIn(0f, size.width - m.size.width), base - h - m.size.height - 2.dp.toPx()))
+            }
+            if (i % step == 0) {
+                val m = measurer.measure(c.labels[i].take(7), TextStyle(color = Muted, fontSize = 10.sp))
+                drawText(m, topLeft = Offset((x + bw / 2 - m.size.width / 2).coerceIn(0f, size.width - m.size.width), size.height - m.size.height))
+            }
+        }
+    }
+}
+
+/** 꺾은선. 선이 하나면 끝에 마지막 값, 여럿이면 4색 + 회색과 아래 범례. 빈 구간에서 선을 끊는다. */
+@Composable
+private fun LinesChart(c: Chart.Lines) {
+    val measurer = rememberTextMeasurer()
+    val ink = Paper.ink
+    val single = c.names.size == 1
+    Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+        val all = c.values.flatten().filterNotNull()
+        val n = c.labels.size
+        if (all.isEmpty() || n == 0) return@Canvas
+        val last = if (single && c.last.isNotEmpty()) measurer.measure(c.last, TextStyle(color = ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)) else null
+        val pl = 6.dp.toPx(); val pr = (last?.size?.width?.toFloat() ?: 0f) + 12.dp.toPx(); val top = 12.dp.toPx(); val bot = 18.dp.toPx()
+        val base = size.height - bot
+        val lo = all.min(); val hi = all.max()
+        val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+        fun x(i: Int) = if (n == 1) (pl + size.width - pr) / 2 else pl + (size.width - pl - pr) * i / (n - 1)
+        fun y(v: Double) = top + (base - top) * (1f - ((v - (lo - span * 0.1)) / (span * 1.2)).toFloat())
+        drawLine(Color(0xFFE3E0DB), Offset(pl, base), Offset(size.width - 6.dp.toPx(), base), 1f)
+        c.values.forEachIndexed { k, vs ->
+            val color = seriesColor(c.names, k)
+            val path = Path()
+            var pen = false
+            vs.forEachIndexed { i, v ->
+                if (v == null) { pen = false; return@forEachIndexed }
+                if (pen) path.lineTo(x(i), y(v)) else path.moveTo(x(i), y(v))
+                pen = true
+            }
+            drawPath(path, color, style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+            vs.forEachIndexed { i, v ->
+                if (v == null) return@forEachIndexed
+                val alone = vs.getOrNull(i - 1) == null && vs.getOrNull(i + 1) == null
+                if (alone || n <= 12) drawCircle(color, 3.dp.toPx(), Offset(x(i), y(v)))
+            }
+            if (last != null) {
+                val i = vs.indexOfLast { it != null }
+                if (i >= 0) {
+                    drawCircle(color, 4.5.dp.toPx(), Offset(x(i), y(vs[i]!!)))
+                    drawText(last, topLeft = Offset((x(i) + 8.dp.toPx()).coerceAtMost(size.width - last.size.width), y(vs[i]!!) - last.size.height / 2f))
+                }
+            }
+        }
+        val axis = TextStyle(color = Muted, fontSize = 10.sp)
+        val marks = if (n >= 5) listOf(0, n / 2, n - 1) else listOf(0, n - 1).distinct()
+        marks.forEach { i ->
+            val m = measurer.measure(c.labels[i], axis)
+            drawText(m, topLeft = Offset((x(i) - m.size.width / 2).coerceIn(0f, size.width - m.size.width), size.height - m.size.height))
+        }
+    }
+    Legend(c.names)
+}
+
+/** 쌓인 막대(칸 사이 2px). */
+@Composable
+private fun StackChart(c: Chart.Stack) {
+    val measurer = rememberTextMeasurer()
+    Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+        val n = c.bars.size
+        if (n == 0) return@Canvas
+        val top = 8.dp.toPx(); val bot = 18.dp.toPx()
+        val base = size.height - bot
+        val most = c.bars.maxOf { it.sum() }.takeIf { it > 0 } ?: 1
+        val slot = size.width / n
+        val bw = minOf(28.dp.toPx(), slot * 0.7f)
+        val step = ceil(n / 6.0).toInt().coerceAtLeast(1)
+        drawLine(Color(0xFFE3E0DB), Offset(0f, base), Offset(size.width, base), 1f)
+        c.bars.forEachIndexed { i, bar ->
+            val x = slot * i + (slot - bw) / 2
+            var y = base
+            bar.forEachIndexed { k, v ->
+                if (v <= 0) return@forEachIndexed
+                val h = (base - top) * v / most
+                drawRoundRect(seriesColor(c.names, k), Offset(x, y - h + 1f), Size(bw, (h - 2f).coerceAtLeast(1f)), CornerRadius(2.dp.toPx()))
+                y -= h
+            }
+            if (i % step == 0) {
+                val m = measurer.measure(c.labels[i], TextStyle(color = Muted, fontSize = 10.sp))
+                drawText(m, topLeft = Offset((x + bw / 2 - m.size.width / 2).coerceIn(0f, size.width - m.size.width), size.height - m.size.height))
+            }
+        }
+    }
+    Legend(c.names)
+}
+
+/** 가로 막대(비율). */
+@Composable
+private fun RowsChart(c: Chart.Rows) {
+    val most = c.rows.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1.0
+    c.rows.forEach { (name, v, right) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(84.dp))
+            Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Grid)) {
+                val f = (v / most).toFloat().coerceIn(0f, 1f)
+                if (f > 0f) Box(Modifier.fillMaxWidth(f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Blue))
+            }
+            Text(right, color = Paper.sub, fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
+        }
+    }
+}
+
+/** 기간 비교: 이전과 이번 합계 막대 두 개, 막대 안은 달마다 칸. 칸을 누르면 그 달 값. */
+@Composable
+private fun CompareChart(c: Chart.Compare) {
+    var picked by remember(c) { mutableStateOf<String?>(null) }
+    val most = maxOf(c.prev.sumOf { it.second }, c.cur.sumOf { it.second }).takeIf { it > 0 } ?: 1.0
+    @Composable
+    fun bar(label: String, cells: List<Triple<String, Double, String>>, text: String, color: Color) {
+        val total = cells.sumOf { it.second }
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Paper.sub, fontSize = 12.sp, modifier = Modifier.width(36.dp))
+            Box(Modifier.weight(1f).height(22.dp)) {
+                if (total > 0) Row(Modifier.fillMaxWidth((total / most).toFloat().coerceIn(0.02f, 1f)).height(22.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    cells.filter { it.second > 0 }.forEachIndexed { i, cell ->
+                        Box(Modifier.weight((cell.second / total).toFloat().coerceAtLeast(0.01f)).fillMaxSize().background(color.copy(alpha = if (i % 2 == 0) 1f else 0.78f)).clickable { picked = "${cell.first} ${cell.third}" })
+                    }
+                }
+            }
+            Text(if (total > 0) text else "0", color = Paper.ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
+        }
+    }
+    bar("이전", c.prev, c.prevText, OtherColor)
+    bar("이번", c.cur, c.curText, Blue)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(picked ?: "칸을 누르면 그 달 값을 보여줘요", color = if (picked != null) Paper.ink else Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        c.change?.let { d -> Text("${if (d > 0) "+" else if (d < 0) "−" else ""}${kotlin.math.abs(d)}%", color = if (d > 0) Up else if (d < 0) Down else Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+// ---------- 기록 목록 ----------
 
 @Composable
 private fun RecordRow(m: GraphBlock, current: Boolean, scope: StatsScope, onOpen: (String) -> Unit) {
@@ -308,346 +569,6 @@ private fun RecordRow(m: GraphBlock, current: Boolean, scope: StatsScope, onOpen
         Text(body, color = Color(0xFF5C5953), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (scope != StatsScope.Same && money.isNotEmpty()) Text("  $money", color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         if (current) Text("  지금", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-// ---------- 같은 기록 ----------
-
-@Composable
-private fun SameBody(recs: List<GraphBlock>, prev: List<GraphBlock>, range: StatsRange, compare: Boolean) {
-    val s = RecordStats.of(recs, minCount = 1) ?: return
-    val ps = RecordStats.of(prev, minCount = 1)
-    val dc = recs.size - prev.size
-    Tiles(
-        Triple("기록", "${s.count}" to "번", if (!compare) "고른 기간" to Muted else "이전 기간보다 ${if (dc > 0) "+" else ""}$dc" to (if (dc > 0) Up else if (dc < 0) Down else Muted)),
-        Triple("평균 간격", (s.everyDays?.roundToInt()?.toString() ?: "–") to (if (s.everyDays != null) "일" else ""), "마지막 ${md(s.last)}" to Muted),
-        Triple("항목", "${s.fields.size}" to "개", "숫자 ${s.fields.count { it is FieldStat.Numeric }}개" to Muted),
-    )
-    // 숫자 항목(꺾은선)을 먼저.
-    s.fields.sortedBy { if (it is FieldStat.Numeric) 0 else 1 }.forEach { f ->
-        when (f) {
-            is FieldStat.Numeric -> StatCard {
-                val pf = ps?.fields?.firstOrNull { it is FieldStat.Numeric && it.key == f.key && it.unit == f.unit } as? FieldStat.Numeric
-                val vs = pf?.let { f.average - it.average }
-                if (vs != null && abs(vs) > 1e-9) CardHead(f.key, "이전 기간 평균보다 ${if (vs > 0) "▲" else "▼"} ${num(abs(vs), f.unit)}", if (vs > 0) Up else Down)
-                else CardHead(f.key, "${f.points.size}번 기록")
-                // 가격처럼 더하는 값(통화, 또는 이름이 가격·금액·비용…인 숫자)은 평균 옆에 합계도 크게(2026-11-12).
-                val summable = f.kind == "money" || isPriceKey(f.key)
-                if (summable) Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.weight(1f)) { Big("평균", num(f.average), f.unit, size = 24) }
-                    Box(Modifier.weight(1f)) { Big("합계", num(f.total), f.unit, size = 24) }
-                } else Big("평균", num(f.average), f.unit)
-                val ch = delta(f.change, f.unit)
-                Mini(
-                    if (summable) listOf(
-                        Triple("최고", num(f.max, f.unit), Paper.ink), Triple("최저", num(f.min, f.unit), Paper.ink),
-                        Triple("처음 → 마지막", ch.first, ch.second), Triple("기록", "${f.points.size}번", Paper.ink),
-                    ) else listOf(
-                        Triple("최고", num(f.max, f.unit), Paper.ink), Triple("최저", num(f.min, f.unit), Paper.ink),
-                        Triple("처음 → 마지막", ch.first, ch.second), Triple("기록", "${f.points.size}번", Paper.ink),
-                    ),
-                )
-                if (f.points.size >= 2) LineChart(f, range)
-            }
-            is FieldStat.Frequent -> StatCard {
-                CardHead(f.key, "자주 나온 값")
-                Spacer(Modifier.height(8.dp))
-                Bars(f.top.map { Triple(it.first, it.second.toDouble(), "${it.second}번") })
-            }
-        }
-    }
-}
-
-/** 시간 비례 꺾은선: x는 실제 날짜, 평균 점선, 최고·최저·마지막 값 표시, 아래에 기간 양 끝 날짜. */
-@Composable
-private fun LineChart(f: FieldStat.Numeric, range: StatsRange) {
-    val measurer = rememberTextMeasurer()
-    val ink = Paper.accentInk
-    Canvas(Modifier.fillMaxWidth().height(128.dp).padding(top = 4.dp)) {
-        val pl = 8.dp.toPx(); val pr = 8.dp.toPx(); val top = 18.dp.toPx(); val bot = 24.dp.toPx()
-        val span = (range.to - range.from).coerceAtLeast(1L).toFloat()
-        val lo = f.min; val hi = f.max; val rg = (hi - lo).takeIf { it > 0 } ?: maxOf(1.0, abs(hi) * 0.1)
-        fun x(t: Long) = pl + (size.width - pl - pr) * ((t - range.from) / span)
-        fun y(v: Double) = top + (size.height - top - bot) * (1f - ((v - (lo - rg * 0.2)) / (rg * 1.4)).toFloat())
-        val base = size.height - bot
-        for (k in 0..2) drawLine(Color(0xFFF1EFEB), Offset(pl, top + (base - top) * k / 2), Offset(size.width - pr, top + (base - top) * k / 2), 1f)
-        drawLine(Color(0xFFE3E0DB), Offset(pl, base), Offset(size.width - pr, base), 1f)
-        val ya = y(f.average)
-        drawLine(Color(0xFFB9B4AC), Offset(pl, ya), Offset(size.width - pr, ya), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f)))
-        val small = TextStyle(color = Muted, fontSize = 9.5.sp)
-        measurer.measure("평균", small).let { drawText(it, topLeft = Offset(size.width - pr - it.size.width, ya - it.size.height - 2)) }
-        val pts = f.points.map { (t, v) -> Offset(x(t), y(v)) }
-        if (pts.size > 1) {
-            val line = Path().apply { pts.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
-            val area = Path().apply { addPath(line); lineTo(pts.last().x, base); lineTo(pts.first().x, base); close() }
-            drawPath(area, Brush.verticalGradient(listOf(Color(0xFFCDE3EF).copy(alpha = 0.7f), Color(0xFFCDE3EF).copy(alpha = 0f)), startY = top, endY = base))
-            drawPath(line, ink, style = Stroke(width = 2.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        }
-        val iMax = f.points.indexOfFirst { it.second == f.max }
-        val iMin = f.points.indexOfFirst { it.second == f.min }
-        val label = TextStyle(color = Paper.ink, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
-        pts.forEachIndexed { i, p ->
-            val last = i == pts.lastIndex
-            if (last) drawCircle(ink, 5.dp.toPx(), p) else { drawCircle(Color.White, 4.dp.toPx(), p); drawCircle(ink, 4.dp.toPx(), p, style = Stroke(2.dp.toPx())) }
-            if (i == iMax || i == iMin || last || pts.size <= 5) {
-                val m = measurer.measure(statNumber(f.points[i].second), if (last) label.copy(fontWeight = FontWeight.Bold) else label)
-                drawText(m, topLeft = Offset(p.x - m.size.width / 2f, p.y - m.size.height - 6.dp.toPx()))
-            }
-        }
-        val axis = TextStyle(color = Muted, fontSize = 10.sp)
-        measurer.measure(ymd(range.from), axis).let { drawText(it, topLeft = Offset(pl, size.height - it.size.height)) }
-        measurer.measure(ymd(range.to), axis).let { drawText(it, topLeft = Offset(size.width - pr - it.size.width, size.height - it.size.height)) }
-    }
-}
-
-/** 가로 막대(0부터). (이름, 값, 오른쪽 글). */
-@Composable
-private fun Bars(rows: List<Triple<String, Double, String>>, color: Color = BarBlue) {
-    val most = rows.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1.0
-    rows.forEach { (name, v, right) ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp))
-            Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF1EFEB))) {
-                Box(Modifier.fillMaxWidth((v / most).toFloat().coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp)).background(color))
-            }
-            Text(right, color = Paper.sub, fontSize = 12.sp, modifier = Modifier.width(44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        }
-    }
-}
-
-// ---------- 하위 기록 ----------
-
-@Composable
-private fun ChildrenBody(recs: List<GraphBlock>, prev: List<GraphBlock>, range: StatsRange, onOpen: (String) -> Unit) {
-    val s = remember(recs) { StatsPage.spend(recs) }
-    val u = s.unit
-    val pSum = prev.sumOf { b -> StatsPage.money(b).filter { it.code == s.code }.sumOf { it.amount } }
-    // 점수 같은 숫자 항목이 있으면 하위 기록 안 순위(2026-11-11: "맛집 · 서울" 아래 맛집들을 평점순으로).
-    ScoreRanking(recs, onOpen)
-    if (s.total <= 0.0 && s.others.isEmpty()) {
-        // 돈 항목이 없으면 쓴 돈 대신 종류별 개수만.
-        StatCard {
-            CardHead("분류별", "하위 기록 ${recs.size}개")
-            Spacer(Modifier.height(6.dp))
-            Bars(s.byKeyword.map { Triple(it.keyword, it.count.toDouble(), "${it.count}개") })
-        }
-        return
-    }
-    StatCard {
-        Text("쓴 돈 · 하위 기록 ${recs.size}개", color = Paper.sub, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(vertical = 4.dp)) {
-            Text(num(s.total), color = Paper.ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text(u, color = Paper.sub, fontSize = 15.sp, modifier = Modifier.padding(start = 3.dp, bottom = 6.dp))
-        }
-        val foot = buildList {
-            add("하루 평균 ${num(s.total / range.days, u)}")
-            add("${range.days}일")
-            if (prev.isNotEmpty() && pSum > 0) add("이전 기간 ${num(pSum, u)}")
-        }.joinToString(" · ")
-        Text(foot, color = Color(0xFF5C5953), fontSize = 12.5.sp)
-        if (s.others.isNotEmpty()) Text(s.others.joinToString(" · ") { num(it.amount, it.unit) } + " 따로", color = Color(0xFF5C5953), fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
-        // 종류별 비율 띠(2px 틈) + 범례
-        if (s.total > 0) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).height(14.dp).clip(RoundedCornerShape(7.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                s.byKeyword.filter { it.total > 0 }.forEach { k ->
-                    Box(Modifier.weight((k.total / s.total).toFloat().coerceAtLeast(0.004f)).fillMaxSize().background(GraphColors.keyword(k.keyword)))
-                }
-            }
-        } else Spacer(Modifier.height(10.dp))
-        s.byKeyword.forEach { k ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(GraphColors.keyword(k.keyword)))
-                Text("  ${k.keyword}", color = Paper.ink, fontSize = 13.sp)
-                Text(" ${k.count}개", color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(num(k.total, u), color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (s.total > 0) "${(k.total / s.total * 100).roundToInt()}%" else "", color = Muted, fontSize = 11.5.sp, modifier = Modifier.width(40.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
-        }
-    }
-    if (s.byDay.size in 2..31) StatCard {
-        CardHead("날짜별", "하루에 쓴 돈")
-        DayBars(s, u)
-    }
-    s.byKeyword.forEach { k ->
-        StatCard {
-            CardHead(k.keyword, num(k.total, u), dot = GraphColors.keyword(k.keyword))
-            val items = buildList {
-                add(Triple("${k.count}개 평균", num(k.average, u), Paper.ink))
-                if (k.nights > 0) add(Triple("1박당", num(k.total / k.nights, u), Paper.ink))
-                if (k.people > 0) add(Triple("1인당", num(k.total / k.people, u), Paper.ink))
-                add(Triple("가장 큰 지출", num(k.largest, u), Paper.ink))
-                k.topMenu?.let { add(Triple("많이 먹은 메뉴", "${it.first} ${it.second}번", Paper.ink)) }
-            }.take(4)
-            Mini(items, columns = 2)
-        }
-    }
-    if (s.places.isNotEmpty()) StatCard {
-        CardHead("장소", "돈을 많이 쓴 곳")
-        Spacer(Modifier.height(6.dp))
-        val top = s.places.take(5)
-        val most = top.first().total.takeIf { it > 0 } ?: 1.0
-        top.forEachIndexed { i, p ->
-            RankRow(i + 1, p.name + if (p.count > 1) "  ${p.count}번" else "", num(p.total, u), (p.total / most).toFloat(), { onOpen(p.latestId) })
-        }
-    }
-}
-
-/** 하위 기록 안 숫자 항목(통화 제외) 순위: 타이틀별 평균, 높은 순 10위(2026-11-11). 항목이 여럿이면 칩으로 고른다. */
-@Composable
-private fun ScoreRanking(recs: List<GraphBlock>, onOpen: (String) -> Unit) {
-    val keys = remember(recs) { StatsPage.numericKeys(recs).filter { it.kind != "money" } }
-    if (keys.isEmpty()) return
-    var pick by remember(recs) { mutableStateOf(keys.first()) }
-    val k = keys.firstOrNull { it == pick } ?: keys.first()
-    val rows = StatsPage.compare(recs, k)
-    if (rows.isEmpty()) return
-    StatCard {
-        CardHead("${k.key} 높은 순", "${rows.size}곳 · 평균")
-        if (keys.size > 1) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                keys.forEach { x -> Pill(x.key, x == k) { pick = x } }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        val most = rows.first().average.takeIf { it > 0 } ?: 1.0
-        rows.take(10).forEachIndexed { i, r ->
-            RankRow(i + 1, r.title + if (r.count > 1) "  ${r.count}번" else "", num(r.average, k.unit), (r.average / most).toFloat(), { onOpen(r.latestId) })
-        }
-        if (rows.size > 10) Text("외 ${rows.size - 10}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-    }
-}
-
-@Composable
-private fun DayBars(s: StatsPage.Spend, u: String) {
-    val measurer = rememberTextMeasurer()
-    val days = s.byDay
-    val order = s.byKeyword.map { it.keyword }
-    val colors = order.associateWith { GraphColors.keyword(it) }
-    Canvas(Modifier.fillMaxWidth().height(150.dp).padding(top = 8.dp)) {
-        val bot = 22.dp.toPx(); val top = 18.dp.toPx()
-        val most = days.maxOf { it.total }.takeIf { it > 0 } ?: 1.0
-        val slot = size.width / days.size
-        val bw = minOf(36.dp.toPx(), slot - 8.dp.toPx())
-        val base = size.height - bot
-        days.forEachIndexed { i, d ->
-            val x = slot * i + (slot - bw) / 2
-            var y = base
-            order.forEach { kw ->
-                val v = d.byKeyword[kw] ?: 0.0
-                if (v <= 0) return@forEach
-                val h = ((base - top) * (v / most)).toFloat()
-                // 쌓인 칸 사이 2px 틈
-                drawRoundRect(colors.getValue(kw), Offset(x, y - h + 1f), Size(bw, (h - 2f).coerceAtLeast(1f)), CornerRadius(3.dp.toPx()))
-                y -= h
-            }
-            val t = d.total
-            val label = if (t >= 10_000) statNumber((t / 1000).roundToInt() / 10.0) + "만" else statNumber(t)
-            measurer.measure(label, TextStyle(color = Paper.ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)).let { drawText(it, topLeft = Offset(x + bw / 2 - it.size.width / 2, y - it.size.height - 3.dp.toPx())) }
-            measurer.measure("%02d.%02d".format(d.day.monthValue, d.day.dayOfMonth), TextStyle(color = Muted, fontSize = 10.sp)).let { drawText(it, topLeft = Offset(x + bw / 2 - it.size.width / 2, size.height - it.size.height)) }
-        }
-        drawLine(Color(0xFFE3E0DB), Offset(0f, base), Offset(size.width, base), 1f)
-    }
-}
-
-@Composable
-private fun RankRow(rank: Int, name: String, value: String, frac: Float, onClick: () -> Unit, highlight: Boolean = false) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$rank", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-            Text(name, color = if (highlight) Paper.accentInk else Paper.ink, fontSize = 13.sp, fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(value, color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Box(Modifier.padding(start = 22.dp, top = 4.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFF1EFEB))) {
-            Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (highlight) Paper.accentInk else BarBlue))
-        }
-    }
-}
-
-// ---------- 타이틀 비교 ----------
-
-private val Medal = listOf(Color(0xFFF6E7B8) to Color(0xFF7A5B12), Color(0xFFE4E7EC) to Color(0xFF4B5563), Color(0xFFF1DCCB) to Color(0xFF7C4A25))
-
-@Composable
-private fun KindBody(block: GraphBlock, recs: List<GraphBlock>, key: String?, onKey: (String) -> Unit, onOpen: (String) -> Unit) {
-    val ranking = remember(recs) { StatsPage.titleRanking(recs) }
-    val me = ConnectionGraph.normalize(block.title)
-    Tiles(
-        Triple("타이틀", "${ranking.size}" to "개", "@${block.keyword}" to Muted),
-        Triple("기록", "${recs.size}" to "번", "고른 기간" to Muted),
-    )
-    // 많이 기록한 타이틀 1~3위(2026-11-11).
-    StatCard {
-        val top = ranking.take(3)
-        CardHead("많이 기록한 타이틀", "TOP ${top.size}")
-        Spacer(Modifier.height(4.dp))
-        top.forEachIndexed { i, t ->
-            val mine = ConnectionGraph.normalize(t.title) == me
-            Column(Modifier.fillMaxWidth().clickable { onOpen(t.latestId) }.padding(vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(24.dp).clip(CircleShape).background(Medal[i].first), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", color = Medal[i].second, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(t.title, color = if (mine) Paper.accentInk else Paper.ink, fontSize = 14.sp, fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
-                    Text("${t.count}", color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("번", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp))
-                }
-                Box(Modifier.padding(start = 34.dp, top = 6.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFFF1EFEB))) {
-                    Box(Modifier.fillMaxWidth(t.count / top.first().count.toFloat()).height(6.dp).clip(RoundedCornerShape(3.dp)).background(BarBlue))
-                }
-            }
-        }
-    }
-    val keys = remember(recs) { StatsPage.numericKeys(recs) }
-    if (keys.isEmpty()) {
-        Text("비교할 숫자 항목이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
-        return
-    }
-    val k = keys.firstOrNull { it.key + it.unit == key } ?: keys.first()
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        keys.forEach { x -> Pill(if (keys.count { it.key == x.key } > 1) "${x.key} (${x.unit})" else x.key, x == k) { onKey(x.key + x.unit) } }
-    }
-    val rows = StatsPage.compare(recs, k)
-    if (rows.isEmpty()) return
-    // 평균은 0부터 막대로 그리면 차이가 안 보여서, 같은 눈금 위에 범위(최저~최고) 선과 평균 점, 전체 평균 점선으로 그린다.
-    val lo = rows.minOf { it.min }; val hi = rows.maxOf { it.max }; val pad = ((hi - lo).takeIf { it > 0 } ?: 1.0) * 0.08
-    fun pos(v: Double) = ((v - (lo - pad)) / ((hi - lo) + 2 * pad)).toFloat()
-    val allAvg = rows.sumOf { it.average * it.count } / rows.sumOf { it.count }
-    StatCard {
-        CardHead("${k.key} 평균 · 높은 순", "전체 평균 ${num(allAvg, k.unit)}")
-        Spacer(Modifier.height(4.dp))
-        rows.take(12).forEachIndexed { i, r ->
-            val mine = ConnectionGraph.normalize(r.title) == me
-            Column(Modifier.fillMaxWidth().clickable { onOpen(r.latestId) }.padding(vertical = 7.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-                    Text(r.title, color = if (mine) Paper.accentInk else Paper.ink, fontSize = 13.sp, fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("  ${r.count}번" + if (r.count > 1) " · ${statNumber(r.min)}~${statNumber(r.max)}" else "", color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    Text(num(r.average, k.unit), color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                val dot = if (mine) Paper.accentInk else Color(0xFF5C86A3)
-                Canvas(Modifier.padding(start = 22.dp, top = 4.dp).fillMaxWidth().height(12.dp)) {
-                    val cy = size.height / 2
-                    drawLine(RangeLine, Offset(size.width * pos(r.min), cy), Offset(size.width * pos(r.max), cy), 2.dp.toPx())
-                    val ax = size.width * pos(allAvg)
-                    drawLine(Color(0xFFB9B4AC), Offset(ax, 0f), Offset(ax, size.height), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)))
-                    val c = Offset(size.width * pos(r.average), cy)
-                    if (mine) drawCircle(dot, 5.dp.toPx(), c) else { drawCircle(Color.White, 5.dp.toPx(), c); drawCircle(dot, 5.dp.toPx(), c, style = Stroke(2.dp.toPx())) }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(num(lo, k.unit), color = Muted, fontSize = 10.5.sp)
-            Text("점선 = 전체 평균 · 선 = 최저~최고", color = Muted, fontSize = 10.5.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text(num(hi, k.unit), color = Muted, fontSize = 10.5.sp)
-        }
-        if (rows.size > 12) Text("외 ${rows.size - 12}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-    }
-    if (isMoneyUnit(k.unit) || isPriceKey(k.key)) StatCard {
-        CardHead("${k.key} 합계", num(rows.sumOf { it.total }, k.unit))
-        Spacer(Modifier.height(4.dp))
-        val bySum = rows.sortedByDescending { it.total }.take(5)
-        val most = bySum.first().total.takeIf { it > 0 } ?: 1.0
-        bySum.forEachIndexed { i, r -> RankRow(i + 1, r.title, num(r.total, k.unit), (r.total / most).toFloat(), { onOpen(r.latestId) }, ConnectionGraph.normalize(r.title) == me) }
     }
 }
 

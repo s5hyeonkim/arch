@@ -450,7 +450,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
     fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
-    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "다른 기록을 보여요" else "다른 기록을 숨겼어요") }
+    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
