@@ -46,7 +46,7 @@ data class GroupBar(val name: String, val value: SummaryValue, val records: Int)
     val thin: Boolean get() = records < 2
 }
 
-/** 더 알아보기 줄. */
+/** 자세히 줄(예전 이름 "더 알아보기"). */
 data class ExtraRow(val name: String, val method: String, val value: String)
 
 /** 펼친 그래프의 탭. */
@@ -241,6 +241,30 @@ object Summary {
         }
     }
 
+    /** 숨긴 것 하나: 칩 글자와 무엇을 되돌리나. */
+    sealed interface Hidden {
+        val label: String
+        /** "통계에서 빼기"로 뺀 항목. */
+        data class Field(val key: FieldKey) : Hidden { override val label get() = key.key }
+        /** 이름으로 목표(예산)로 봤는데 숨긴 것: 다시 목표로. */
+        data class Goal(val key: FieldKey) : Hidden { override val label get() = "${key.key} 목표" }
+        /** 숨긴 자세히 줄. */
+        data class Extra(val name: String) : Hidden { override val label get() = name }
+    }
+
+    /** 숨긴 것들(요약 줄 아래 "숨긴 것" 칩으로 되돌린다). [extras]는 지금 계산된 자세히 줄. */
+    fun hidden(records: List<GraphBlock>, prefs: StatsPrefs, extras: List<ExtraRow>): List<Hidden> {
+        val out = LinkedHashSet<Hidden>()
+        for (b in records) for (f in StatValues.fields(listOf(b))) {
+            val key = FieldKey(b.keyword, f.key, f.unit)
+            val role = prefs.roles[key] ?: continue
+            if (role == Role.None) out += Hidden.Field(key)
+            else if (role != Role.Goal && RoleRules.infer(key, f.kind).role == Role.Goal) out += Hidden.Goal(key)
+        }
+        extras.filter { it.name in prefs.hidden }.forEach { out += Hidden.Extra(it.name) }
+        return out.toList()
+    }
+
     /** 사용자가 "통계 안 함"으로 뺀 항목(다시 넣을 수 있게 화면 아래에 보인다). */
     fun excluded(records: List<GraphBlock>, roles: Map<FieldKey, Role>): List<FieldKey> {
         if (roles.none { it.value == Role.None }) return emptyList()
@@ -329,7 +353,7 @@ object Summary {
         return out.sortedByDescending { it.first }.take(2).map { it.second }
     }
 
-    // ---------- 더 알아보기 ----------
+    // ---------- 자세히 ----------
 
     private fun divisorName(key: String): String {
         val unit = Regex("""\((.*?)\)""").findAll(key).lastOrNull()?.groupValues?.get(1)?.trim()

@@ -156,15 +156,17 @@ service cloud.firestore {
           && nowStamp('updatedAt');
       }
 
-      // 통계 설정(2026-11-14): 항목 역할·요약 방법. 앱이 직접 쓴다(보기 설정일 뿐 다른 데이터에 영향 없음).
+      // 통계 설정(2026-11-14): 항목 역할·요약 방법·숨긴 자세히 줄. 앱이 직접 쓴다(보기 설정일 뿐 다른 데이터에 영향 없음).
       match /settings/statsPrefs {
         allow read: if isMe(uid);
         allow create, update: if isMe(uid)
-          && exactKeys(['roles', 'methods', 'updatedAt'])
+          && exactKeys(['roles', 'methods', 'hidden', 'updatedAt'])
           && request.resource.data.roles is map
           && request.resource.data.roles.size() <= 500
           && request.resource.data.methods is map
           && request.resource.data.methods.size() <= 500
+          && request.resource.data.hidden is list
+          && request.resource.data.hidden.size() <= 200
           && nowStamp('updatedAt');
       }
 

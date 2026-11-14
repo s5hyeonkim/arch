@@ -94,6 +94,23 @@ class SummaryTest {
         assertEquals(Role.Average, StatsPrefs().toggle(c, Role.Divisor, Role.Divisor, "number").roles[c])
         assertEquals(Role.Sum, StatsPrefs().toggle(a, Role.Goal, Role.Goal, "money").roles[a])
         assertEquals(Role.Count, StatsPrefs().toggle(c, Role.None, Role.None, "text").roles[c])
+        // 숨긴 자세히 줄
+        val h = StatsPrefs().hide("1박 숙박비").hide("다시 간 곳").show("다시 간 곳")
+        assertEquals(listOf("1박 숙박비"), h.hidden)
+        assertEquals(h, StatsPrefs.fromWire(h.rolesWire(), h.methodsWire(), h.hidden))
+    }
+
+    @Test
+    fun hiddenChips() {
+        val rows = Summary.rows(recs, zone = z)
+        val extras = Summary.extras(recs, rows, z)
+        val memo = FieldKey("숙박", "NCF", "")
+        val trip = GraphBlock(id = "t", keyword = "여행", title = "여름휴가", createdAt = at(2026, 6, 1), wire = listOf(GraphWire.moneyField("예산", "KRW", 1_700_000.0)))
+        val budget = FieldKey("여행", "예산", "KRW")
+        val p = StatsPrefs(roles = mapOf(memo to Role.None, budget to Role.Sum), hidden = listOf("1박 숙박비"))
+        val hidden = Summary.hidden(recs + trip, p, extras)
+        assertEquals(listOf("NCF", "예산 목표", "1박 숙박비"), hidden.map { it.label })
+        assertEquals(emptyList<Summary.Hidden>(), Summary.hidden(recs, StatsPrefs(), extras))
     }
 
     @Test
