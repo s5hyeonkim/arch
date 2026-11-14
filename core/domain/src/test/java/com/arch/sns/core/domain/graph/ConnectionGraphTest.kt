@@ -148,4 +148,21 @@ class ConnectionGraphTest {
         val l = GraphLayout(g)
         assertEquals(4, l.bounds().size)
     }
+
+    @Test
+    fun keywordTitlesListsTitlesOfThatKeyword() {
+        val g = ConnectionGraph(listOf(
+            GraphBlock(id = "a", keyword = "수유", title = "분유", createdAt = 1),
+            GraphBlock(id = "b", keyword = "수유", title = "분유", createdAt = 3),
+            GraphBlock(id = "c", keyword = "수유", title = "모유", createdAt = 2),
+            GraphBlock(id = "d", keyword = "수면", title = "낮잠", createdAt = 4),
+        ))
+        val r = g.keywordTitles(" 수 유 ")
+        assertEquals(listOf("수유"), r.map { it.first })
+        assertEquals(listOf("분유" to 2, "모유" to 1), r[0].second.map { it.title to it.count })
+        assertEquals("b", r[0].second[0].latestId)
+        assertEquals(listOf("수면", "수유"), g.keywordTitles("@수").map { it.first })
+        assertEquals(emptyList<Any>(), g.keywordTitles("수"))
+        assertEquals(emptyList<Any>(), g.keywordTitles("@"))
+    }
 }

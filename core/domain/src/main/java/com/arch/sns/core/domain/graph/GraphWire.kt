@@ -45,6 +45,8 @@ object GraphWire {
             wire = wire,
             mine = mine,
             photos = (data["photos"] as? List<*>)?.filterIsInstance<String>().orEmpty().take(MAX_PHOTOS),
+            ownerId = data["ownerId"] as? String ?: "",
+            shareId = (data["shareId"] as? String)?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -83,12 +85,24 @@ object GraphWire {
             "table" -> (v as? List<*>)?.mapNotNull { it as? Map<*, *> }?.joinToString(", ") { "${it["k"]}=${it["v"]}" } ?: v.toString()
             "place" -> ((v as? Map<*, *>)?.get("name") as? String) ?: v.toString()
             "date" -> (v as? String)?.replace('-', '/')?.let { com.arch.sns.core.domain.rules.Values.periodLabel(it) } ?: v.toString()
+            // 체크(2026-11-13): 네 / 아니요.
+            "check" -> checkText(v)
             else -> v.toString()
         }
     }
 
     /** 편집 칸에서 글자로 바로 고칠 수 있는 자료형. 나머지는 원본을 그대로 돌려보낸다. */
-    val editableKinds = setOf("text", "url", "items", "number", "percent", "date")
+    val editableKinds = setOf("text", "url", "items", "number", "percent", "date", "check")
+
+    /** 체크 값을 글자로(2026-11-13). true·"네"·"true"면 "네", 나머지는 "아니요". */
+    fun checkText(v: Any?): String = if (checkOf(v)) "네" else "아니요"
+
+    /** 체크 값 읽기: true, "네", "true", "예", "y"(대소문자 무시)면 켜짐. */
+    fun checkOf(v: Any?): Boolean = when (v) {
+        is Boolean -> v
+        is String -> v.trim().lowercase() in setOf("네", "true", "예", "y", "yes", "o")
+        else -> false
+    }
 
     /** 편집한 글자를 서버 값으로. 숫자가 아니면 null(칸 오류). */
     fun valueFromText(kind: String, text: String): Any? = when (kind) {
@@ -96,6 +110,7 @@ object GraphWire {
         "number" -> text.trim().replace(",", "").toDoubleOrNull()
         "percent" -> text.trim().removeSuffix("%").trim().toDoubleOrNull()
         "date" -> dateFromText(text)
+        "check" -> checkOf(text)
         else -> text.trim()
     }
 

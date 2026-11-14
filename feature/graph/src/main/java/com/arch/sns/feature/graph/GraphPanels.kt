@@ -54,14 +54,14 @@ import java.time.ZoneId
 
 /** 밝은 테마의 판(카드, 시트, 편집 칸) 색. */
 internal object Paper {
-    val bg = Color(0xFFFBF9F6)
+    val bg = com.arch.sns.core.designsystem.ArchColors.paper
     val white = Color(0xFFFFFFFF)
-    val ink = Color(0xFF1B1C1A)
+    val ink = com.arch.sns.core.designsystem.ArchColors.ink
     val sub = Color(0xFF6B6862)
     val line = Color(0xFFEFEDE9)
     val chip = Color(0xFFEFEDE9)
-    val accent = Color(0xFFCDE3EF)
-    val accentInk = Color(0xFF1D4A63)
+    val accent = com.arch.sns.core.designsystem.ArchColors.accent
+    val accentInk = com.arch.sns.core.designsystem.ArchColors.accentInk
     val error = Color(0xFFD64545)
     val parentTag = Color(0xFFF6EEDF)
     val parentInk = Color(0xFF6B4A1D)
@@ -101,7 +101,8 @@ internal fun AtomCard(
     editing: Boolean,
     onBack: () -> Unit,
     onLocate: () -> Unit,
-    onDelete: () -> Unit,
+    /** 지울 권한이 없으면 null(공유 묶음의 남의 기록, 2026-11-13). */
+    onDelete: (() -> Unit)?,
     onClose: () -> Unit,
     onOpen: (String) -> Unit,
     onSheet: () -> Unit,
@@ -124,7 +125,7 @@ internal fun AtomCard(
             if (!editing) {
                 // 2026-11-10: 편집 버튼은 빼고(블록 시트의 편집으로), 위치 오른쪽에 삭제.
                 RoundIcon(GraphIcons.Locate, "위치 보기", onLocate)
-                RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
+                if (onDelete != null) RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0xFFE3E0DB)))
             }
             RoundIcon(GraphIcons.Close, "닫기", onClose)
@@ -141,7 +142,7 @@ internal fun AtomCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KeywordDot(block.keyword, enabled = !editing, onPick = onKeywordColor)
-                Text(block.keyword.ifBlank { "종류" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(block.keyword.ifBlank { "분류" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("  ${no(block)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text("글 $author", color = Paper.sub, fontSize = 12.sp)
             }
@@ -166,7 +167,8 @@ internal fun SheetContent(
     block: GraphBlock,
     author: String,
     onOpen: (String) -> Unit,
-    onEdit: () -> Unit,
+    /** 고칠 권한이 없으면 null(편집 연필을 숨긴다, 2026-11-13). */
+    onEdit: (() -> Unit)?,
     onAddChild: () -> Unit,
     /** 통계 페이지(2026-11-11). */
     onStats: (com.arch.sns.core.domain.graph.StatsScope) -> Unit = {},
@@ -202,7 +204,7 @@ internal fun SheetContent(
         }
         // 기록 사진(2026-11-10): 타이틀 아래 한 줄(대표 먼저). 누르면 크게.
         if (block.photos.isNotEmpty()) SheetPhotos(block)
-        Section("총 ${block.fields.size}개", GraphIcons.Edit, "편집", onEdit) {
+        Section("총 ${block.fields.size}개", GraphIcons.Edit.takeIf { onEdit != null }, "편집", onEdit ?: {}) {
             block.fields.forEach { f ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Text(f.key, color = Paper.sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 72.dp))
@@ -289,10 +291,26 @@ internal fun EditorContent(
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+        // 종류·타이틀을 바꿨는데 같은 기록이 더 있으면 묻는다(2026-11-14).
+        draft.renameAsk?.let { n ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = vm::cancelRename,
+                title = { Text("같은 기록도 바꿀까요?", fontSize = 16.sp) },
+                text = {
+                    Text(
+                        "'${graph.byId[draft.blockId]?.let { "@${it.keyword} ${it.title}" }.orEmpty()}'과 같은 기록이 ${n}개 있어요. " +
+                            "'@${draft.keyword.trim()} ${draft.title.trim()}'(으)로 함께 바꿀까요? 이 기록만 바꾸면 같은 기록에서 빠져요.",
+                        fontSize = 13.sp, lineHeight = 19.sp,
+                    )
+                },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = true) }) { Text("같은 기록 모두 (${n}개)") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = false) }) { Text("이 기록만") } },
+            )
+        }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
             RecordFormCard(
                 RecordFormState(
-                    graph, draft, keywordLocked = true,
+                    graph, draft, keywordLocked = true, keywordEditable = true,
                     keywordColorIndex = com.arch.sns.core.domain.graph.KeywordColors.indexOf(draft.keyword, GraphColors.assigned),
                     showColor = draft.colorOpen,
                 ),
@@ -376,7 +394,7 @@ internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("첫 기록을 만들어 보세요", color = GraphColors.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
         Text(
-            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 묶음이 생겨요.",
+            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 기록 모음이 생겨요.",
             color = GraphColors.muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,

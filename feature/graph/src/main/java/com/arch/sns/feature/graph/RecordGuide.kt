@@ -36,8 +36,8 @@ import androidx.compose.ui.window.Dialog
 
 // 안내 글은 질문 없이 이어지는 문장으로(2026-11-11). 2026-11-11 다시 정리: 세 묶음(칸 · 기록 잇기 · 같은 기록과 날짜), 설명은 한 문장씩.
 private val GUIDE_ROWS = listOf(
-    Triple("종류", "무엇에 대한 기록인지 적어요. 여러 기록이 함께 쓰고, 색과 항목 양식이 따라와요", "맛집"),
-    Triple("타이틀", "그 종류 안에서 어떤 것인지 적어요. 기록마다 달라요", "광장시장 빈대떡"),
+    Triple("분류", "무엇에 대한 기록인지 적어요. 여러 기록이 함께 쓰고, 색과 항목 양식이 따라와요", "맛집"),
+    Triple("타이틀", "그 분류 안에서 어떤 것인지 적어요. 기록마다 달라요", "광장시장 빈대떡"),
     Triple("상위", "이 기록이 속한 더 큰 기록이에요. 비워 둬도 돼요", "종로 2박"),
     Triple("장소", "다녀온 곳이에요. 고르면 이름과 주소가 항목에 채워져요", "광장시장"),
     Triple("항목", "남기고 싶은 내용을 이름과 값으로 적어요", "가격 5,000원"),
@@ -62,7 +62,7 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
             GuideTable()
             // 항목 이름 예(2026-11-11): 종류마다 자주 쓰는 항목. 통계가 알아보는 이름(박·인원·메뉴)과 통화 항목을 함께 보인다.
             Spacer(Modifier.height(12.dp))
-            Text("종류마다 이런 항목을 적어요", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("분류마다 이런 항목을 적어요", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             KeyTable()
             Spacer(Modifier.height(6.dp))
@@ -94,7 +94,7 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "상위는 속하는 관계라서 하나만 고르고, 고르면 그 기록의 하위가 돼요. 기록 링크는 옆으로 가리키기만 해서 이름을 붙이고 여러 개 이을 수 있어요. 상위로 이은 기록끼리 한 묶음이 되고, 기록 링크는 묶음을 합치지 않아요. 다른 묶음의 기록을 가리키면 원자 보기에서만 이어져 보여요.",
+                "상위는 속하는 관계라서 하나만 고르고, 고르면 그 기록의 하위가 돼요. 기록 링크는 옆으로 가리키기만 해서 이름을 붙이고 여러 개 이을 수 있어요. 상위로 이은 기록끼리 하나의 기록 모음이 되고, 기록 링크는 기록 모음을 합치지 않아요. 다른 기록 모음의 기록을 가리키면 원자 보기에서만 이어져 보여요.",
                 color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -102,7 +102,7 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
 
             GuideHead(3, "같은 기록과 날짜")
             Text(
-                "종류와 타이틀이 같은 기록을 다시 남기면 같은 기록으로 이어져 시간순으로 모이고, 통계가 생겨요. 그래서 날짜는 종류나 타이틀에 넣지 않는 게 좋아요. 언제 했는지는 기록 시간에 저절로 남고, 며칠에 걸친 일은 기간 항목에 적으면 돼요. 2025 서울과 2026 서울처럼 날짜가 서로 다른 것을 가르는 이름일 때만 타이틀에 넣어요.",
+                "분류와 타이틀이 같은 기록을 다시 남기면 같은 기록으로 이어져 시간순으로 모이고, 통계가 생겨요. 그래서 날짜는 분류나 타이틀에 넣지 않는 게 좋아요. 언제 했는지는 기록 시간에 저절로 남고, 며칠에 걸친 일은 기간 항목에 적으면 돼요. 2025 서울과 2026 서울처럼 날짜가 서로 다른 것을 가르는 이름일 때만 타이틀에 넣어요.",
                 color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(16.dp))
@@ -170,7 +170,7 @@ private val COMPARE_ROWS = listOf(
     Triple("개수", "하나만", "여러 개"),
     Triple("이름", "붙이지 않아요", "붙여요 (같이 간 곳)"),
     Triple("상대 기록", "나를 하위로 가져요", "그대로예요"),
-    Triple("묶음", "한 묶음이 돼요", "합치지 않아요"),
+    Triple("기록 모음", "하나로 모여요", "합치지 않아요"),
 )
 
 @Composable

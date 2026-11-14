@@ -15,10 +15,27 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
+
+/** shares 문서 → [com.arch.sns.core.domain.graph.ShareInfo]. */
+internal fun shareInfoOf(id: String, data: Map<String, Any?>): com.arch.sns.core.domain.graph.ShareInfo {
+    fun roles(v: Any?): Map<String, String> = (v as? Map<*, *>).orEmpty().mapNotNull { (k, r) -> (k as? String)?.let { key -> (r as? String)?.let { key to it } } }.toMap()
+    return com.arch.sns.core.domain.graph.ShareInfo(
+        rootId = id,
+        ownerUid = data["ownerUid"] as? String ?: "",
+        name = data["name"] as? String ?: "",
+        members = roles(data["members"]),
+        pending = roles(data["pending"]),
+        ended = data["ended"] == true,
+    )
+}
 
 /** 묶음 이름 최대 글자 수(2026-11-11). */
 internal const val GROUP_NAME_MAX = 20
@@ -87,6 +104,29 @@ class FirestoreGraphRepository(
         }
     }
 
+    // 통계 설정(2026-11-14): users/{uid}/settings/statsPrefs 문서 하나에 { roles, methods, hidden, updatedAt }.
+    private val statsPrefsDoc get() = db.collection("users").document(uid).collection("settings").document("statsPrefs")
+
+    override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = callbackFlow {
+        val registration = statsPrefsDoc.addSnapshotListener { snapshot, _ ->
+            trySend(com.arch.sns.core.domain.graph.stats.StatsPrefs.fromWire(snapshot?.get("roles") as? Map<*, *>, snapshot?.get("methods") as? Map<*, *>, snapshot?.get("hidden") as? List<*>))
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {
+        runCatching {
+            statsPrefsDoc.set(
+                mapOf(
+                    "roles" to prefs.rolesWire(),
+                    "methods" to prefs.methodsWire(),
+                    "hidden" to prefs.hidden,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        }
+    }
+
     override fun observeKeywordColors(): Flow<Map<String, Int>> = callbackFlow {
         val registration = colorsDoc.addSnapshotListener { snapshot, _ ->
             val raw = snapshot?.get("colors") as? Map<*, *>
@@ -125,6 +165,115 @@ class FirestoreGraphRepository(
 
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)
+
+    // ---------- 공유 묶음(2026-11-13) ----------
+
+    override val myUid: String get() = uid
+
+    override fun observeShares(): Flow<List<com.arch.sns.core.domain.graph.ShareInfo>> = callbackFlow {
+        val registration = db.collection("shares").whereArrayContains("memberIds", uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                // 규칙이 아직 배포되지 않았거나 잠깐 끊김: 공유 없이 연결 화면은 그대로.
+                android.util.Log.w("ArchGraph", "공유 묶음 읽기 실패", error)
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(snapshot?.documents.orEmpty().map { d -> shareInfoOf(d.id, d.data.orEmpty()) })
+        }
+        awaitClose { registration.remove() }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeShared(): Flow<List<GraphBlock>> = observeShares()
+        .map { list -> list.map { it.rootId }.sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptyList())
+            else combine(ids.map { sharedBlocks(it) }) { parts -> parts.flatMap { it } }
+        }
+
+    /** 공유 묶음 하나의 남의 기록. 멤버에서 빠지면 읽기가 막혀 빈 목록. */
+    private fun sharedBlocks(rootId: String): Flow<List<GraphBlock>> = callbackFlow {
+        val registration = db.collection("blocks").whereEqualTo("shareId", rootId).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(
+                snapshot?.documents.orEmpty().filter { it.getString("ownerId") != uid }.map { doc ->
+                    GraphWire.block(
+                        id = doc.id,
+                        data = doc.data.orEmpty(),
+                        createdAt = (doc.getTimestamp("recordedAt") ?: doc.getTimestamp("createdAt"))?.toDate()?.time ?: 0L,
+                        updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+                        mine = false,
+                    )
+                },
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override fun observeInvites(): Flow<List<com.arch.sns.core.domain.graph.ShareInvite>> = callbackFlow {
+        val registration = db.collection("users").document(uid).collection("shareInvites").addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(
+                snapshot?.documents.orEmpty().map { d ->
+                    com.arch.sns.core.domain.graph.ShareInvite(
+                        rootId = d.id,
+                        ownerUid = d.getString("ownerUid").orEmpty(),
+                        ownerHandle = d.getString("ownerHandle").orEmpty(),
+                        name = d.getString("name").orEmpty(),
+                        role = d.getString("role").orEmpty(),
+                        createdAt = d.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                    )
+                }.sortedByDescending { it.createdAt },
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun people(uids: Collection<String>): Map<String, com.arch.sns.core.domain.graph.SharePerson> =
+        uids.distinct().filter { it.isNotBlank() }.mapNotNull { id ->
+            runCatching {
+                val d = db.collection("users").document(id).get().await()
+                if (!d.exists()) null
+                else com.arch.sns.core.domain.graph.SharePerson(id, d.getString("handle").orEmpty(), d.getString("name").orEmpty(), d.getString("photoPath"))
+            }.getOrNull()
+        }.associateBy { it.uid }
+
+    override suspend fun share(function: String, payload: Map<String, Any?>): GraphWriteResult =
+        call(function, payload, payload["rootId"] as? String ?: "", timeoutMinutes = 2)
+
+    override suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult =
+        call("renameRecord", mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "all" to all), blockId, timeoutMinutes = 2)
+
+    /** CSV 가져오기(2026-11-13): 200줄을 서버가 계층부터 차례로 만든다. 2분까지 기다린다. */
+    override suspend fun importRows(body: Map<String, Any?>): com.arch.sns.core.domain.graph.GraphImportResult {
+        val fns = functions ?: return com.arch.sns.core.domain.graph.GraphImportResult.Err("functions_missing")
+        return try {
+            val res = fns.getHttpsCallable("importBlocks").apply { setTimeout(2, java.util.concurrent.TimeUnit.MINUTES) }.call(body).await()
+            val data = res.getData() as? Map<*, *> ?: emptyMap<String, Any?>()
+            fun int(k: String) = (data[k] as? Number)?.toInt() ?: 0
+            com.arch.sns.core.domain.graph.GraphImportResult.Ok(
+                created = int("created"),
+                reused = int("reused"),
+                merged = int("merged"),
+                skipped = (data["skipped"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.map {
+                    com.arch.sns.core.domain.graph.CsvProblem((it["row"] as? Number)?.toInt() ?: 0, it["reason"] as? String ?: "", it["key"] as? String)
+                },
+                rootIds = (data["rootIds"] as? List<*>).orEmpty().filterIsInstance<String>(),
+            )
+        } catch (e: FirebaseFunctionsException) {
+            com.arch.sns.core.domain.graph.GraphImportResult.Err(e.reason() ?: "import_failed", e.firstItem("problem"), e.firstItem("key"))
+        } catch (e: Exception) {
+            android.util.Log.w("ArchGraph", "importBlocks 실패(서버에 닿기 전)", e)
+            com.arch.sns.core.domain.graph.GraphImportResult.Err(if (e.isAuthProblem()) "unauthenticated" else "import_failed")
+        }
+    }
 
     /** 기록 사진: 줄인 원본(긴 변 2048px)과 작은 사진(256px)을 `users/{uid}/blocks/{blockId}/`에 올린다. */
     override suspend fun uploadPhoto(blockId: String, localPath: String): String? {
@@ -279,6 +428,11 @@ class LocalGraphRepository(
     }
 
     private val groupNames = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    // 통계 설정: 기기 모드에서는 앱을 켜 둔 동안만.
+    private val statsPrefs = MutableStateFlow(com.arch.sns.core.domain.graph.stats.StatsPrefs())
+    override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = statsPrefs
+    override suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) { statsPrefs.value = prefs }
 
     override fun observeGroupNames(): Flow<Map<String, String>> = kotlinx.coroutines.flow.flow {
         ensureLoaded()

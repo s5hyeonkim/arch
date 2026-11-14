@@ -5,13 +5,13 @@ import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.designsystem.KeywordPalette
 import com.arch.sns.core.domain.graph.GraphBlock
 
-/** 연결 화면 전용 색(디자인 시스템 "연결 화면" 토큰). 어두운 캔버스 위에서 읽히게 밝힌 키워드 색. */
+/** 연결 화면 전용 색(디자인 시스템 "연결 화면" 토큰). 바탕·글자는 브랜드 색([ArchColors], 2026-11-12)과 같다. */
 object GraphColors {
-    val canvas = Color(0xFF0E1426)
-    val canvasEdge = Color(0xFF0B1020)
-    val canvasGlow = Color(0xFF131B33)
-    val label = Color(0xFFE7ECF7)
-    val muted = Color(0xFF9AA6C4)
+    val canvas = com.arch.sns.core.designsystem.ArchColors.sky
+    val canvasEdge = com.arch.sns.core.designsystem.ArchColors.skyEdge
+    val canvasGlow = com.arch.sns.core.designsystem.ArchColors.skyGlow
+    val label = com.arch.sns.core.designsystem.ArchColors.starlight
+    val muted = com.arch.sns.core.designsystem.ArchColors.mist
     val edge = Color(0xFFC8D4F0)
     val fallback = Color(0xFFC9D2EA)
     /**
@@ -60,7 +60,8 @@ internal fun mapUrlOf(wire: List<Map<String, Any?>>): String? {
     return "https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
 }
 
-enum class OuterKind { Parent, Child, Link }
+/** 바깥 궤도 종류. [Backlink]는 다른 기록이 이 기록을 가리키는 링크(2026-11-13, 점선·핵 쪽 화살표). */
+enum class OuterKind { Parent, Child, Link, Backlink }
 
 /** 바깥 궤도의 블록. 링크면 [electron]에서 곡선이 나간다. */
 data class Outer(val block: GraphBlock, val kind: OuterKind, val label: String, val electron: Int? = null)
@@ -69,7 +70,7 @@ data class Atom(val core: GraphBlock, val electrons: List<Electron>, val outers:
 
 /**
  * 원자 보기 모델(명세 "블록 하나 (원자 보기)").
- * 전자 = 칸(상위 칸 제외). 바깥 궤도 = 상위, 하위, 이 블록이 링크한 블록. 남이 이 블록을 링크한 것은 그리지 않는다.
+ * 전자 = 칸(상위 칸 제외). 바깥 궤도 = 상위, 하위, 이 블록이 링크한 블록, **이 블록을 링크한 블록**(2026-11-13, 점선).
  * 편집 중이면 편집 칸의 지금 모습으로 그린다.
  */
 fun atomOf(state: GraphUiState): Atom? {
@@ -115,6 +116,24 @@ fun atomOf(state: GraphUiState): Atom? {
         }
     }
     for (c in graph.children[core.id].orEmpty()) outers += Outer(c, OuterKind.Child, "하위 · ${c.keyword}")
+    // 가리켜진 링크(2026-11-13): 다른 기록이 이 기록을 가리키면 바깥 궤도에 점선으로. 이름표는 "← 그 링크 칸 이름".
+    // 같은 기록(같은 종류·타이틀, 예: 시음 ×2)은 하나로 묶어 최근 것을 두고 "← 시음 2". 이미 다른 자리(상위·하위·링크)에 있는 기록은 뺀다. 8개까지.
+    if (draft == null) {
+        val shown = outers.map { it.block.id }.toSet()
+        graph.linkedFrom[core.id].orEmpty()
+            .filter { (b, _) -> b.id != core.id && b.id !in shown }
+            .groupBy { (b, k) -> Triple(b.keyword, ConnectionGraph.normalize(b.title), k) }
+            .values
+            .map { list -> list.maxBy { it.first.createdAt } to list.size }
+            .sortedByDescending { it.first.first.createdAt }
+            .take(8)
+            .forEach { (pair, n) ->
+                val (b, k) = pair
+                val other = !graph.sameGalaxy(core.id, b.id)
+                val group = if (other) groupNameOf(graph, b, state.groupNames)?.let { "  ↗ $it" }.orEmpty() else ""
+                outers += Outer(b, OuterKind.Backlink, "← $k" + (if (n > 1) " $n" else "") + group)
+            }
+    }
     return Atom(core, electrons, outers.distinctBy { it.block.id to it.kind })
 }
 

@@ -1,0 +1,147 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { importValue, planImport, readImport, sameTitle, type ExistingBlock } from "./importBlocks.js";
+
+const whisky = {
+  levels: ["위스키", "계열", "지역", "증류소", "위스키명"],
+  fields: [
+    { key: "캐스크", type: { kind: "text" } },
+    { key: "NCF", type: { kind: "check" } },
+    { key: "ABV", type: { kind: "percent" } },
+    { key: "숙성년수", type: { kind: "number" } },
+  ],
+  rows: [
+    { path: ["싱글몰트", "스카치", "아일라", "라프로익", "라프로익 10년"], values: ["버번", false, 40, 10] },
+    { path: ["싱글몰트", "스카치", "아일라", "라프로익", "라프로익 쿼터캐스크"], values: ["버번", true, 48, null] },
+    { path: ["싱글몰트", "스카치", "스페이사이드", "글렌파클라스", "글렌파클라스 12년"], values: ["셰리", false, 43, 12] },
+  ],
+};
+
+test("가져오기: 같은 경로의 위 단계는 한 번만 만들고 마지막 단계에 항목을 넣는다", () => {
+  const plan = planImport(readImport(whisky), []);
+  const titles = plan.blocks.map((b) => `${b.keyword}:${b.title}`);
+  assert.deepEqual(titles, [
+    "위스키:싱글몰트", "계열:스카치", "지역:아일라", "증류소:라프로익", "위스키명:라프로익 10년",
+    "위스키명:라프로익 쿼터캐스크",
+    "지역:스페이사이드", "증류소:글렌파클라스", "위스키명:글렌파클라스 12년",
+  ]);
+  const ten = plan.blocks[4];
+  assert.equal(ten.leaf, true);
+  assert.equal(ten.parent, plan.blocks[3].ref);
+  assert.deepEqual(ten.fields.map((f) => f.key), ["증류소", "캐스크", "NCF", "ABV", "숙성년수"]);
+  assert.deepEqual((ten.fields[0].value as { label: string }).label, "@증류소 라프로익");
+  // 빈 칸(숙성년수 null)은 그 줄에서 뺀다
+  assert.deepEqual(plan.blocks[5].fields.map((f) => f.key), ["증류소", "캐스크", "NCF", "ABV"]);
+  assert.equal(plan.blocks[6].parent, plan.blocks[1].ref); // 스페이사이드는 같은 스카치 아래
+  assert.equal(plan.blocks[0].parent, null);
+  assert.equal(plan.reused + plan.merged + plan.skipped.length, 0);
+});
+
+test("가져오기: 이미 있는 내 기록은 같은 상위 아래일 때만 다시 쓴다", () => {
+  const existing: ExistingBlock[] = [
+    { id: "a", keyword: "위스키", title: "싱글 몰트", parentId: null, hasChildren: true },
+    { id: "b", keyword: "계열", title: "스카치", parentId: "a", hasChildren: false },
+    { id: "x", keyword: "계열", title: "스카치", parentId: "다른곳", hasChildren: true },
+    { id: "c", keyword: "위스키명", title: "글렌파클라스 12년", parentId: "zzz", hasChildren: false },
+  ];
+  const plan = planImport(readImport(whisky), existing);
+  assert.equal(plan.reused, 2); // 싱글몰트(띄어쓰기 무시), 스카치(a 아래 b)
+  assert.equal(plan.blocks[0].keyword, "지역");
+  assert.equal(plan.blocks[0].parent, "b");
+  assert.equal(plan.merged, 0); // 글렌파클라스 12년은 다른 상위 아래라 같은 기록이 아님
+});
+
+test("가져오기: 같은 경로의 마지막 단계가 또 나오면 같은 기록으로 추가", () => {
+  const input = readImport({
+    levels: ["시음"],
+    fields: [{ key: "점수", type: { kind: "score", max: 5 } }],
+    rows: [{ path: ["라프로익 10"], values: [4] }, { path: ["라프로익 10"], values: [4.5] }],
+  });
+  const plan = planImport(input, [{ id: "old", keyword: "시음", title: "라프로익10", parentId: null, hasChildren: false }]);
+  assert.equal(plan.blocks.length, 2);
+  assert.equal(plan.merged, 2);
+  assert.ok(plan.blocks.every((b) => b.leaf && b.parent === null));
+});
+
+test("가져오기: 빈 계층 칸은 건너뛰고, 앞 줄의 마지막 단계도 위 단계로 다시 쓴다", () => {
+  const input = readImport({
+    levels: ["여행", "지역", "일정"],
+    fields: [{ key: "메모", type: { kind: "text" } }],
+    rows: [
+      { path: ["국내", "", "여름휴가"], values: ["a"] },
+      { path: ["국내", "서울", ""], values: ["b"] },
+      { path: ["국내", "서울", "가을"], values: ["c"] },
+      { path: ["", "", ""], values: ["d"] },
+    ],
+  });
+  const plan = planImport(input, []);
+  const s = plan.blocks.map((b) => `${b.keyword}:${b.title}<${b.parent ?? "-"}`);
+  assert.deepEqual(s, ["여행:국내<-", "일정:여름휴가<new:0", "지역:서울<new:0", "일정:가을<new:2"]);
+  assert.deepEqual(plan.skipped, [{ row: 4, reason: "path_empty" }]);
+});
+
+test("가져오기: 틀린 값·긴 타이틀·시간은 그 줄만 건너뛴다", () => {
+  const input = readImport({
+    levels: ["시음"],
+    fields: [{ key: "점수", type: { kind: "number" } }, { key: "보유", type: { kind: "check" } }],
+    rows: [
+      { path: ["a"], values: ["많이", true] },
+      { path: ["x".repeat(41)], values: [] },
+      { path: ["b"], values: [1, "네"] },
+      { path: ["c"], values: [1, true], at: Date.UTC(1999, 0, 1) },
+      { path: ["d"], values: [2, false], at: Date.UTC(2026, 0, 1) },
+    ],
+  });
+  const plan = planImport(input, []);
+  assert.deepEqual(plan.skipped, [
+    { row: 1, reason: "value_bad", key: "점수" },
+    { row: 2, reason: "title_long", key: "시음" },
+    { row: 3, reason: "value_bad", key: "보유" },
+    { row: 4, reason: "time_bad" },
+  ]);
+  assert.equal(plan.blocks.length, 1);
+  assert.equal(plan.blocks[0].at, Date.UTC(2026, 0, 1));
+});
+
+test("가져오기 요청 모양 검사", () => {
+  const reason = (data: unknown) => {
+    try { readImport(data); return "ok"; } catch (e) { return ((e as { details?: { items?: { problem: string }[] } }).details?.items?.[0]?.problem) ?? "?"; }
+  };
+  const base = { levels: ["시음"], fields: [], rows: [{ path: ["a"], values: [] }] };
+  assert.equal(reason(base), "ok");
+  assert.equal(reason({ ...base, levels: [] }), "levels_shape");
+  assert.equal(reason({ ...base, levels: Array(9).fill("a") }), "levels_shape");
+  assert.equal(reason({ ...base, levels: ["시 음"] }), "keyword_char");
+  assert.equal(reason({ ...base, fields: [{ key: "x", type: { kind: "place" } }] }), "kind_bad");
+  assert.equal(reason({ ...base, fields: [{ key: "시음", type: { kind: "text" } }] }), "key_is_level");
+  assert.equal(reason({ ...base, fields: [{ key: "a", type: { kind: "text" } }, { key: "a", type: { kind: "text" } }] }), "key_duplicate");
+  assert.equal(reason({ ...base, rows: Array(201).fill({ path: ["a"], values: [] }) }), "rows_shape");
+  assert.equal(reason({ ...base, rows: [{ path: ["a", "b"], values: [] }] }), "row_shape");
+  const r = readImport({ ...base, fields: [{ key: "점수", type: { kind: "score", max: 7 } }, { key: "가격", type: { kind: "money" } }] });
+  assert.deepEqual(r.fields.map((f) => f.type), [{ kind: "score", max: 5 }, { kind: "money", code: "KRW" }]);
+});
+
+test("가져오기 값 읽기", () => {
+  assert.equal(importValue("text", "  "), undefined);
+  assert.equal(importValue("text", 3), null);
+  assert.deepEqual(importValue("items", [" 복숭아", "", "꿀"]), ["복숭아", "꿀"]);
+  assert.equal(importValue("check", false), false);
+  assert.equal(importValue("date", "2026-10-03"), "2026/10/03");
+  assert.equal(importValue("date", "어제"), null);
+  assert.equal(sameTitle(" 라프로익 10년 "), sameTitle("라프로익10년"));
+});
+
+test("가져오기: 칸에 종류를 따로 적으면(@종류 타이틀) 그 칸만 그 종류", () => {
+  const input = readImport({
+    levels: ["여행", "지역"],
+    fields: [{ key: "메모", type: { kind: "text" } }],
+    rows: [
+      { path: ["국내", { keyword: "도시", title: "부산" }], values: ["a"] },
+      { path: ["국내", "서울"], values: ["b"] },
+      { path: [{ keyword: "메모", title: "x" }, "y"], values: ["c"] },
+    ],
+  });
+  const plan = planImport(input, []);
+  assert.deepEqual(plan.blocks.map((b) => `${b.keyword}:${b.title}`), ["여행:국내", "도시:부산", "지역:서울"]);
+  assert.deepEqual(plan.skipped, [{ row: 3, reason: "key_is_level", key: "메모" }]);
+});

@@ -268,12 +268,15 @@ internal fun Map<*, *>.toFieldType(): FieldType? = when (this["kind"] as? String
         (this["cols"] as? Number)?.toInt() ?: 4,
     )
     "date" -> FieldType.Date
+    // 체크(2026-11-13, 연결 화면 기록에만 있는 자료형): 글쓰기·피드에서는 "네"/"아니요" 글자로 보인다.
+    "check" -> FieldType.Text
     else -> null
 }
 
 @Suppress("UNCHECKED_CAST")
 private fun Any?.fromWireValue(type: FieldType): Any? = when (this) {
     null -> null
+    is Boolean -> FieldValue.Text(if (this) "네" else "아니요")
     is String -> when (type) {
         FieldType.Text -> FieldValue.Text(this)
         FieldType.Link -> FieldValue.Link(this)

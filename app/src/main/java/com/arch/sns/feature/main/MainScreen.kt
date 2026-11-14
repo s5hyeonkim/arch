@@ -47,6 +47,8 @@ private object Destinations {
     fun newBlock(parent: String? = null) = if (parent == null) "block/new" else "block/new?parent=$parent"
     /** 연결 화면. 앱의 첫 화면(2026-11-09). 하단 바 없음, 상단 바는 화면이 직접(블록 만들기 · 워드마크 · 피드). */
     const val Graph = "graph"
+    /** CSV로 기록 한꺼번에 추가(연결 화면 + 메뉴, 2026-11-13). */
+    const val CsvImport = "block/import"
     const val Post = "post/{postId}?frame={frame}&saveBlock={saveBlock}"
     const val Profile = "profile/{userId}"
     const val Compose = "compose"
@@ -171,6 +173,7 @@ fun MainScreen(
                 composable(Destinations.Graph) { entry ->
                     val me by remember(graph) { graph.observeProfile(graph.currentUserId) }.collectAsState(initial = null)
                     val focusBlock by entry.savedStateHandle.getStateFlow<String?>("focusBlock", null).collectAsState()
+                    val focusGroup by entry.savedStateHandle.getStateFlow<String?>("focusGroup", null).collectAsState()
                     com.arch.sns.feature.graph.GraphRoute(
                         repository = graph.graph,
                         placeSearch = graph.placeSearch,
@@ -178,6 +181,9 @@ fun MainScreen(
                         onNewBlock = { parent -> navController.navigate(Destinations.newBlock(parent)) },
                         focusRequest = focusBlock,
                         onFocusConsumed = { entry.savedStateHandle["focusBlock"] = null },
+                        onImportCsv = { navController.navigate(Destinations.CsvImport) },
+                        groupRequest = focusGroup,
+                        onGroupConsumed = { entry.savedStateHandle["focusGroup"] = null },
                         topBar = { onNewBlock ->
                             AppTopBar(
                                 onCompose = onNewBlock,
@@ -206,6 +212,17 @@ fun MainScreen(
                         onCreated = { id ->
                             // 연결 화면에서 열었으면 돌아가 그 블록을 원자 보기로.
                             navController.previousBackStackEntry?.savedStateHandle?.set("focusBlock", id)
+                            navController.popBackStack()
+                        },
+                    )
+                }
+                composable(Destinations.CsvImport) {
+                    com.arch.sns.feature.graph.CsvImportRoute(
+                        repository = graph.graph,
+                        onBack = { navController.popBackStack() },
+                        onDone = { rootId ->
+                            // 연결 화면으로 돌아가 가져온 묶음 탭을 연다.
+                            if (rootId != null) navController.previousBackStackEntry?.savedStateHandle?.set("focusGroup", rootId)
                             navController.popBackStack()
                         },
                     )

@@ -16,9 +16,18 @@ type FieldType =
   /** 상위 자료형: 이 블록이 속한 블록 하나(2026-11-09). 값 모양은 블록 자료형과 같다. */
   | { kind: "parent" }
   /** 날짜(2026-11-10). 값은 `YYYY/MM/DD` 글자. */
-  | { kind: "date" };
+  | { kind: "date" }
+  /** 체크(2026-11-13): 값은 true/false. */
+  | { kind: "check" };
 
 /** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
+/** 체크 값(2026-11-13): true, "네", "true", "예", "y"(대소문자 무시)면 true, 나머지는 false. */
+export function checkValue(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") return ["네", "true", "예", "y", "yes", "o"].includes(value.trim().toLowerCase());
+  return false;
+}
+
 export function dateValue(value: unknown): string | null {
   // 기간(2026-11-11): `YYYY/MM/DD` 하루 또는 `YYYY/MM/DD~YYYY/MM/DD`. 끝은 `MM/DD`나 `DD`로 줄여 써도 된다.
   if (typeof value !== "string") return null;
@@ -69,6 +78,7 @@ export function storedFields(fields: PublishField[]): PublishField[] {
     }
     if (type.kind === "place") return { ...field, type: { kind: "place" }, value: placeValue(field.value) };
     if (type.kind === "date") return { ...field, type: { kind: "date" }, value: dateValue(field.value) };
+    if (type.kind === "check" || type.kind === "bool") return { ...field, type: { kind: "check" }, value: checkValue(field.value) };
     if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
     return field;
@@ -169,14 +179,20 @@ export async function resolveBlockRefs(
   read: (blockId: string) => Promise<{ exists: boolean; data?: Record<string, unknown> }>,
   uid: string,
   fields: PublishField[],
+  /** 남의 블록을 상위로 둘 수 있는가(공유 묶음에서 편집 권한, 2026-11-13). 없으면 내 블록만. */
+  parentOk?: (data: Record<string, unknown>) => Promise<boolean>,
 ): Promise<PublishField[]> {
   const resolveOne = async (value: Record<string, unknown>, kind: string): Promise<Record<string, unknown>> => {
     if (typeof value.blockId !== "string") return value;
     const snap = await read(value.blockId);
     const data = snap.data ?? {};
     const owner = typeof data.ownerId === "string" ? data.ownerId : "";
-    // 상위는 내 블록만. 블록 자료형은 내 블록이나 남의 공개 블록.
-    const readable = snap.exists && owner !== "" && (owner === uid || (kind === "block" && data.visibility === "public"));
+    // 상위는 내 블록(공유 묶음이면 내가 쓸 수 있는 묶음의 블록). 블록 자료형은 내 블록이나 남의 공개 블록.
+    const readable = snap.exists && owner !== "" && (
+      owner === uid
+      || (kind === "block" && data.visibility === "public")
+      || (kind === "parent" && parentOk != null && await parentOk(data))
+    );
     if (!readable) {
       const { blockId: _drop, keyword: _k, title: _t, ownerId: _o, ...rest } = value;
       return rest;
@@ -336,6 +352,37 @@ export function parentIdOf(fields: PublishField[]): string | null {
  * 상위를 따라 올라가다 자기 자신을 만나면 순환이다. 50단계까지만 본다.
  * parentOf는 이번 요청의 블록이면 요청의 칸으로, 아니면 저장된 블록으로 상위 id를 돌려준다.
  */
+/** 상위·하위 단계 수 한도(2026-11-14, CSV 계층과 같게). 맨 위 기록이 1단계. */
+export const MAX_DEPTH = 8;
+
+/** [firstParent] 아래에 둘 기록의 단계(맨 위가 1). 순환이면 거기서 멈춘다. */
+export async function depthUnder(firstParent: string | null, parentOf: (id: string) => Promise<string | null>): Promise<number> {
+  const seen = new Set<string>();
+  let depth = 1;
+  let cur = firstParent;
+  while (cur && depth <= MAX_DEPTH + 1 && !seen.has(cur)) {
+    seen.add(cur);
+    depth++;
+    cur = await parentOf(cur);
+  }
+  return depth;
+}
+
+/** [blockId]부터 가장 깊은 하위까지 단계 수(자기만 있으면 1). MAX_DEPTH + 1에서 멈춘다. */
+export async function heightOf(blockId: string, childrenOf: (id: string) => Promise<string[]>): Promise<number> {
+  const seen = new Set<string>([blockId]);
+  let level = [blockId];
+  let height = 1;
+  while (height <= MAX_DEPTH) {
+    const next: string[] = [];
+    for (const id of level) for (const c of await childrenOf(id)) if (!seen.has(c)) { seen.add(c); next.push(c); }
+    if (next.length === 0) break;
+    height++;
+    level = next;
+  }
+  return height;
+}
+
 export async function hasParentCycle(
   blockId: string,
   firstParent: string | null,
@@ -489,8 +536,8 @@ function previewFields(fields: PublishField[]) {
 export const publishPost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "publishPost", [perMinute(5), perDay(50)]);
   }
+  await rateLimit(request.auth.uid, "publishPost", [perMinute(5), perDay(50)]);
   const uid = request.auth.uid;
   const req = readPublishRequest(request.data);
   validate(req);
@@ -526,6 +573,9 @@ export const publishPost = callable({}, async (request) => {
     for (const [id, fields] of inRequest) {
       if (await hasParentCycle(id, parentIdOf(fields), parentOf)) {
         throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: id }] });
+      }
+      if (await depthUnder(parentIdOf(fields), parentOf) > MAX_DEPTH) {
+        throw fail("failed-precondition", "too_deep", { items: [{ blockId: id }] });
       }
     }
   }

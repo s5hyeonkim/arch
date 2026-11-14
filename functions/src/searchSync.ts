@@ -170,6 +170,8 @@ function indexTag(type: IndexField["type"]): string | null {
       return "pairs";
     case "date":
       return "date";
+    case "check":
+      return "check";
     default:
       return null;
   }
@@ -178,6 +180,9 @@ function indexTag(type: IndexField["type"]): string | null {
 function indexValue(kind: string, value: unknown): string | number | string[] | undefined {
   if (value == null) return undefined;
   switch (kind) {
+    case "check":
+      // 체크(2026-11-13): 검색은 "네"/"아니요" 글자로.
+      return value === true ? "네" : value === false ? "아니요" : undefined;
     case "text":
     case "url":
     case "link":

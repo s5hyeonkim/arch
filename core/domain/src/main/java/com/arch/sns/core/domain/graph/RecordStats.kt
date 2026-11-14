@@ -55,9 +55,11 @@ data class RecordStats(
                             )
                         }
                     }
-                    "items", "text" -> {
+                    "items", "text", "check" -> {
                         val words = list.flatMap { (_, f) ->
                             when (val v = f["value"]) {
+                                // 체크(2026-11-13)는 네·아니요로 센다.
+                                is Boolean -> listOf(GraphWire.checkText(v))
                                 is List<*> -> v.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
                                 else -> listOfNotNull(v?.toString()?.trim()?.takeIf(String::isNotEmpty))
                             }

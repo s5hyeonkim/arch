@@ -49,3 +49,13 @@ test("parent type keeps key and type, table keys follow the block", () => {
   const stored = [{ key: "여행", type: { kind: "parent" } }, { key: "정보", type: { kind: "table", rows: 2, cols: 4 }, tableKeys: ["무게"] }] as never;
   assert.equal(sameTemplate(stored, next.get("방문")!), false);
 });
+
+test("체크 자료형은 true/false로 저장한다(2026-11-13)", async () => {
+  const { storedFields, checkValue } = await import("./publishPost.js");
+  assert.equal(checkValue(true), true);
+  assert.equal(checkValue("네"), true);
+  assert.equal(checkValue("아니요"), false);
+  assert.equal(checkValue(undefined), false);
+  const [f] = storedFields([{ key: "NCF", type: { kind: "check" }, value: "네" }]);
+  assert.deepEqual(f, { key: "NCF", type: { kind: "check" }, value: true });
+});

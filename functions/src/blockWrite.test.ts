@@ -9,7 +9,7 @@ import {
   resolveBlockRefs,
   storedFields,
 } from "./publishPost.js";
-import { detachParent, groupOrder, readCreateBlock } from "./blockOps.js";
+import { detachParent, groupOrder, readCreateBlock, sameRecordTitle } from "./blockOps.js";
 
 const f = (key: string, kind: string, value: unknown) => ({ key, type: { kind } as never, value });
 
@@ -123,4 +123,9 @@ test("group order: whole parent tree from the root, deepest first, cycles once",
   assert.deepEqual(groupOrder("other", blocks), ["x", "other"]);
   assert.deepEqual(groupOrder("loopA", blocks), ["loopB", "loopA"]);
   assert.deepEqual(groupOrder("alone", blocks), ["alone"]);
+});
+
+test("같은 기록 타이틀: 띄어쓰기·대소문자 무시", () => {
+  assert.equal(sameRecordTitle(" Laphroaig 10 년"), sameRecordTitle("laphroaig10년"));
+  assert.notEqual(sameRecordTitle("라프로익 10"), sameRecordTitle("라프로익 12"));
 });

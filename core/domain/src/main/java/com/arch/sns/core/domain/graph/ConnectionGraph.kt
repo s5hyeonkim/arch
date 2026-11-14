@@ -28,6 +28,10 @@ data class GraphBlock(
     val mine: Boolean = true,
     /** 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). 작은 사진은 [GraphWire.thumbOf]. */
     val photos: List<String> = emptyList(),
+    /** 쓴 사람 uid(2026-11-13, 공유 묶음에서 남의 기록을 가리려고). */
+    val ownerId: String = "",
+    /** 공유 묶음 id(맨 위 기록 id). 공유가 아니면 null. */
+    val shareId: String? = null,
 ) {
     /** 대표 사진(첫 장). */
     val cover: String? get() = photos.firstOrNull()
@@ -252,6 +256,27 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
                 if (normalize(text).contains(w)) places += "#" + l.key
             }
             places.distinct().takeIf { it.isNotEmpty() }?.let { SearchHit(b, it) }
+        }
+    }
+
+    /** 분류로 찾기: 그 분류 기록의 타이틀(같은 타이틀은 하나로, 횟수와 가장 최근 기록). */
+    data class TitleCount(val title: String, val count: Int, val latestId: String, val latestAt: Long)
+
+    /**
+     * 찾기 말이 분류 이름이면(2026-11-15, 띄어쓰기·대소문자·앞 `@` 무시) 그 분류와 타이틀들(최근 순).
+     * `@`를 붙이면 분류 이름에 들어 있기만 해도(`@수` → 수유, 수면). 맞는 분류가 없으면 빈 목록.
+     */
+    fun keywordTitles(query: String): List<Pair<String, List<TitleCount>>> {
+        val at = query.trim().startsWith("@")
+        val w = normalize(query.trim().removePrefix("@"))
+        if (w.isEmpty()) return emptyList()
+        val kws = blocks.map { it.keyword }.distinct().filter { k -> normalize(k) == w || (at && normalize(k).contains(w)) }
+            .sortedWith(compareBy<String> { normalize(it) != w }.thenBy { it })
+        return kws.map { k ->
+            k to blocks.filter { it.keyword == k }.groupBy { normalize(it.title) }.values.map { l ->
+                val newest = l.maxWith(compareBy<GraphBlock> { it.createdAt }.thenBy { it.id })
+                TitleCount(newest.title, l.size, newest.id, newest.createdAt)
+            }.sortedByDescending { it.latestAt }
         }
     }
 

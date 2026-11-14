@@ -9,6 +9,12 @@ import com.arch.sns.core.domain.graph.GraphRepository
 import com.arch.sns.core.domain.graph.GraphWire
 import com.arch.sns.core.domain.graph.GraphWriteResult
 import com.arch.sns.core.domain.graph.message
+import com.arch.sns.core.domain.graph.ShareInfo
+import com.arch.sns.core.domain.graph.ShareInvite
+import com.arch.sns.core.domain.graph.SharePerson
+import com.arch.sns.core.domain.graph.ShareRules
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +76,10 @@ data class EditDraft(
     val initial: Pair<String, List<EditRow>>? = null,
     /** 기록 사진(3장까지, 첫 장이 대표, 2026-11-10). */
     val photos: List<PhotoSlot> = emptyList(),
+    /** 종류·타이틀을 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-14). */
+    val renameAsk: Int? = null,
+    /** 물음에 답한 것: true 같은 기록 모두, false 이 기록만. */
+    val renameAll: Boolean? = null,
     /** 편집을 열 때의 사진 경로(바꿨을 때만 서버에 보낸다). */
     val initialPhotos: List<String> = emptyList(),
     /** 기록 편집에서 종류 색 줄을 펼쳤는가(2026-11-10). */
@@ -128,9 +138,20 @@ internal fun fillFromPlace(rows: List<EditRow>, i: Int, slot: EditRow): List<Edi
 
 /**
  * 연결 화면 탭 하나(2026-11-11): 묶음(은하) 하나 또는 따로 떨어진 기록들. [key]는 묶음 핵(최상위 부모) 기록 id, 따로는 [FIELD_TAB].
- * 이름은 정한 이름([custom]) 또는 핵의 타이틀([auto]). 자동 이름끼리 겹치면 "타이틀 · 종류".
+ * 이름은 정한 이름([custom]) 또는 핵의 타이틀([auto]). 자동 이름끼리 겹치면 "타이틀 · 분류".
  */
-data class GraphTab(val key: String, val name: String, val keyword: String?, val count: Int, val auto: String = name, val custom: Boolean = false)
+data class GraphTab(
+    val key: String,
+    val name: String,
+    val keyword: String?,
+    val count: Int,
+    val auto: String = name,
+    val custom: Boolean = false,
+    /** 공유 묶음(2026-11-13): 함께하는 사람 수(주인 포함). 공유가 아니면 0. */
+    val sharedWith: Int = 0,
+    /** 남의 묶음이면 주인 아이디(내가 멤버). 내 묶음이면 null. */
+    val owner: String? = null,
+)
 
 internal const val FIELD_TAB = "^field"
 
@@ -138,14 +159,25 @@ internal const val FIELD_TAB = "^field"
 internal const val HOLO = "홀로"
 
 /** 묶음별 탭(큰 묶음부터, 따로는 맨 뒤). [names]는 정한 묶음 이름(핵 id → 이름). */
-fun tabsOf(graph: ConnectionGraph, names: Map<String, String> = emptyMap()): List<GraphTab> {
+fun tabsOf(
+    graph: ConnectionGraph,
+    names: Map<String, String> = emptyMap(),
+    shares: Map<String, ShareInfo> = emptyMap(),
+    people: Map<String, SharePerson> = emptyMap(),
+): List<GraphTab> {
     val raw = graph.galaxies.map { g ->
         if (g.isField) GraphTab(FIELD_TAB, HOLO, null, g.size)
         else {
-            // 기본 이름은 최상위 부모(핵)의 타이틀(2026-11-11).
+            // 기본 이름은 최상위 부모(핵)의 타이틀(2026-11-11). 남의 공유 묶음은 주인이 정한 이름(2026-11-13).
             val head = g.core ?: g.blocks.first()
+            val share = shares[head.shareId ?: head.id]?.takeIf { !it.ended }
+            val auto = if (!head.mine) share?.name?.takeIf { it.isNotBlank() } ?: head.title else head.title
             val custom = names[head.id]?.trim()?.takeIf { it.isNotEmpty() }
-            GraphTab(head.id, custom ?: head.title, head.keyword, g.size, auto = head.title, custom = custom != null)
+            GraphTab(
+                head.id, custom ?: auto, head.keyword, g.size, auto = auto, custom = custom != null,
+                sharedWith = share?.memberCount?.takeIf { it > 1 } ?: 0,
+                owner = if (head.mine) null else people[head.ownerId]?.handle ?: "",
+            )
         }
     }
     val dup = raw.filter { !it.custom && it.key != FIELD_TAB }.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys
@@ -158,6 +190,9 @@ internal fun tabBlocks(graph: ConnectionGraph, key: String): List<GraphBlock>? =
     if (key == FIELD_TAB) graph.galaxies.firstOrNull { it.isField }?.blocks
     else graph.galaxies.firstOrNull { g -> !g.isField && g.blocks.any { it.id == key } }?.blocks
 
+/** 초대 결과. [ok]면 [text]는 보낸 아이디, 아니면 못 보낸 이유. */
+data class InviteNote(val ok: Boolean, val text: String)
+
 data class GraphUiState(
     val loading: Boolean = true,
     val graph: ConnectionGraph = ConnectionGraph(emptyList()),
@@ -166,6 +201,8 @@ data class GraphUiState(
     val stats: Pair<String, com.arch.sns.core.domain.graph.StatsScope>? = null,
     /** 묶음 이름(2026-11-11): 핵 기록 id → 이름. */
     val groupNames: Map<String, String> = emptyMap(),
+    /** 통계에서 고른 항목 역할·요약 방법(2026-11-14, 계정에 저장). */
+    val statsPrefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
     /** 고른 탭(2026-11-11). null이면 전체. */
     val tab: String? = null,
     /** 고른 탭의 배치(그 묶음만). */
@@ -192,10 +229,29 @@ data class GraphUiState(
     val error: String? = null,
     /** 방금 만든 블록(서버 목록에 들어오기 전까지 원자 보기에 쓴다). */
     val pending: GraphBlock? = null,
+    /** 공유 묶음(2026-11-13): 내 uid, 내가 든 공유(rootId → 정보), 받은 초대, 사람들. */
+    val myUid: String = "",
+    val shares: Map<String, ShareInfo> = emptyMap(),
+    val invites: List<ShareInvite> = emptyList(),
+    val people: Map<String, SharePerson> = emptyMap(),
+    /** 연 공유 시트(묶음 핵 id). */
+    val shareSheet: String? = null,
+    val shareBusy: Boolean = false,
+    /** 공유 시트 안의 초대 결과(2026-11-14): 보냈으면 초록 칸, 못 보냈으면 빨간 글씨. */
+    val inviteNote: InviteNote? = null,
 ) {
     /** 지금 그리는 배치: 탭을 골랐으면 그 묶음만, 아니면 전체. */
     val shown: GraphLayout get() = tabLayout ?: layout
-    val tabs: List<GraphTab> get() = tabsOf(graph, groupNames)
+    val tabs: List<GraphTab> get() = tabsOf(graph, groupNames, shares, people)
+
+    /** 이 기록을 고칠 수 있나(공유 묶음 권한, 2026-11-13). */
+    fun canEdit(b: GraphBlock): Boolean = ShareRules.canEdit(b, myUid, shares)
+
+    /** 이 기록 아래에 하위 기록을 더할 수 있나. */
+    fun canAddUnder(b: GraphBlock): Boolean = ShareRules.canAddUnder(b, myUid, shares)
+
+    /** 남이 쓴 기록이면 그 사람 아이디(원자 보기·시트의 "○○ 씀"). */
+    fun writerOf(b: GraphBlock): String? = if (b.mine) null else people[b.ownerId]?.handle ?: ""
 
     /** 원자 보기의 핵: 저장된 블록, 방금 만든 블록, 또는 만드는 중인 새 블록. */
     val focusBlock: GraphBlock?
@@ -216,12 +272,79 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         // 종류 색(2026-11-10): 고른 색을 화면 전체 색표에 넣는다.
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch { repo.observeGroupNames().catch { }.collect { names -> _state.update { it.copy(groupNames = names) } } }
+        viewModelScope.launch { repo.observeStatsPrefs().catch { }.collect { p -> _state.update { it.copy(statsPrefs = p) } } }
+        _state.update { it.copy(myUid = repo.myUid) }
+        // 내 기록 + 공유 묶음의 남의 기록(2026-11-13). 공유가 늦게 와도 내 기록은 먼저 그린다.
         viewModelScope.launch {
-            repo.observeMine()
+            combine(repo.observeMine(), repo.observeShared().onStart { emit(emptyList()) }.catch { emit(emptyList()) }) { mine, shared ->
+                val ids = mine.map { it.id }.toSet()
+                mine + shared.filter { it.id !in ids }
+            }
                 .catch { e -> _state.update { it.copy(loading = false, error = "기록을 불러오지 못했어요") } }
-                .collect { blocks -> onBlocks(blocks) }
+                .collect { blocks ->
+                    onBlocks(blocks)
+                    loadPeople(blocks.filter { !it.mine }.map { it.ownerId })
+                }
+        }
+        viewModelScope.launch {
+            repo.observeShares().catch { emit(emptyList()) }.collect { list ->
+                _state.update { it.copy(shares = list.associateBy { s -> s.rootId }) }
+                loadPeople(list.flatMap { it.members.keys + it.pending.keys })
+            }
+        }
+        viewModelScope.launch { repo.observeInvites().catch { emit(emptyList()) }.collect { list -> _state.update { it.copy(invites = list) } } }
+    }
+
+    /** 아직 모르는 사람만 읽어 둔다. */
+    private fun loadPeople(uids: Collection<String>) {
+        val missing = uids.filter { it.isNotBlank() && it !in _state.value.people }.distinct()
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            val found = repo.people(missing)
+            if (found.isNotEmpty()) _state.update { it.copy(people = it.people + found) }
         }
     }
+
+    // ---------- 공유 묶음(2026-11-13) ----------
+
+    fun openShare(rootId: String) = _state.update { it.copy(shareSheet = rootId, inviteNote = null) }
+    fun closeShare() = _state.update { it.copy(shareSheet = null, inviteNote = null) }
+    fun clearInviteNote() = _state.update { if (it.inviteNote == null) it else it.copy(inviteNote = null) }
+
+    private fun shareCall(function: String, payload: Map<String, Any?>, done: String, after: (GraphUiState) -> GraphUiState = { it }) {
+        if (_state.value.shareBusy) return
+        _state.update { it.copy(shareBusy = true) }
+        viewModelScope.launch {
+            when (val r = repo.share(function, payload)) {
+                is GraphWriteResult.Ok -> _state.update { after(it.copy(shareBusy = false, toast = done)) }
+                is GraphWriteResult.Err -> _state.update { it.copy(shareBusy = false, alert = r.message()) }
+            }
+        }
+    }
+
+    /** 초대 보내기. 결과는 안내(시트 뒤에 가려진다) 대신 시트 안 [inviteNote]로. */
+    fun invite(rootId: String, handle: String, role: String, onSent: () -> Unit = {}) {
+        val h = ShareRules.handle(handle)
+        if (h.isEmpty() || _state.value.shareBusy) return
+        _state.update { it.copy(shareBusy = true, inviteNote = null) }
+        viewModelScope.launch {
+            when (val r = repo.share("inviteToShare", mapOf("rootId" to rootId, "handle" to h, "role" to role))) {
+                is GraphWriteResult.Ok -> { _state.update { it.copy(shareBusy = false, inviteNote = InviteNote(true, h)) }; onSent() }
+                is GraphWriteResult.Err -> _state.update { it.copy(shareBusy = false, inviteNote = InviteNote(false, r.message())) }
+            }
+        }
+    }
+
+    fun respondInvite(rootId: String, accept: Boolean) =
+        shareCall("respondShare", mapOf("rootId" to rootId, "accept" to accept), if (accept) "함께 기록해요" else "초대를 거절했어요")
+
+    fun cancelInvite(rootId: String, uid: String) = shareCall("cancelShareInvite", mapOf("rootId" to rootId, "uid" to uid), "초대를 취소했어요")
+    fun setShareRole(rootId: String, uid: String, role: String) = shareCall("setShareRole", mapOf("rootId" to rootId, "uid" to uid, "role" to role), "역할을 바꿨어요")
+    fun removeMember(rootId: String, uid: String) = shareCall("removeShareMember", mapOf("rootId" to rootId, "uid" to uid), "내보냈어요")
+    fun leaveShare(rootId: String) = shareCall("leaveShare", mapOf("rootId" to rootId), "기록 모음에서 나왔어요") {
+        it.copy(shareSheet = null, tab = if (it.tab == rootId) null else it.tab, tabLayout = if (it.tab == rootId) null else it.tabLayout)
+    }
+    fun endShare(rootId: String) = shareCall("endShare", mapOf("rootId" to rootId), "공유를 끝냈어요") { it.copy(shareSheet = null) }
 
     /**
      * 은하는 화면을 열 때 계산한다(명세). 블록이 새로 생기거나 사라지면 배치를 다시 하고,
@@ -244,6 +367,12 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
+    /** 통계 설정 바꾸기(2026-11-14): 화면에 바로 반영하고 계정에 저장. */
+    fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {
+        _state.update { it.copy(statsPrefs = prefs) }
+        viewModelScope.launch { repo.saveStatsPrefs(prefs) }
+    }
+
     /** 묶음 이름 바꾸기(2026-11-11). 비우면 자동 이름(핵의 타이틀)으로. */
     fun renameGroup(coreId: String, name: String?) {
         val clean = name?.trim()?.take(20)?.ifEmpty { null }
@@ -257,17 +386,19 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
      */
     fun deleteGroup(coreId: String) {
         val s0 = _state.value
+        // 남의 공유 묶음은 지우지 않는다(나가기만, 2026-11-13).
+        if (s0.graph.byId[coreId]?.mine == false) { _state.update { it.copy(toast = "주인만 이 기록 모음을 지울 수 있어요") }; return }
         val list = tabBlocks(s0.graph, coreId)?.takeIf { coreId != FIELD_TAB } ?: return
         val ordered = list.sortedByDescending { s0.graph.ancestors(it).size }
-        _state.update { it.copy(toast = "묶음을 지우는 중…") }
+        _state.update { it.copy(toast = "기록 모음을 지우는 중…") }
         viewModelScope.launch {
             // 서버 모드는 deleteGroup 함수 한 번(2026-11-12), 기기 모드는 하나씩.
             when (val r = repo.deleteGroup(coreId, ordered.map { it.id })) {
                 is GraphWriteResult.Ok -> {
                     if (s0.groupNames.containsKey(coreId)) repo.setGroupName(coreId, null)
-                    _state.update { it.copy(tab = if (it.tab == coreId) null else it.tab, tabLayout = if (it.tab == coreId) null else it.tabLayout, focus = null, history = emptyList(), sheet = null, toast = "묶음의 기록 ${ordered.size}개를 지웠어요") }
+                    _state.update { it.copy(tab = if (it.tab == coreId) null else it.tab, tabLayout = if (it.tab == coreId) null else it.tabLayout, focus = null, history = emptyList(), sheet = null, toast = "기록 ${ordered.size}개를 지웠어요") }
                 }
-                is GraphWriteResult.Err -> _state.update { it.copy(toast = "묶음을 다 지우지 못했어요: ${r.message()}. 다시 지우면 남은 것만 지워요") }
+                is GraphWriteResult.Err -> _state.update { it.copy(toast = "기록 모음을 다 지우지 못했어요: ${r.message()}. 다시 지우면 남은 것만 지워요") }
             }
         }
     }
@@ -277,6 +408,17 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun closeStats() = _state.update { it.copy(stats = null) }
 
     /** 탭 고르기(2026-11-11). null이면 전체. 같은 탭을 다시 누르면 전체로. */
+    fun showToast(text: String) = _state.update { it.copy(toast = text) }
+
+    /** 이 기록이 든 묶음 탭을 연다(CSV 가져오기 뒤, 2026-11-13). 아직 목록에 없으면 false. */
+    fun selectGroupOf(blockId: String): Boolean {
+        val s = _state.value
+        if (s.graph.blocks.none { it.id == blockId }) return false
+        val tab = s.tabs.firstOrNull { t -> t.key != FIELD_TAB && tabBlocks(s.graph, t.key)?.any { it.id == blockId } == true } ?: return true
+        if (s.tab != tab.key) selectTab(tab.key)
+        return true
+    }
+
     fun selectTab(key: String?) = _state.update { s ->
         val k = key?.takeIf { it != s.tab }
         val list = k?.let { tabBlocks(s.graph, it) }
@@ -294,7 +436,10 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         if (s.edit != null || s.history.isEmpty()) s else s.copy(focus = s.history.last(), history = s.history.dropLast(1))
     }
 
-    fun askDelete(id: String) = _state.update { it.copy(confirmDelete = id) }
+    fun askDelete(id: String) = _state.update { s ->
+        val b = s.graph.byId[id]
+        if (b != null && !s.canEdit(b)) s.copy(toast = "내가 쓴 기록만 지울 수 있어요") else s.copy(confirmDelete = id)
+    }
     fun cancelDelete() = _state.update { it.copy(confirmDelete = null) }
 
     /** 블록 지우기: 서버가 하위의 상위를 떼고 링크를 글자로 남긴다. 지우면 원자 보기를 닫는다. */
@@ -311,15 +456,25 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun closeFocus() = _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, hideOthers = false) }
 
-    fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전을 멈췄어요" else "다시 돌아요") }
+    fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
     fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
-    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "다른 기록을 보여요" else "다른 기록을 숨겼어요") }
+    fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
 
-    fun locate(id: String) = _state.update { it.copy(locate = id, focus = null, history = emptyList(), sheet = null, search = null, hideOthers = false) }
+    /** 위치 보기: 그 기록이 든 묶음 탭(홀로 포함)으로 옮겨 그 안에서 찾아 보인다(2026-11-14, 전에는 지금 탭 그대로). */
+    fun locate(id: String) = _state.update { s ->
+        val key = s.tabs.firstOrNull { t -> tabBlocks(s.graph, t.key)?.any { it.id == id } == true }?.key
+        val list = key?.let { tabBlocks(s.graph, it) }
+        val inTab = when {
+            key == null || list.isNullOrEmpty() -> s
+            s.tab == key && s.tabLayout != null -> s
+            else -> s.copy(tab = key, tabLayout = GraphLayout(ConnectionGraph(list)))
+        }
+        inTab.copy(locate = id, focus = null, history = emptyList(), sheet = null, search = null, hideOthers = false)
+    }
     fun located() = _state.update { it.copy(locate = null) }
     fun toastShown() = _state.update { it.copy(toast = null) }
 
@@ -341,6 +496,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun startEdit(upFirst: Boolean = false, full: Boolean = false) = _state.update { s ->
         val id = s.focus ?: return@update s
         val b = s.graph.byId[id] ?: return@update s
+        // 공유 묶음(2026-11-13): 고칠 권한이 없으면 편집을 열지 않는다.
+        if (!s.canEdit(b)) return@update s.copy(toast = if (s.shares[b.shareId]?.roleOf(s.myUid) == com.arch.sns.core.domain.graph.ShareRole.VIEWER) "보기 권한이라 고칠 수 없어요" else "내가 쓴 기록만 고칠 수 있어요")
         var rows = rowsOf(b)
         // 상위 자리는 늘 하나(새 기록과 같게, 2026-11-10). 비워 두면 저장하지 않는다.
         if (rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
@@ -397,6 +554,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 기록 편집 양식의 동작(새 기록 화면과 같은 양식, 2026-11-10). 종류는 고치지 않는다. */
     internal val form: RecordForm = object : RecordForm {
         override fun setTitle(v: String) = editTitle(v)
+        // 종류도 고칠 수 있다(2026-11-14). 저장할 때 같은 기록이 더 있으면 함께 바꿀지 묻는다.
+        override fun setKeyword(v: String) = updateEdit { it.copy(keyword = v.trim().removePrefix("@"), error = null, errorKey = null) }
         override fun setKey(i: Int, v: String) = editKey(i, v)
         override fun setText(i: Int, v: String) = editText(i, v)
         override fun setRow(i: Int, value: EditRow) = editRow(i, value)
@@ -489,11 +648,34 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             updateEdit { it.copy(error = problem.second, errorKey = problem.first ?: PARENT_SLOT) }
             return
         }
+        // 단계 한도(2026-11-14): 상위를 바꾸면 이 기록의 하위까지 함께 내려간다.
+        val newParent = d.rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()
+        val oldParent = if (d.isNew) null else s.graph.byId[d.blockId]?.parentId
+        if ((d.isNew || newParent != oldParent) && com.arch.sns.core.domain.graph.GraphDepth.tooDeep(s.graph, d.blockId, newParent)) {
+            val max = com.arch.sns.core.domain.graph.GraphDepth.MAX
+            val withKids = !d.isNew && com.arch.sns.core.domain.graph.GraphDepth.heightOf(s.graph, d.blockId) > 1
+            updateEdit { it.copy(error = if (withKids) "하위 기록까지 옮기면 ${max}단계를 넘어요" else "더 아래로는 만들 수 없어요(${max}단계까지)", errorKey = PARENT_SLOT) }
+            return
+        }
         val fields = d.rows.filterNot { it.isEmptyPlaceSlot }.mapNotNull { r -> wireOf(r, s.graph) }
-        updateEdit { it.copy(saving = true, error = null) }
+        // 종류·타이틀 바꾸기(2026-11-14): 같은 기록이 더 있으면 먼저 묻는다.
+        val orig = if (d.isNew) null else s.graph.byId[d.blockId]
+        val renamed = orig != null && (d.keyword.trim() != orig.keyword || d.title.trim() != orig.title)
+        val sameCount = if (orig == null) 0 else s.graph.blocks.count { it.keyword == orig.keyword && ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(orig.title) }
+        if (renamed && sameCount > 1 && d.renameAll == null) {
+            updateEdit { it.copy(renameAsk = sameCount) }
+            return
+        }
+        updateEdit { it.copy(saving = true, error = null, renameAsk = null) }
         viewModelScope.launch {
             val result = if (d.isNew) {
                 repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, photos = d.photoPaths)
+            } else if (renamed && orig != null) {
+                // 칸·사진은 예전 이름으로 먼저 저장하고, 이름은 renameRecord가 같은 기록과 함께 바꾼다.
+                when (val r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })) {
+                    is GraphWriteResult.Ok -> repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = d.renameAll == true)
+                    is GraphWriteResult.Err -> r
+                }
             } else {
                 repo.republish(d.blockId, d.title.trim(), fields, d.photoPaths.takeIf { it != d.initialPhotos })
             }
@@ -519,6 +701,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             }
         }
     }
+
+    /** 같은 기록도 바꿀지 답하고 저장을 이어 간다. */
+    fun saveRename(all: Boolean) {
+        updateEdit { it.copy(renameAsk = null, renameAll = all) }
+        save()
+        updateEdit { it.copy(renameAll = null) }
+    }
+
+    fun cancelRename() = updateEdit { it.copy(renameAsk = null) }
 
     private fun updateEdit(f: (EditDraft) -> EditDraft) = _state.update { s -> s.edit?.let { s.copy(edit = f(it)) } ?: s }
     private fun updateRow(i: Int, f: (EditRow) -> EditRow) = updateEdit { d ->
@@ -555,7 +746,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
         /** 서버 오류가 가리키는 칸(errorKey). 칸으로 정할 수 없는 서버 문제면 null(알림 창, 2026-11-10). */
         fun errorPlace(r: GraphWriteResult.Err, d: EditDraft): String? = when {
-            r.reason == "parent_cycle" -> PARENT_SLOT
+            r.reason == "parent_cycle" || r.reason == "too_deep" -> PARENT_SLOT
             r.reason != "invalid_block" -> null
             r.problem == "parent_many" -> PARENT_SLOT
             r.problem?.startsWith("keyword_") == true || r.key == "@" -> "@"
@@ -580,6 +771,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                     "value" to r.pairs.filter { it.first.isNotBlank() }.map { mapOf("k" to it.first.trim(), "v" to it.second.trim()) }.ifEmpty { null },
                 )
                 "money" -> GraphWire.moneyField(key, r.code, if (r.text.isBlank()) null else GraphWire.moneyFromText(r.code, r.text))
+                // 체크(2026-11-13): 빈 글자도 아니요(false)로 저장.
+                "check" -> GraphWire.field(key, "check", GraphWire.checkOf(r.text))
                 in GraphWire.editableKinds -> GraphWire.field(key, r.kind, if (r.text.isBlank()) null else GraphWire.valueFromText(r.kind, r.text))
                 else -> r.original?.let { it + ("key" to key) }
             }

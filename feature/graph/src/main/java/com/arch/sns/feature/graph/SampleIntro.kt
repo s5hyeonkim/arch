@@ -41,13 +41,18 @@ import com.arch.sns.core.domain.graph.GraphBlock
  */
 
 private const val PREFS = "arch_graph"
-private const val SEEN = "sample_intro_seen"
 
-internal fun sampleIntroSeen(context: Context): Boolean =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SEEN, false)
+/**
+ * 본 적 있는지는 계정마다(2026-11-12). 예시 맨 위 기록 id(`sample_{uid}_japan`)로 기억한다.
+ * 예전엔 기기 하나에 한 번만 기억해서, 같은 폰에서 새 계정으로 가입하면 안내가 안 떴다.
+ */
+private fun seenKey(rootId: String) = "sample_intro_seen:$rootId"
 
-internal fun markSampleIntroSeen(context: Context) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SEEN, true).apply()
+internal fun sampleIntroSeen(context: Context, rootId: String): Boolean =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(seenKey(rootId), false)
+
+internal fun markSampleIntroSeen(context: Context, rootId: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(seenKey(rootId), true).apply()
 }
 
 /** 예시 기록의 맨 위(상위 없는 것). 없으면 null. */
@@ -74,10 +79,10 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
-            IntroRow("@", "종류 · 타이틀 · 상위", "기록 하나를 세 칸으로 나눠 적어요")
+            IntroRow("@", "분류 · 타이틀 · 상위", "기록 하나를 세 칸으로 나눠 적어요")
             KindTitleTable()
-            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 한 묶음으로 모여요")
-            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 묶음은 합치지 않아요")
+            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 하나의 기록 모음이 돼요")
+            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 기록 모음은 합치지 않아요")
             IntroRow("≡", "같은 기록", "광장시장 빈대떡을 두 번 기록하면 시간순으로 이어지고 통계가 생겨요")
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,8 +101,8 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
 private fun KindTitleTable() {
     val line = Color(0xFFE3E0DB)
     val rows = listOf(
-        Triple("종류", "무엇에 대한 기록", "맛집"),
-        Triple("타이틀", "그 종류 안의 분류", "광장시장 빈대떡"),
+        Triple("분류", "무엇에 대한 기록", "맛집"),
+        Triple("타이틀", "그 분류 안의 분류", "광장시장 빈대떡"),
         Triple("상위", "이 기록이 속한 부모 기록", "종로 2박"),
     )
     Column(

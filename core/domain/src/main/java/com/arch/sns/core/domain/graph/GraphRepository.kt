@@ -55,6 +55,57 @@ interface GraphRepository {
 
     /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
     suspend fun setGroupName(coreId: String, name: String?) {}
+
+    /** 통계에서 고른 항목 역할·요약 방법(2026-11-14). */
+    fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = flowOf(com.arch.sns.core.domain.graph.stats.StatsPrefs())
+
+    /** 통계 설정 저장(문서 전체를 바꿔 쓴다). */
+    suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {}
+
+    /** 로그인한 사람 uid(공유 권한 판단, 2026-11-13). 기기 모드는 빈 글자. */
+    val myUid: String get() = ""
+
+    /** 내가 든 공유 묶음(주인인 것 포함). */
+    fun observeShares(): Flow<List<ShareInfo>> = flowOf(emptyList())
+
+    /** 공유 묶음에 든 **남의** 기록(내 기록은 [observeMine]에 있다). */
+    fun observeShared(): Flow<List<GraphBlock>> = flowOf(emptyList())
+
+    /** 받은 공유 초대. */
+    fun observeInvites(): Flow<List<ShareInvite>> = flowOf(emptyList())
+
+    /** 사람들의 아이디·이름·사진. 못 읽으면 빠진다. */
+    suspend fun people(uids: Collection<String>): Map<String, SharePerson> = emptyMap()
+
+    /**
+     * 공유 함수 부르기(inviteToShare, respondShare, cancelShareInvite, setShareRole, removeShareMember, leaveShare, endShare).
+     * 기기 모드는 못 한다.
+     */
+    suspend fun share(function: String, payload: Map<String, Any?>): GraphWriteResult = GraphWriteResult.Err("share_unavailable")
+
+    /**
+     * 종류·타이틀 바꾸기(renameRecord, 2026-11-14). [all]이면 같은 기록(같은 종류·타이틀) 모두.
+     * 기기 모드는 못 한다.
+     */
+    suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult = GraphWriteResult.Err("rename_unavailable")
+
+    /** CSV 가져오기 한 번(importBlocks, 2026-11-13). [body]는 [CsvImport.requests]의 요청 하나(200줄까지). 기기 모드는 못 한다. */
+    suspend fun importRows(body: Map<String, Any?>): GraphImportResult = GraphImportResult.Err("import_unavailable")
+}
+
+sealed interface GraphImportResult {
+    /** [skipped]의 row는 요청 안의 줄 번호(1부터). [rootIds]는 만든 기록들의 맨 위 기록. */
+    data class Ok(val created: Int, val reused: Int, val merged: Int, val skipped: List<CsvProblem>, val rootIds: List<String>) : GraphImportResult
+    data class Err(val reason: String, val problem: String? = null, val key: String? = null) : GraphImportResult
+}
+
+/** 가져오기 오류를 문장으로. */
+fun GraphImportResult.Err.message(): String = when (reason) {
+    "rate_limited" -> "오늘 가져올 수 있는 줄(1,000줄)을 넘었거나 너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
+    "invalid_import" -> "CSV 모양을 서버가 받지 못했어요" + (key?.let { " ('$it')" } ?: "")
+    "import_unavailable" -> "예시 모드에서는 가져올 수 없어요. 로그인해 주세요"
+    "unauthenticated" -> "로그인이 만료됐어요. 다시 로그인해 주세요"
+    else -> "가져오지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }
 
 sealed interface GraphWriteResult {
@@ -66,16 +117,17 @@ sealed interface GraphWriteResult {
 
 /** 오류를 사람이 읽을 문장으로. */
 fun GraphWriteResult.Err.message(): String = when (reason) {
-    "name_taken" -> "같은 종류와 타이틀의 기록이 이미 있어요"
+    "name_taken" -> "같은 분류와 타이틀의 기록이 이미 있어요"
     "parent_cycle" -> "상위 기록이 이 기록의 하위예요"
+    "too_deep" -> "더 아래로는 만들 수 없어요(${GraphDepth.MAX}단계까지)"
     "block_exists" -> "이미 있는 기록이에요. 다시 시도해 주세요"
     "invalid_block" -> when (problem) {
         "parent_many" -> "상위 칸은 하나만 둘 수 있어요"
         "refs_many" -> "한 칸에 기록은 10개까지예요"
-        "keyword_empty" -> "종류를 입력해주세요"
-        "keyword_long" -> "종류는 20자까지예요"
-        "keyword_char" -> "종류에는 띄어쓰기와 기호를 쓸 수 없어요"
-        "keyword_start" -> "종류는 글자로 시작해요"
+        "keyword_empty" -> "분류를 입력해주세요"
+        "keyword_long" -> "분류는 20자까지예요"
+        "keyword_char" -> "분류에는 띄어쓰기와 기호를 쓸 수 없어요"
+        "keyword_start" -> "분류는 글자로 시작해요"
         "title_empty" -> "타이틀을 입력해주세요"
         "title_long" -> "타이틀은 40자까지예요"
         "key_duplicate" -> "같은 키 이름이 두 번 있어요"
@@ -85,5 +137,19 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "not_owner" -> "내 기록만 고칠 수 있어요"
     "too_many" -> "기록이 너무 많아 한 번에 지울 수 없어요(500개까지)"
     "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
+    "rename_unavailable" -> "예시 모드에서는 분류·타이틀을 바꿀 수 없어요"
+    "share_viewer" -> "보기 권한이라 기록을 쓸 수 없어요"
+    "share_unavailable" -> "예시 모드에서는 공유할 수 없어요. 로그인해 주세요"
+    "user_missing" -> "그 닉네임을 찾지 못했어요"
+    "self" -> "나를 초대할 수는 없어요"
+    "already_member" -> "이미 함께 기록하는 사람이에요"
+    "share_full" -> "함께할 수 있는 사람은 ${ShareRules.MAX_PEOPLE}명까지예요"
+    "share_limit" -> "함께하는 기록 모음은 50개까지예요"
+    "group_single" -> "하위 기록이 있는 기록 모음만 공유할 수 있어요"
+    "not_root" -> "맨 위 기록에서 공유해 주세요"
+    "invite_missing" -> "초대가 없어졌어요(취소됐거나 14일이 지났어요)"
+    "member_missing" -> "이미 나간 사람이에요"
+    "share_missing" -> "공유가 없어졌어요"
+    "owner_cannot_leave" -> "주인은 나갈 수 없어요. 공유를 끝내 주세요"
     else -> "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }

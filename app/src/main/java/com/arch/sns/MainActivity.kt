@@ -22,7 +22,10 @@ import com.arch.sns.core.designsystem.ArchTheme
 import com.arch.sns.feature.auth.SignInScreen
 import com.arch.sns.feature.main.MainScreen
 import com.arch.sns.feature.auth.SignUpAccountScreen
+import com.arch.sns.feature.auth.NightSplash
+import com.arch.sns.feature.auth.ResetPasswordScreen
 import com.arch.sns.feature.auth.SignUpProfileScreen
+import com.arch.sns.feature.auth.VerifyEmailScreen
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,7 +44,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Gate { SignIn, SignUp, Boot, Setup, App }
+private enum class Gate { SignIn, SignUp, Reset, Boot, Verify, Setup, App }
 
 @Composable
 private fun AppEntry(auth: AuthClient) {
@@ -49,6 +52,7 @@ private fun AppEntry(auth: AuthClient) {
     var gate by remember { mutableStateOf(if (auth.current() == null) Gate.SignIn else Gate.Boot) }
     var graph by remember { mutableStateOf<SocialGraph?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var resetEmail by remember { mutableStateOf("") }
 
     LaunchedEffect(gate) {
         if (gate != Gate.Boot) return@LaunchedEffect
@@ -64,6 +68,8 @@ private fun AppEntry(auth: AuthClient) {
         notice = null
         gate = when {
             auth.current() == null -> Gate.SignIn
+            // 이메일 가입은 메일을 확인해야 프로필을 만든다(2026-11-12).
+            created.needsHandle() && auth.needsEmailVerification() -> Gate.Verify
             created.needsHandle() -> Gate.Setup
             else -> Gate.App
         }
@@ -74,9 +80,15 @@ private fun AppEntry(auth: AuthClient) {
             auth = auth,
             onSignedIn = { gate = Gate.Boot },
             onSignUp = { notice = null; gate = Gate.SignUp },
+            onForgot = { typed -> resetEmail = typed; notice = null; gate = Gate.Reset },
             notice = notice,
             modifier = Modifier.fillMaxSize(),
         )
+        // 비밀번호 재설정(2026-11-12).
+        Gate.Reset -> {
+            androidx.activity.compose.BackHandler { gate = Gate.SignIn }
+            ResetPasswordScreen(auth = auth, initialEmail = resetEmail, onBack = { gate = Gate.SignIn }, modifier = Modifier.fillMaxSize())
+        }
         // 회원가입 1/2 · 계정(2026-11-12). 만들면 Boot → 프로필이 없으니 Setup(가입 2/2).
         Gate.SignUp -> {
             androidx.activity.compose.BackHandler { gate = Gate.SignIn }
@@ -87,9 +99,18 @@ private fun AppEntry(auth: AuthClient) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Gate.Boot -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        // 시작 화면(밤하늘 + 흰 로고)과 이어지는 준비 화면(2026-11-12).
+        Gate.Boot -> NightSplash(Modifier.fillMaxSize())
+        Gate.Verify -> VerifyEmailScreen(
+            auth = auth,
+            onVerified = { gate = Gate.Boot },
+            onSignOut = {
+                auth.signOut()
+                graph = null
+                gate = Gate.SignIn
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
         Gate.Setup -> {
             val ready = graph
             if (ready == null) {

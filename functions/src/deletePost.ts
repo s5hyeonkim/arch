@@ -15,8 +15,8 @@ type DeleteRequest = {
 export const deletePost = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "deletePost", [perMinute(20), perDay(300)]);
   }
+  await rateLimit(request.auth.uid, "deletePost", [perMinute(20), perDay(300)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as DeleteRequest;
   const postId = data.postId;

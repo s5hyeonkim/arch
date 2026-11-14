@@ -2,9 +2,13 @@ import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { fail, REGION, callable } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
+import { canAdd, canEditBlock, readShare } from "./share.js";
 import {
   allocateArchiveNos,
   hasParentCycle,
+  depthUnder,
+  heightOf,
+  MAX_DEPTH,
   keywordProblem,
   linkFieldProblem,
   parentIdOf,
@@ -51,6 +55,42 @@ async function requireOwnedBlock(uid: string, blockId: string) {
 }
 
 type Db = ReturnType<typeof getFirestore>;
+
+/**
+ * 고치거나 지울 수 있는 블록(2026-11-13): 내 블록, 또는 공유 묶음 주인이면 묶음의 모든 블록.
+ * 공유 묶음에서 보기로 바뀐 사람은 자기 블록도 못 고친다. [author]는 블록을 쓴 사람(이름 표·사진 폴더의 주인).
+ */
+async function requireEditableBlock(uid: string, blockId: string) {
+  if (typeof blockId !== "string" || !blockId) {
+    throw fail("invalid-argument", "block_invalid");
+  }
+  const db = getFirestore();
+  const ref = db.collection("blocks").doc(blockId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw fail("not-found", "block_missing", { message: "block_invalid" });
+  }
+  const author = snap.get("ownerId") as string;
+  const share = await readShare(db, snap.get("shareId") as string | undefined);
+  if (!canEditBlock(share, uid, author)) {
+    throw fail("permission-denied", share && author === uid ? "share_viewer" : "not_owner");
+  }
+  return { db, ref, snap, author, share };
+}
+
+/** 공유 묶음 블록을 상위로 둘 수 있나(주인·편집). */
+function parentOkFor(db: Db, uid: string) {
+  return async (data: Record<string, unknown>) => canAdd(await readShare(db, data.shareId as string | undefined), uid);
+}
+
+/** 상위 블록을 따라 정하는 공유 묶음 id. 상위가 공유 묶음이면 그 id, 이 블록이 공유의 맨 위면 자기 id. */
+async function shareIdUnder(db: Db, blockId: string, parentId: string | null, current?: string | null): Promise<string | null> {
+  if (current && current === blockId) return blockId;
+  if (!parentId) return null;
+  const p = await db.collection("blocks").doc(parentId).get();
+  const sid = p.get("shareId");
+  return typeof sid === "string" && sid ? sid : null;
+}
 
 async function foreignLinkCount(db: Db, blockId: string, ownerId: string) {
   const links = await db.collection("links").where("blockId", "==", blockId).get();
@@ -108,8 +148,8 @@ async function stripBlockFromPosts(db: Db, blockId: string) {
 export const republishBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "republishBlock", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
     blockId?: string;
@@ -117,10 +157,11 @@ export const republishBlock = callable({}, async (request) => {
     fields?: PublishField[];
     photos?: unknown;
   };
-  const { db, ref, snap } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const { db, ref, snap, author } = await requireEditableBlock(uid, data.blockId ?? "");
   // 사진(2026-11-10): 보냈으면 확인해 바꾸고, 안 보냈으면 그대로. 뺀 사진 파일은 저장 뒤 지운다.
+  // 공유 묶음 주인이 남의 기록을 고칠 때는 사진을 바꾸지 않는다(사진은 쓴 사람 폴더).
   const oldPhotos = (snap.get("photos") as string[] | undefined) ?? [];
-  const photos = data.photos === undefined ? oldPhotos : photosValue(uid, ref.id, data.photos);
+  const photos = data.photos === undefined || author !== uid ? oldPhotos : photosValue(uid, ref.id, data.photos);
   const title = typeof data.title === "string" ? data.title.trim() : (snap.get("title") as string);
   if (!title) {
     throw fail("invalid-argument", "invalid_block");
@@ -139,7 +180,7 @@ export const republishBlock = callable({}, async (request) => {
   }
   // 앱이 보낸 칸은 발행과 같이 정리한다: 링크 칸은 가리킨 블록을 확인해 채우고, 못 읽으면 확인 안 됨(2026-11-09).
   const fields: PublishField[] = sent
-    ? (storedFields(await resolveBlockRefs(reader, uid, data.fields as StoredField[])) as PublishField[])
+    ? (storedFields(await resolveBlockRefs(reader, uid, data.fields as StoredField[], parentOkFor(db0, uid))) as PublishField[])
     : ((snap.get("fields") as PublishField[]) ?? []);
   const parentOf = async (id: string) => {
     const s = await db.collection("blocks").doc(id).get();
@@ -147,6 +188,14 @@ export const republishBlock = callable({}, async (request) => {
   };
   if (await hasParentCycle(ref.id, parentIdOf(fields as never), parentOf)) {
     throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: ref.id }] });
+  }
+  // 단계 한도(2026-11-14): 상위를 바꾸면 이 기록 아래 하위까지 함께 내려간다.
+  const newParent = parentIdOf(fields as never);
+  if (newParent && newParent !== (snap.get("parentId") as string | null)) {
+    const childrenOf = async (id: string) => (await db.collection("blocks").where("parentId", "==", id).select().get()).docs.map((d) => d.id);
+    if (await depthUnder(newParent, parentOf) + await heightOf(ref.id, childrenOf) - 1 > MAX_DEPTH) {
+      throw fail("failed-precondition", "too_deep", { items: [{ blockId: ref.id }] });
+    }
   }
   const prevVersion = (snap.get("version") as number) ?? 1;
   const version = prevVersion + 1;
@@ -169,22 +218,36 @@ export const republishBlock = callable({}, async (request) => {
   }
 
   if (oldTitle !== title) {
-    await releaseName(db, batch, uid, keyword, oldTitle, ref.id);
-    const nameKey = `${uid}_${keyword}_${title}`;
+    await releaseName(db, batch, author, keyword, oldTitle, ref.id);
+    const nameKey = `${author}_${keyword}_${title}`;
     const nameSnap = await db.collection("blockNames").doc(nameKey).get();
     if (nameSnap.exists && nameSnap.get("blockId") !== ref.id) {
       throw fail("already-exists", "name_taken", { items: [{ existingBlockId: nameSnap.get("blockId") }] });
     }
     batch.set(db.collection("blockNames").doc(nameKey), {
       blockId: ref.id,
-      ownerId: uid,
+      ownerId: author,
       keyword,
       title,
     });
   }
 
-  // 다시 발행한 블록의 칸 구성이 그 키워드의 양식이 된다. 뺀 칸은 양식에서도 지운다(2026-11-09).
-  if (sent && keyword) await writeTemplate(db, batch, uid, keyword, fields as StoredField[]);
+  // 다시 발행한 블록의 칸 구성이 그 키워드의 양식이 된다. 뺀 칸은 양식에서도 지운다(2026-11-09). 양식은 쓴 사람 것만.
+  if (sent && keyword && author === uid) await writeTemplate(db, batch, uid, keyword, fields as StoredField[]);
+
+  // 상위를 바꾸면 공유 묶음 안팎이 바뀐다(2026-11-13). 묶음 밖으로 나가면 "멤버만"은 비공개.
+  const oldShareId = (snap.get("shareId") as string | undefined) ?? null;
+  const newParentId = parentIdOf(fields as StoredField[]);
+  const newShareId = await shareIdUnder(db, ref.id, newParentId, oldShareId);
+  if (newShareId && newShareId !== oldShareId && !canAdd(await readShare(db, newShareId), uid)) {
+    throw fail("permission-denied", "share_viewer");
+  }
+  const shareChange: Record<string, unknown> = {};
+  if (newShareId !== oldShareId) {
+    shareChange.shareId = newShareId ?? FieldValue.delete();
+    if (newShareId) shareChange.visibility = "members";
+    else if (snap.get("visibility") === "members") shareChange.visibility = "private";
+  }
 
   batch.set(
     ref,
@@ -192,9 +255,10 @@ export const republishBlock = callable({}, async (request) => {
       title,
       titleKey: title,
       fields,
-      parentId: parentIdOf(fields as StoredField[]),
+      parentId: newParentId,
       photos,
       version,
+      ...shareChange,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },
@@ -205,7 +269,7 @@ export const republishBlock = callable({}, async (request) => {
   const summary = {
     keyword,
     title,
-    ownerId: uid,
+    ownerId: author,
     preview: previewFields(fields),
     visibility: snap.get("visibility"),
     moderation: snap.get("moderation") ?? "normal",
@@ -221,18 +285,20 @@ export const republishBlock = callable({}, async (request) => {
 export const setBlockVisibility = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "setBlockVisibility", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as {
     blockId?: string;
     visibility?: string;
     preview?: boolean;
   };
-  if (data.visibility !== "public" && data.visibility !== "private") {
+  if (data.visibility !== "public" && data.visibility !== "private" && data.visibility !== "members") {
     throw fail("invalid-argument", "block_invalid");
   }
   const { db, ref, snap } = await requireOwnedBlock(uid, data.blockId ?? "");
+  // 멤버만(2026-11-13)은 공유 묶음 기록에만.
+  if (data.visibility === "members" && !snap.get("shareId")) throw fail("invalid-argument", "block_invalid");
   const foreign = await foreignLinkCount(db, ref.id, uid);
   if (data.preview) {
     return { blockId: ref.id, foreignLinkCount: foreign, applied: false };
@@ -268,12 +334,12 @@ export const setBlockVisibility = callable({}, async (request) => {
 export const deleteBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   }
+  await rateLimit(request.auth.uid, "deleteBlock", [perMinute(30), perDay(500)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; preview?: boolean };
-  const { db, ref, snap } = await requireOwnedBlock(uid, data.blockId ?? "");
-  const foreign = await foreignLinkCount(db, ref.id, uid);
+  const { db, ref, snap, author } = await requireEditableBlock(uid, data.blockId ?? "");
+  const foreign = await foreignLinkCount(db, ref.id, author);
   if (data.preview) {
     return { blockId: ref.id, foreignLinkCount: foreign, applied: false };
   }
@@ -284,21 +350,30 @@ export const deleteBlock = callable({}, async (request) => {
 
   const batch = db.batch();
   if (keyword && title) {
-    await releaseName(db, batch, uid, keyword, title, ref.id);
+    await releaseName(db, batch, author, keyword, title, ref.id);
   }
   const versions = await ref.collection("versions").get();
   for (const v of versions.docs) batch.delete(v.ref);
   batch.delete(ref);
-  batch.set(db.collection("deleteBlockRequests").doc(`${uid}_${ref.id}_${Date.now()}`), {
-    uid,
+  batch.set(db.collection("deleteBlockRequests").doc(`${author}_${ref.id}_${Date.now()}`), {
+    uid: author,
+    by: uid,
     blockId: ref.id,
     foreignLinkCount: foreign,
     at: FieldValue.serverTimestamp(),
   });
-  // 이 블록을 상위로 둔 내 블록들: 상위 칸을 확인 안 됨(글자만)으로 바꾸고 parentId를 비운다(2026-11-09).
+  // 이 블록을 상위로 둔 블록들: 상위 칸을 확인 안 됨(글자만)으로 바꾸고 parentId를 비운다(2026-11-09).
+  // 공유 묶음이면 다른 멤버의 하위도 뗀다(2026-11-13). 묶음에서 빠지므로 shareId도 지우고 "멤버만"은 비공개.
   const children = await db.collection("blocks").where("parentId", "==", ref.id).get();
   for (const child of children.docs) {
-    if (child.get("ownerId") !== uid) continue;
+    const childShared = typeof child.get("shareId") === "string" && child.get("shareId") !== child.id;
+    if (child.get("ownerId") !== author && !childShared) continue;
+    if (childShared) {
+      batch.set(child.ref, {
+        shareId: FieldValue.delete(),
+        ...(child.get("visibility") === "members" ? { visibility: "private" } : {}),
+      }, { merge: true });
+    }
     batch.set(child.ref, {
       fields: detachParent((child.get("fields") as PublishField[]) ?? [], ref.id),
       parentId: null,
@@ -307,7 +382,7 @@ export const deleteBlock = callable({}, async (request) => {
   }
   await batch.commit();
   // 기록 사진도 지운다(2026-11-10). 실패해도 기록 삭제는 끝난 것으로 둔다(정리 작업이 다시 지울 수 있음).
-  await getStorage().bucket().deleteFiles({ prefix: `users/${uid}/blocks/${ref.id}/` }).catch(() => undefined);
+  await getStorage().bucket().deleteFiles({ prefix: `users/${author}/blocks/${ref.id}/` }).catch(() => undefined);
   return { blockId: ref.id, deleted: true, foreignLinkCount: foreign, detachedChildren: children.size };
 });
 
@@ -315,7 +390,7 @@ export const deleteBlock = callable({}, async (request) => {
 export const MAX_GROUP_DELETE = 500;
 
 /**
- * 묶음(상위·하위 나무)의 기록 id들을 아래부터(깊은 것 먼저) 늘어놓는다. [rootId]에서 parentId를 따라 내려간다.
+ * 묶음(상위·하위로 추가한 기록)의 기록 id들을 아래부터(깊은 것 먼저) 늘어놓는다. [rootId]에서 parentId를 따라 내려간다.
  * 순환이 있어도 한 번씩만. [blocks]는 내 기록의 id·parentId.
  */
 export function groupOrder(rootId: string, blocks: { id: string; parentId?: string | null }[]): string[] {
@@ -340,9 +415,9 @@ export function groupOrder(rootId: string, blocks: { id: string; parentId?: stri
 }
 
 /**
- * 묶음 지우기(2026-11-12): 상위·하위 나무 하나의 내 기록을 모두 지운다. [coreId]가 나무 안의 어느 기록이든 맨 위까지 올라가 그 나무 전체.
- * 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표 풀기, 버전·사진 지우기, 삭제 요청 기록)를 한다. 나무 안끼리는 상위를 떼지 않는다(모두 지우므로).
- * 나무 밖에서 이 기록들을 상위로 둔 기록은 없다(나무의 정의). 다른 묶음의 링크는 글자로 남는다(정리 작업).
+ * 묶음 지우기(2026-11-12): 상위·하위로 추가한 기록 묶음 하나의 내 기록을 모두 지운다. [coreId]가 묶음 안의 어느 기록이든 맨 위까지 올라가 그 묶음 전체.
+ * 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표 풀기, 버전·사진 지우기, 삭제 요청 기록)를 한다. 묶음 안끼리는 상위를 떼지 않는다(모두 지우므로).
+ * 묶음 밖에서 이 기록들을 상위로 둔 기록은 없다(묶음의 정의). 다른 묶음의 링크는 글자로 남는다(정리 작업).
  * 여러 batch로 나눠 쓰므로 중간에 멈추면 남은 것만 다시 부르면 된다(이미 지운 것은 건너뜀). 묶음 이름도 지운다.
  * preview면 지울 기록 수와 남의 글에 링크된 수만.
  */
@@ -362,10 +437,17 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
     parentId = p.get("parentId") as string | null | undefined;
   }
   const mine = await db.collection("blocks").where("ownerId", "==", uid).select("parentId").get();
-  const ids = groupOrder(rootId, mine.docs.map((d) => ({ id: d.id, parentId: d.get("parentId") as string | null })));
+  // 공유 묶음의 주인이면 멤버가 쓴 기록까지 모두 지우고 공유도 없앤다(2026-11-13).
+  const share = await readShare(db, rootId);
+  const ownsShare = share?.ownerUid === uid;
+  const others = ownsShare
+    ? (await db.collection("blocks").where("shareId", "==", rootId).select("parentId", "ownerId").get()).docs.filter((d) => d.get("ownerId") !== uid)
+    : [];
+  const ids = groupOrder(rootId, [...mine.docs, ...others].map((d) => ({ id: d.id, parentId: d.get("parentId") as string | null })));
   if (ids.length > MAX_GROUP_DELETE) throw fail("failed-precondition", "too_many");
   let foreign = 0;
-  for (const id of ids) foreign += await foreignLinkCount(db, id, uid);
+  const authorOf = new Map<string, string>(others.map((d) => [d.id, d.get("ownerId") as string]));
+  for (const id of ids) foreign += await foreignLinkCount(db, id, authorOf.get(id) ?? uid);
   if (data.preview) return { coreId: rootId, count: ids.length, foreignLinkCount: foreign, applied: false };
 
   let deleted = 0;
@@ -375,21 +457,28 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
     for (const id of chunk) {
       const ref = db.collection("blocks").doc(id);
       const doc = await ref.get();
-      if (!doc.exists || doc.get("ownerId") !== uid) continue;
+      const author = doc.get("ownerId") as string | undefined;
+      if (!doc.exists || !author || (author !== uid && !(ownsShare && doc.get("shareId") === rootId))) continue;
       await stripBlockFromPosts(db, id);
       const keyword = doc.get("keyword") as string | undefined;
       const title = doc.get("title") as string | undefined;
-      if (keyword && title) await releaseName(db, batch, uid, keyword, title, id);
+      if (keyword && title) await releaseName(db, batch, author, keyword, title, id);
       const versions = await ref.collection("versions").get();
       for (const v of versions.docs) batch.delete(v.ref);
       batch.delete(ref);
-      batch.set(db.collection("deleteBlockRequests").doc(`${uid}_${id}_${Date.now()}`), {
-        uid, blockId: id, group: rootId, at: FieldValue.serverTimestamp(),
+      batch.set(db.collection("deleteBlockRequests").doc(`${author}_${id}_${Date.now()}`), {
+        uid: author, by: uid, blockId: id, group: rootId, at: FieldValue.serverTimestamp(),
       });
       deleted++;
     }
     await batch.commit();
-    await Promise.all(chunk.map((id) => getStorage().bucket().deleteFiles({ prefix: `users/${uid}/blocks/${id}/` }).catch(() => undefined)));
+    await Promise.all(chunk.map((id) => getStorage().bucket().deleteFiles({ prefix: `users/${authorOf.get(id) ?? uid}/blocks/${id}/` }).catch(() => undefined)));
+  }
+  if (ownsShare && share) {
+    const batch = db.batch();
+    for (const invitee of Object.keys(share.pending ?? {})) batch.delete(db.doc(`users/${invitee}/shareInvites/${rootId}`));
+    batch.delete(db.collection("shares").doc(rootId));
+    await batch.commit();
   }
   // 묶음 이름(정했으면) 지우기
   await db.doc(`users/${uid}/settings/groupNames`).set(
@@ -407,8 +496,8 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
 export const createBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "createBlock", [perMinute(20), perDay(500)]);
   }
+  await rateLimit(request.auth.uid, "createBlock", [perMinute(20), perDay(500)]);
   const uid = request.auth.uid;
   const input = readCreateBlock(request.data);
   const db = getFirestore();
@@ -426,14 +515,20 @@ export const createBlock = callable({}, async (request) => {
     const s = await db.collection("blocks").doc(id).get();
     return { exists: s.exists, data: s.data() };
   };
-  const fields = storedFields(await resolveBlockRefs(reader, uid, input.fields));
+  const fields = storedFields(await resolveBlockRefs(reader, uid, input.fields, parentOkFor(db, uid)));
   const photos = photosValue(uid, input.blockId, input.photos);
+  // 공유 묶음 안에 만들면(2026-11-13) 묶음 id를 물려받고 처음 공개 범위는 멤버만.
+  const shareId = await shareIdUnder(db, input.blockId, parentIdOf(fields));
+  if (shareId && !canAdd(await readShare(db, shareId), uid)) throw fail("permission-denied", "share_viewer");
   const parentOf = async (id: string) => {
     const s = await db.collection("blocks").doc(id).get();
     return s.exists ? parentIdOf((s.get("fields") as StoredField[]) ?? []) : null;
   };
   if (await hasParentCycle(input.blockId, parentIdOf(fields), parentOf)) {
     throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: input.blockId }] });
+  }
+  if (await depthUnder(parentIdOf(fields), parentOf) > MAX_DEPTH) {
+    throw fail("failed-precondition", "too_deep", { items: [{ blockId: input.blockId }] });
   }
   const archiveNo = await allocateArchiveNos(db, uid, input.keyword, 1);
   const batch = db.batch();
@@ -445,7 +540,8 @@ export const createBlock = callable({}, async (request) => {
     fields,
     parentId: parentIdOf(fields),
     photos,
-    visibility: input.visibility,
+    visibility: shareId ? "members" : input.visibility,
+    ...(shareId ? { shareId } : {}),
     moderation: "normal",
     listable: false,
     originPostId: null,
@@ -460,6 +556,75 @@ export const createBlock = callable({}, async (request) => {
   await writeTemplate(db, batch, uid, input.keyword, fields);
   await batch.commit();
   return { blockId: input.blockId, archiveNo };
+});
+
+/** 같은 기록 판정용 타이틀(앱 연결 화면과 같이: 띄어쓰기 빼고 소문자, NFC). */
+export function sameRecordTitle(title: string): string {
+  return title.normalize("NFC").replace(/\s+/g, "").toLowerCase();
+}
+
+/**
+ * 종류·타이틀 바꾸기(2026-11-14). 기록 편집에서 종류나 타이틀을 바꾸면 앱이 "같은 기록도 바꿀까요?"를 묻고 부른다.
+ * 입력 { blockId, keyword, title, all }. all이면 이 기록과 같은 기록(쓴 사람·종류·타이틀이 같은 것) 모두.
+ * 종류가 바뀌면 새 종류의 아카이브 번호를 다시 매긴다. 바꾼 이름이 이미 있으면 같은 기록으로 합쳐진다(이름 표는 가장 최근).
+ * 링크한 글의 요약도 고친다. 돌려줌 { changed, keyword, title }.
+ */
+export const renameRecord = callable({ timeoutSeconds: 120 }, async (request) => {
+  if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = request.auth.uid;
+  await rateLimit(uid, "renameRecord", [perMinute(20), perDay(300)]);
+  const data = (request.data ?? {}) as { blockId?: string; keyword?: unknown; title?: unknown; all?: unknown };
+  const { db, snap, author } = await requireEditableBlock(uid, data.blockId ?? "");
+  const keyword = typeof data.keyword === "string" ? data.keyword.trim() : "";
+  const kp = keywordProblem(keyword);
+  if (kp) throw fail("invalid-argument", "invalid_block", { items: [{ blockId: snap.id, key: "@", problem: kp }] });
+  const title = typeof data.title === "string" ? data.title.trim() : "";
+  if (!title || [...title].length > 40) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId: snap.id, key: "title", problem: title ? "title_long" : "title_empty" }] });
+  }
+  const oldKeyword = snap.get("keyword") as string;
+  const oldTitle = snap.get("title") as string;
+  let targets = [snap];
+  if (data.all === true) {
+    const same = await db.collection("blocks").where("ownerId", "==", author).where("keyword", "==", oldKeyword).get();
+    targets = same.docs.filter((d) => sameRecordTitle(d.get("title") as string) === sameRecordTitle(oldTitle));
+    if (!targets.some((d) => d.id === snap.id)) targets.push(snap);
+  }
+  if (targets.length > 500) throw fail("failed-precondition", "too_many");
+  const keywordChanged = keyword !== oldKeyword;
+  let nextNo = keywordChanged ? await allocateArchiveNos(db, author, keyword, targets.length) : 0;
+  // 오래된 것부터 번호를 매기고, 이름 표는 가장 최근 것을 가리키게 한다.
+  const ms = (d: FirebaseFirestore.DocumentSnapshot) => (d.get("createdAt") as Timestamp | undefined)?.toMillis?.() ?? 0;
+  const ordered = [...targets].sort((a, b) => ms(a) - ms(b));
+  for (let i = 0; i < ordered.length; i += 200) {
+    const batch = db.batch();
+    for (const d of ordered.slice(i, i + 200)) {
+      await releaseName(db, batch, author, d.get("keyword") as string, d.get("title") as string, d.id);
+      batch.set(d.ref, {
+        keyword,
+        title,
+        titleKey: title,
+        ...(keywordChanged ? { archiveNo: nextNo++ } : {}),
+        version: ((d.get("version") as number) ?? 1) + 1,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    await batch.commit();
+  }
+  const newest = ordered[ordered.length - 1];
+  await db.collection("blockNames").doc(`${author}_${keyword}_${title}`).set({ blockId: newest.id, ownerId: author, keyword, title });
+  for (const d of ordered) {
+    await syncLinkedSummaries(db, d.id, {
+      keyword,
+      title,
+      ownerId: author,
+      preview: previewFields((d.get("fields") as PublishField[]) ?? []),
+      visibility: d.get("visibility"),
+      moderation: d.get("moderation") ?? "normal",
+      version: ((d.get("version") as number) ?? 1) + 1,
+    });
+  }
+  return { changed: ordered.length, keyword, title };
 });
 
 /** 기록 사진은 3장까지(2026-11-10). 첫 장이 대표 사진. */
@@ -570,8 +735,8 @@ export function recordedAtValue(blockId: string, value: unknown, now = Date.now(
 export const setRecordedAt = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
-  await rateLimit(request.auth!.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   }
+  await rateLimit(request.auth.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
   const data = (request.data ?? {}) as { blockId?: string; at?: unknown };
   const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
