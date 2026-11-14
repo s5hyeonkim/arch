@@ -68,7 +68,13 @@ class SummaryTest {
         assertEquals("124% · 넘은 24만 원", Summary.rows(recs + small, zone = z).first { it.field.key == "예산" }.value.text)
         // 더하는 값이 없으면 목표 줄도 없다
         assertEquals(emptyList<SummaryRow>(), Summary.rows(listOf(trip), zone = z))
-        assertEquals(emptyList<ChartTab>(), Summary.tabs(goal.field, Method.GoalProgress, hasPrev = true))
+        assertEquals(listOf(ChartTab.GoalTrend), Summary.tabs(goal.field, Method.GoalProgress, hasPrev = true))
+        val rows = Summary.rows(recs + trip, zone = z)
+        val line = Summary.chart(ChartTab.GoalTrend, recs + trip, emptyList(), goal.field, range, z, Summary.sumFields(rows)) as Chart.Lines
+        assertEquals(1_700_000.0, line.goal!!, 0.1)
+        assertEquals(1_240_000.0, line.values[0].last()!!, 0.1)
+        assertEquals("예산 170만 원", line.goalText)
+        assertEquals(null, Summary.chart(ChartTab.GoalTrend, recs + trip, emptyList(), goal.field, range, z))
     }
 
     @Test

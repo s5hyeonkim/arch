@@ -52,7 +52,7 @@ data class ExtraRow(val name: String, val method: String, val value: String)
 /** 펼친 그래프의 탭. */
 enum class ChartTab(val label: String) {
     ByDate("날짜별"), Cumulative("쌓인 합계"), Compare("기간 비교"), Trend("값 변화"), Distribution("점수 분포"),
-    Share("비율"), ShareTrend("비율 변화"), CountStack("쌓인 횟수"), Days("일수"), SizeTrend("개수 변화"),
+    Share("비율"), ShareTrend("비율 변화"), CountStack("쌓인 횟수"), Days("일수"), SizeTrend("개수 변화"), GoalTrend("쓴 만큼"),
 }
 
 /** 그래프에 그릴 값. */
@@ -60,7 +60,7 @@ sealed interface Chart {
     /** 세로 막대(날짜별, 분포, 일수). [texts]는 막대 위 글자. */
     data class Bars(val labels: List<String>, val values: List<Double>, val texts: List<String>) : Chart
     /** 꺾은선(선이 여럿이면 4색 + 회색). 빈 구간은 null. */
-    data class Lines(val labels: List<String>, val names: List<String>, val values: List<List<Double?>>, val last: String) : Chart
+    data class Lines(val labels: List<String>, val names: List<String>, val values: List<List<Double?>>, val last: String, val goal: Double? = null, val goalText: String = "") : Chart
     /** 쌓인 막대(구간마다 값별). */
     data class Stack(val labels: List<String>, val names: List<String>, val bars: List<List<Int>>) : Chart
     /** 가로 막대(이름, 0~1, 오른쪽 글자). */
@@ -405,7 +405,7 @@ object Summary {
         Method.ListAverage -> listOf(ChartTab.SizeTrend, ChartTab.Share)
         Method.CheckRate, Method.CheckCount -> listOf(ChartTab.ShareTrend)
         Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap -> listOf(ChartTab.Days)
-        Method.GoalProgress -> emptyList()
+        Method.GoalProgress -> listOf(ChartTab.GoalTrend)
         Method.TopRegion, Method.Regions -> listOf(ChartTab.Share)
     }
 
@@ -437,12 +437,28 @@ object Summary {
     }
 
     /** 탭 하나의 그래프 값. 그릴 것이 없으면 null. */
-    fun chart(tab: ChartTab, records: List<GraphBlock>, prev: List<GraphBlock>, field: StatField, range: StatsRange, zone: ZoneId = ZoneId.systemDefault()): Chart? {
+    /** 목표와 견줄 더하는 값 항목들(같은 자료형·단위). 화면이 [chart]의 [sums]로 넘긴다. */
+    fun sumFields(rows: List<SummaryRow>): List<StatField> = rows.filter { it.guess.role == Role.Sum && it.field.kind in numeric }.map { it.field }
+
+    /**
+     * 탭 하나의 그래프 값. 그릴 것이 없으면 null. [sums]는 목표 그래프(쓴 만큼)에서 더할 항목(목표와 같은 자료형·단위만 쓴다).
+     */
+    fun chart(tab: ChartTab, records: List<GraphBlock>, prev: List<GraphBlock>, field: StatField, range: StatsRange, zone: ZoneId = ZoneId.systemDefault(), sums: List<StatField> = emptyList()): Chart? {
         val buckets = Buckets.build(range.from, range.to, zone = zone)
         val labels = buckets.map { it.label }
         val points = records.mapNotNull { b -> StatValues.values(b, field)?.let { b.createdAt to it } }
         return when (tab) {
             ChartTab.ByDate -> sums(records, field, buckets).let { vs -> Chart.Bars(labels, vs, vs.map { if (it == 0.0) "0" else compact(it) }) }
+            ChartTab.GoalTrend -> {
+                // 쓴 만큼: 같은 단위 더하는 값의 쌓인 합계 선 + 목표 가로 점선(2026-11-14).
+                val target = records.sortedBy { it.createdAt }.mapNotNull { StatValues.number(it, field) }.lastOrNull()?.takeIf { it > 0 } ?: return null
+                val same = sums.filter { it.kind == field.kind && it.unit == field.unit }
+                if (same.isEmpty()) return null
+                val per = DoubleArray(buckets.size)
+                for (f in same) sums(records, f, buckets).forEachIndexed { i, v -> per[i] += v }
+                val vs = Series.cumulative(per.toList())
+                Chart.Lines(labels, listOf(field.key), listOf(vs), format(vs.lastOrNull() ?: 0.0, field, plain = true), target, "${field.key} ${format(target, field, plain = true)}")
+            }
             ChartTab.Cumulative -> Series.cumulative(sums(records, field, buckets)).let { vs -> Chart.Lines(labels, listOf(field.key), listOf(vs), format(vs.lastOrNull() ?: 0.0, field, plain = true)) }
             ChartTab.Compare -> {
                 val before = StatsPage.previous(range)
