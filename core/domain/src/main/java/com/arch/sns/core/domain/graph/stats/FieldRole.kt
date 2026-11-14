@@ -25,7 +25,7 @@ enum class Role(val label: String) {
 /**
  * 역할을 정한 근거. [User] 이 분류에서 사용자가 고친 것, [Learned] 다른 분류의 같은 이름 항목에서 고친 것,
  * [Unit] 이름 괄호 안 단위(`거리(km)`), [Name] 이름 사전, [Type] 자료형.
- * Learned·Unit·Name이면 줄에 흐리게 "…으로 봤어요 · 바꾸기".
+ * 화면에는 근거를 따로 알리지 않는다(2026-11-14). 역할은 요약 방법 목록의 "이 항목은"에서 고친다.
  */
 enum class RoleSource { User, Learned, Unit, Name, Type }
 
