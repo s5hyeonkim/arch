@@ -41,7 +41,8 @@ class RoleRulesTest {
 
     @Test
     fun nameMustFitType() {
-        // 글자 자료형 "재료"는 끝이 "료"지만 더할 수 없어 세기
+        // "재료"(보통 리스트)는 끝이 "료"지만 더할 수 없어 세기
+        assertEquals(Role.Count, role("재료", "items").role)
         assertEquals(Role.Count, role("재료", "text").role)
         // 숫자 자료형 "메뉴수"는 세기가 아니라 평균(이름 세기는 글자 자료형만)
         assertEquals(Role.Average, role("메뉴수", "number").role)
