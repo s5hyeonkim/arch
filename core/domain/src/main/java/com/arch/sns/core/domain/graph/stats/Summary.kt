@@ -20,7 +20,9 @@ enum class Method(val label: String) {
     Sum("합계"), Average("평균"), Min("최소"), Max("최대"), Median("중앙값"),
     Top("가장 많음"), Distinct("서로 다른 값"), Filled("채운 비율"), ListAverage("평균 개수"),
     CheckRate("체크 비율"), CheckCount("체크 수"),
-    TotalDays("총 일수"), AverageDays("평균 일수"),
+    TotalDays("총 일수"), AverageDays("평균 일수"), FirstLast("처음~마지막"), AverageGap("평균 간격"),
+    /** 목표 값 항목: 같은 단위의 더하는 값을 모두 더해 목표와 견준다. */
+    GoalProgress("목표 대비"),
     TopRegion("가장 많은 지역"), Regions("다녀간 지역"),
 }
 
@@ -104,14 +106,15 @@ object Summary {
 
     /** 이 항목에 쓸 수 있는 요약 방법(첫 번째가 기본). 비면 줄을 만들지 않는다. */
     fun methods(field: StatField, role: Role): List<Method> = when {
-        role == Role.None || role == Role.Goal -> emptyList()
+        role == Role.None -> emptyList()
+        role == Role.Goal -> if (field.kind in numeric) listOf(Method.GoalProgress) else emptyList()
         field.kind in numeric ->
             if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median)
             else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Sum)
         field.kind == "check" -> listOf(Method.CheckRate, Method.CheckCount)
         field.kind == "items" -> listOf(Method.Top, Method.Distinct, Method.Filled, Method.ListAverage)
         field.kind == "text" -> listOf(Method.Top, Method.Distinct, Method.Filled)
-        field.kind == "date" -> listOf(Method.TotalDays, Method.AverageDays)
+        field.kind == "date" -> listOf(Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap)
         field.kind == "place" -> listOf(Method.TopRegion, Method.Regions)
         else -> emptyList()
     }
@@ -172,6 +175,21 @@ object Summary {
                 return if (method == Method.TotalDays) SummaryValue("${ds.sum()}일", ds.sum().toDouble(), ds.size)
                 else SummaryValue("${trim1(ds.average())}일", ds.average(), ds.size)
             }
+            Method.FirstLast, Method.AverageGap -> {
+                val ps = records.mapNotNull { b -> StatValues.period(b, field)?.let { Series.periodDays(it, zone) } }.sortedBy { it.start }
+                if (ps.isEmpty()) return null
+                if (method == Method.AverageGap) {
+                    if (ps.size < 2) return null
+                    val gap = (ps.last().start - ps.first().start) / 86_400_000.0 / (ps.size - 1)
+                    return SummaryValue("${trim1(gap)}일", gap, ps.size)
+                }
+                val a = java.time.Instant.ofEpochMilli(ps.first().start).atZone(zone).toLocalDate()
+                val b = java.time.Instant.ofEpochMilli(ps.maxOf { it.end }).atZone(zone).toLocalDate()
+                fun d(x: java.time.LocalDate, year: Boolean) = (if (year) "${x.year % 100}." else "") + "${x.monthValue}.${x.dayOfMonth}"
+                val year = a.year != b.year
+                return SummaryValue("${d(a, year)} ~ ${d(b, year)}", (java.time.temporal.ChronoUnit.DAYS.between(a, b) + 1).toDouble(), ps.size)
+            }
+            Method.GoalProgress -> return null // 다른 항목이 필요해 [goal]로 따로 계산한다
             Method.TopRegion, Method.Regions -> {
                 val cities = regionsOf(records, field)
                 if (cities.isEmpty()) return null
@@ -184,14 +202,32 @@ object Summary {
     }
 
     /**
+     * 목표 대비: 가장 최근에 적은 목표 값과, 같은 자료형·단위의 더하는 값 항목들([sums])을 모두 더한 값.
+     * `73% · 남은 27만 원`, 넘으면 `112% · 넘은 12만 원`. 목표가 0 이하거나 더할 항목이 없으면 null.
+     */
+    fun goal(records: List<GraphBlock>, field: StatField, sums: List<StatField>): SummaryValue? {
+        val target = records.sortedBy { it.createdAt }.mapNotNull { StatValues.number(it, field) }.lastOrNull()?.takeIf { it > 0 } ?: return null
+        val same = sums.filter { it.kind == field.kind && it.unit == field.unit }
+        if (same.isEmpty()) return null
+        val spent = records.sumOf { b -> same.sumOf { StatValues.number(b, it) ?: 0.0 } }
+        val share = spent / target * 100
+        val rest = target - spent
+        val tail = if (rest >= 0) "남은 ${format(rest, field, plain = true)}" else "넘은 ${format(-rest, field, plain = true)}"
+        return SummaryValue("${pct(share)} · $tail", share, records.count { b -> same.any { StatValues.number(b, it) != null } })
+    }
+
+    /**
      * 요약 줄들(양식 순서). 값이 없는 항목·통계 안 하는 항목은 뺀다. [roles]는 사용자가 고친 역할, [picked]는 고른 요약 방법.
      * 글자 항목인데 값이 모두 달라 "가장 많음"이 뜻 없으면(3개 이상) 기본을 채운 비율로.
      */
     fun rows(records: List<GraphBlock>, roles: Map<FieldKey, Role> = emptyMap(), picked: Map<FieldKey, Method> = emptyMap(), zone: ZoneId = ZoneId.systemDefault()): List<SummaryRow> {
         val keywordOf = HashMap<StatField, String>()
         for (b in records) for (f in StatValues.fields(listOf(b))) keywordOf.putIfAbsent(f, b.keyword)
-        return StatValues.fields(records).mapNotNull { field ->
-            val key = FieldKey(keywordOf[field].orEmpty(), field.key, field.unit)
+        val fields = StatValues.fields(records)
+        fun keyOf(f: StatField) = FieldKey(keywordOf[f].orEmpty(), f.key, f.unit)
+        val sums = fields.filter { it.kind in numeric && RoleRules.infer(keyOf(it), it.kind, roles).role == Role.Sum }
+        return fields.mapNotNull { field ->
+            val key = keyOf(field)
             val guess = RoleRules.infer(key, field.kind, roles)
             val ms = methods(field, guess.role)
             if (ms.isEmpty()) return@mapNotNull null
@@ -200,7 +236,7 @@ object Summary {
                 val f = Series.relativeFrequency(records.mapNotNull { StatValues.values(it, field) })
                 if (f.records >= 3 && f.rows.firstOrNull()?.count == 1) method = Method.Filled
             }
-            val v = value(records, field, method, zone) ?: return@mapNotNull null
+            val v = (if (method == Method.GoalProgress) goal(records, field, sums) else value(records, field, method, zone)) ?: return@mapNotNull null
             SummaryRow(field, key, guess, method, ms, v)
         }
     }
@@ -333,7 +369,8 @@ object Summary {
         Method.Top, Method.Distinct, Method.Filled -> listOf(ChartTab.Share, ChartTab.ShareTrend, ChartTab.CountStack)
         Method.ListAverage -> listOf(ChartTab.SizeTrend, ChartTab.Share)
         Method.CheckRate, Method.CheckCount -> listOf(ChartTab.ShareTrend)
-        Method.TotalDays, Method.AverageDays -> listOf(ChartTab.Days)
+        Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap -> listOf(ChartTab.Days)
+        Method.GoalProgress -> emptyList()
         Method.TopRegion, Method.Regions -> listOf(ChartTab.Share)
     }
 

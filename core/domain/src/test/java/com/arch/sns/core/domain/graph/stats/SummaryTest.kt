@@ -52,6 +52,24 @@ class SummaryTest {
     }
 
     @Test
+    fun periodAndGoalMethods() {
+        val date = Summary.rows(recs, zone = z).first { it.field.key == "일정" }.field
+        assertEquals("8.1 ~ 8.4", Summary.value(recs, date, Method.FirstLast, z)!!.text)
+        assertEquals(null, Summary.value(recs.take(1), date, Method.AverageGap, z))
+        assertEquals("0일", Summary.value(recs, date, Method.AverageGap, z)!!.text)
+        // 예산(목표 값): 같은 통화의 더하는 값을 모두 더해 견준다
+        val trip = GraphBlock(id = "t", keyword = "여행", title = "여름휴가", createdAt = at(2026, 6, 1), wire = listOf(GraphWire.moneyField("예산", "KRW", 1_700_000.0)))
+        val goal = Summary.rows(recs + trip, zone = z).first { it.field.key == "예산" }
+        assertEquals(Method.GoalProgress, goal.method)
+        assertEquals("73% · 남은 46만 원", goal.value.text)
+        val small = trip.copy(wire = listOf(GraphWire.moneyField("예산", "KRW", 1_000_000.0)))
+        assertEquals("124% · 넘은 24만 원", Summary.rows(recs + small, zone = z).first { it.field.key == "예산" }.value.text)
+        // 더하는 값이 없으면 목표 줄도 없다
+        assertEquals(emptyList<SummaryRow>(), Summary.rows(listOf(trip), zone = z))
+        assertEquals(emptyList<ChartTab>(), Summary.tabs(goal.field, Method.GoalProgress, hasPrev = true))
+    }
+
+    @Test
     fun compactNumbers() {
         assertEquals("9,999", Summary.compact(9999.0))
         assertEquals("12.8만", Summary.compact(128000.0))
