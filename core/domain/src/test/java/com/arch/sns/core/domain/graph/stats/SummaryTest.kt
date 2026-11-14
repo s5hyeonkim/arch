@@ -123,9 +123,7 @@ class SummaryTest {
     fun spreadCalendarParent() {
         val rows = Summary.rows(recs, zone = z).associateBy { it.field.key }
         val cost = rows.getValue("숙박비").field
-        assertEquals("10만~18만 25%", Summary.value(recs, cost, Method.Spread, z)!!.text) // 같으면 앞 칸
-        val star = rows.getValue("별점").field
-        assertEquals("4점 50%", Summary.value(recs, star, Method.Spread, z)!!.text)
+        assertTrue(Method.Spread !in Summary.methods(cost, Role.Sum))
         assertEquals(listOf(ChartTab.Trend, ChartTab.Distribution), Summary.tabs(cost, Method.Average, hasPrev = false))
         // 달력: 기간 항목이 걸친 날
         val cal = Summary.chart(ChartTab.Calendar, recs, emptyList(), rows.getValue("일정").field, range, z) as Chart.Calendar

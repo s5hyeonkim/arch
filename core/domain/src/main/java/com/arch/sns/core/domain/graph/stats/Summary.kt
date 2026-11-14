@@ -17,7 +17,9 @@ import kotlin.math.roundToInt
 
 /** 요약 방법. [label]은 화면 글자. */
 enum class Method(val label: String) {
-    Sum("합계"), Average("평균"), Min("최소"), Max("최대"), Median("중앙값"), Spread("가장 많은 구간"),
+    Sum("합계"), Average("평균"), Min("최소"), Max("최대"), Median("중앙값"),
+    /** 쓰지 않음(2026-11-14 뺌, 궁금해하지 않을 것 같아서). 저장된 설정을 읽으려고 이름만 남긴다. 분포는 그래프 탭으로 본다. */
+    Spread("가장 많은 구간"),
     Top("가장 많음"), Distinct("서로 다른 값"), Filled("채운 비율"), ListAverage("평균 개수"),
     CheckRate("체크 비율"), CheckCount("체크 수"),
     TotalDays("총 일수"), AverageDays("평균 일수"), FirstLast("처음~마지막"), AverageGap("평균 간격"),
@@ -115,8 +117,8 @@ object Summary {
         role == Role.None -> emptyList()
         role == Role.Goal -> if (field.kind in numeric) listOf(Method.GoalProgress) else emptyList()
         field.kind in numeric ->
-            if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median, Method.Spread)
-            else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Spread, Method.Sum)
+            if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median)
+            else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Sum)
         field.kind == "check" -> listOf(Method.CheckRate, Method.CheckCount)
         field.kind == "items" -> listOf(Method.Top, Method.Distinct, Method.Filled, Method.ListAverage)
         field.kind == "text" -> listOf(Method.Top, Method.Distinct, Method.Filled)
