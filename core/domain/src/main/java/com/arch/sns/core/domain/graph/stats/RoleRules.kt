@@ -2,7 +2,8 @@ package com.arch.sns.core.domain.graph.stats
 
 /**
  * 항목 역할 정하기(명세 2026-11-14). 위에서부터 처음 맞는 것:
- * ① 사용자가 고친 것 ② 이름 사전(자료형과 맞을 때만) ③ 자료형. 프리셋(분류 틀)은 두지 않는다(2026-11-14).
+ * ① 이 분류에서 사용자가 고친 것 ② 다른 분류의 같은 이름 항목에서 고친 것 ③ 이름 괄호 안 단위(`거리(km)`)
+ * ④ 이름 사전 ⑤ 자료형. ③④는 자료형과 맞을 때만. 프리셋(분류 틀)은 두지 않는다(2026-11-14).
  * 값 모양으로 짐작하지 않는다: 큰 금액은 통화 자료형이고, 숫자는 이름이 맞지 않으면 평균.
  */
 object RoleRules {
@@ -48,6 +49,21 @@ object RoleRules {
         }
     }
 
+    private val sumUnits = setOf("km", "m", "분", "시간", "h", "min", "kcal", "칼로리", "걸음", "보", "원", "달러", "엔", "유로", "위안", "회", "번", "쪽", "페이지", "잔", "병")
+    private val averageUnits = setOf("도", "°c", "℃", "년", "살", "세", "점", "%", "kg", "g", "cm", "ml")
+    private val divisorUnits = setOf("박", "명", "인", "일", "사람")
+
+    /** 이름 괄호 안 단위로 정한 역할(③). `거리(km)` → 합계, `기온(도)` → 평균, `숙박(박)` → 나누기. */
+    fun byUnit(key: String): Role? {
+        val unit = Regex("""\((.*?)\)""").findAll(key).lastOrNull()?.groupValues?.get(1)?.trim()?.lowercase() ?: return null
+        return when (unit) {
+            in sumUnits -> Role.Sum
+            in averageUnits -> Role.Average
+            in divisorUnits -> Role.Divisor
+            else -> null
+        }
+    }
+
     /** 이름으로 정한 역할이 이 자료형에 쓸 수 있나. */
     private fun fits(role: Role, kind: String): Boolean = when (role) {
         Role.Sum, Role.Average, Role.Divisor, Role.Goal -> kind in numericKinds
@@ -60,6 +76,11 @@ object RoleRules {
      */
     fun infer(field: FieldKey, kind: String, prefs: Map<FieldKey, Role> = emptyMap()): RoleGuess {
         prefs[field]?.let { return RoleGuess(it, RoleSource.User) }
+        // 다른 분류에서 같은 이름(띄어쓰기·괄호 무시)·같은 단위 항목을 고쳤으면 그대로(가장 최근 하나, 2026-11-14).
+        val name = normalize(field.key)
+        prefs.entries.lastOrNull { (k, _) -> k.keyword != field.keyword && normalize(k.key) == name && k.unit == field.unit }
+            ?.let { return RoleGuess(it.value, RoleSource.Learned) }
+        byUnit(field.key)?.takeIf { fits(it, kind) && it != byType(kind) }?.let { return RoleGuess(it, RoleSource.Unit) }
         byName(field.key)?.takeIf { fits(it, kind) && it != byType(kind) }?.let { return RoleGuess(it, RoleSource.Name) }
         return RoleGuess(byType(kind), RoleSource.Type)
     }

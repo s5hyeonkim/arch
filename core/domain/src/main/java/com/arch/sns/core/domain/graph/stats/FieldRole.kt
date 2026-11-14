@@ -22,8 +22,12 @@ enum class Role(val label: String) {
     None("통계 안 함"),
 }
 
-/** 역할을 정한 근거. [Name]이면 카드에 흐리게 "…으로 봤어요 · 바꾸기". */
-enum class RoleSource { User, Name, Type }
+/**
+ * 역할을 정한 근거. [User] 이 분류에서 사용자가 고친 것, [Learned] 다른 분류의 같은 이름 항목에서 고친 것,
+ * [Unit] 이름 괄호 안 단위(`거리(km)`), [Name] 이름 사전, [Type] 자료형.
+ * Learned·Unit·Name이면 줄에 흐리게 "…으로 봤어요 · 바꾸기".
+ */
+enum class RoleSource { User, Learned, Unit, Name, Type }
 
 /**
  * 통계에서 항목 하나. 통화나 만점이 다르면 다른 항목([unit]: 통화 코드 `KRW`, 점수 만점 `5`).
@@ -33,5 +37,5 @@ data class FieldKey(val keyword: String, val key: String, val unit: String = "")
 
 data class RoleGuess(val role: Role, val source: RoleSource) {
     /** 이름으로 짐작했나(사용자에게 바꿀 수 있다고 알린다). */
-    val guessed: Boolean get() = source == RoleSource.Name
+    val guessed: Boolean get() = source == RoleSource.Name || source == RoleSource.Unit || source == RoleSource.Learned
 }

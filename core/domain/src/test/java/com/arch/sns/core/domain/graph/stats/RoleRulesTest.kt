@@ -53,8 +53,23 @@ class RoleRulesTest {
     fun userComesFirst() {
         val key = FieldKey("위스키", "숙성년수")
         assertEquals(RoleGuess(Role.Sum, RoleSource.User), RoleRules.infer(key, "number", prefs = mapOf(key to Role.Sum)))
-        // 다른 종류의 같은 이름은 사용자 설정이 닿지 않는다
-        assertEquals(Role.Average, RoleRules.infer(FieldKey("와인", "숙성년수"), "number", prefs = mapOf(key to Role.Sum)).role)
+        // 다른 분류의 같은 이름 항목은 배운 것으로 쓰고(흐리게 알림), 그 분류에서 고친 것이 먼저
+        assertEquals(RoleGuess(Role.Sum, RoleSource.Learned), RoleRules.infer(FieldKey("와인", "숙성 년수"), "number", prefs = mapOf(key to Role.Sum)))
+        val wine = FieldKey("와인", "숙성년수")
+        assertEquals(RoleGuess(Role.None, RoleSource.User), RoleRules.infer(wine, "number", prefs = mapOf(key to Role.Sum, wine to Role.None)))
+        // 단위(만점·통화)가 다르면 다른 항목
+        assertEquals(Role.Average, RoleRules.infer(FieldKey("와인", "숙성년수", "x"), "number", prefs = mapOf(key to Role.Sum)).role)
+    }
+
+    @Test
+    fun unitInParentheses() {
+        assertEquals(RoleGuess(Role.Sum, RoleSource.Unit), role("러닝(km)", "number"))
+        assertEquals(Role.Sum, role("운동(분)", "number").role)
+        assertEquals(Role.Average, role("숙성(년)", "number").role)
+        assertEquals(RoleSource.Type, role("숙성(년)", "number").source) // 자료형과 같으면 자료형이 근거
+        assertEquals(Role.Divisor, role("숙박(박)", "number").role)
+        assertEquals(Role.Count, role("메모(km)", "text").role) // 글자 자료형엔 단위를 쓰지 않음
+        assertEquals(null, RoleRules.byUnit("가격"))
     }
 
     @Test
