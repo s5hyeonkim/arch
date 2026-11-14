@@ -73,6 +73,10 @@ class SummaryTest {
         assertEquals(listOf("강릉시", "서울", "부산"), bars.map { it.name })
         assertEquals("32만 원", bars[1].value.text)
         assertTrue(bars[0].thin && !bars[1].thin)
+        // 나눈 기준 자신은 줄에서 뺀다
+        assertTrue(Summary.visible(rows, options.first { it is GroupBy.Field }).none { it.field.key == "동행" })
+        assertTrue(Summary.visible(rows, GroupBy.Region).none { it.field.key == "장소" })
+        assertEquals(rows, Summary.visible(rows, GroupBy.Title))
         // 리스트 항목으로 묶으면 한 기록이 여러 묶음에
         val with = Summary.groups(recs, options.first { it is GroupBy.Field })
         assertEquals(3, with.first { it.first == "친구" }.second.size)

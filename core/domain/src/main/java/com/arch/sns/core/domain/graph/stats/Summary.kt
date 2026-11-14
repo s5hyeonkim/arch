@@ -219,6 +219,13 @@ object Summary {
         }
     }
 
+    /** 나눠 볼 때 보일 줄: 나눈 기준 자신은 뺀다(동행별이면 동행 줄, 지역별이면 장소 줄. "동행별 동행"은 뜻이 없다). */
+    fun visible(rows: List<SummaryRow>, by: GroupBy?): List<SummaryRow> = when (by) {
+        is GroupBy.Field -> rows.filter { it.field != by.field }
+        GroupBy.Region -> rows.filter { it.field.kind != "place" }
+        else -> rows
+    }
+
     /** 묶음들(기록 많은 순, 같으면 이름순, 모름은 맨 아래). 리스트 항목으로 묶으면 한 기록이 여러 묶음에 든다. */
     fun groups(records: List<GraphBlock>, by: GroupBy): List<Pair<String, List<GraphBlock>>> {
         val map = LinkedHashMap<String, MutableList<GraphBlock>>()
