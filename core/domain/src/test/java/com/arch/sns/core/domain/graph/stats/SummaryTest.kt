@@ -49,6 +49,8 @@ class SummaryTest {
         assertEquals("31만 원", Summary.rows(recs, picked = mapOf(key to Method.Average), zone = z).first().value.text)
         // 역할을 통계 안 함으로 바꾸면 줄이 빠진다
         assertEquals("박", Summary.rows(recs, roles = mapOf(key to Role.None), zone = z).first().field.key)
+        assertEquals(listOf(key), Summary.excluded(recs, mapOf(key to Role.None)))
+        assertEquals(emptyList<FieldKey>(), Summary.excluded(recs, mapOf(key to Role.Average)))
     }
 
     @Test
@@ -67,6 +69,19 @@ class SummaryTest {
         // 더하는 값이 없으면 목표 줄도 없다
         assertEquals(emptyList<SummaryRow>(), Summary.rows(listOf(trip), zone = z))
         assertEquals(emptyList<ChartTab>(), Summary.tabs(goal.field, Method.GoalProgress, hasPrev = true))
+    }
+
+    @Test
+    fun prefsRoundTrip() {
+        val a = FieldKey("숙박", "숙박비", "KRW")
+        val b = FieldKey("위스키", "숙성년수")
+        val p = StatsPrefs().withMethod(a, Method.Average).withRole(b, Role.Sum).withMethod(b, Method.Max)
+        assertEquals(p, StatsPrefs.fromWire(p.rolesWire(), p.methodsWire()))
+        // 역할을 바꾸면 그 항목의 요약 방법은 지운다
+        assertEquals(mapOf(a to Method.Average), p.withRole(b, Role.Average).methods)
+        // 모르는 이름·깨진 키는 건너뛴다
+        assertEquals(StatsPrefs(), StatsPrefs.fromWire(mapOf("x" to "Sum", StatsPrefs.keyOf(a) to "Nope"), mapOf(1 to "Sum")))
+        assertEquals(null, StatsPrefs.parseKey("a\n\n"))
     }
 
     @Test

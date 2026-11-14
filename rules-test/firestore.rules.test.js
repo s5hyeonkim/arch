@@ -205,6 +205,17 @@ describe("내 데이터", () => {
     await assertFails(setDoc(doc(as(ALICE), "users/alice/settings/other"), { colors: {}, updatedAt: serverTimestamp() }));
   });
 
+  test("통계 설정은 본인만, roles·methods·updatedAt만(2026-11-14)", async () => {
+    const mine = doc(as(ALICE), "users/alice/settings/statsPrefs");
+    await assertSucceeds(setDoc(mine, { roles: { "위스키\n숙성년수\n": "Sum" }, methods: {}, updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(mine));
+    await assertFails(getDoc(doc(as(BOB), "users/alice/settings/statsPrefs")));
+    await assertFails(setDoc(doc(as(BOB), "users/alice/settings/statsPrefs"), { roles: {}, methods: {}, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(mine, { roles: {}, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(mine, { roles: "x", methods: {}, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(mine, { roles: {}, methods: {}, updatedAt: serverTimestamp(), extra: 1 }));
+  });
+
   test("묶음 이름은 본인만, names·updatedAt만(2026-11-11)", async () => {
     const mine = doc(as(ALICE), "users/alice/settings/groupNames");
     await assertSucceeds(setDoc(mine, { names: { b1: "서울 여행" }, updatedAt: serverTimestamp() }));

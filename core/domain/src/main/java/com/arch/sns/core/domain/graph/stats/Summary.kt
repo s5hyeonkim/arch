@@ -241,6 +241,17 @@ object Summary {
         }
     }
 
+    /** 사용자가 "통계 안 함"으로 뺀 항목(다시 넣을 수 있게 화면 아래에 보인다). */
+    fun excluded(records: List<GraphBlock>, roles: Map<FieldKey, Role>): List<FieldKey> {
+        if (roles.none { it.value == Role.None }) return emptyList()
+        val out = LinkedHashSet<FieldKey>()
+        for (b in records) for (f in StatValues.fields(listOf(b))) {
+            val key = FieldKey(b.keyword, f.key, f.unit)
+            if (roles[key] == Role.None) out += key
+        }
+        return out.toList()
+    }
+
     // ---------- 묶기 ----------
 
     /** 묶을 수 있는 기준: 타이틀·분류(둘 이상일 때), 지역(있을 때), 세는 값 항목(값이 둘 이상이고 모두 다르지는 않을 때). */
