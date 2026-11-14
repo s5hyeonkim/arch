@@ -104,6 +104,29 @@ class FirestoreGraphRepository(
         }
     }
 
+    // 통계 설정(2026-11-14): users/{uid}/settings/statsPrefs 문서 하나에 { roles, methods, hidden, updatedAt }.
+    private val statsPrefsDoc get() = db.collection("users").document(uid).collection("settings").document("statsPrefs")
+
+    override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = callbackFlow {
+        val registration = statsPrefsDoc.addSnapshotListener { snapshot, _ ->
+            trySend(com.arch.sns.core.domain.graph.stats.StatsPrefs.fromWire(snapshot?.get("roles") as? Map<*, *>, snapshot?.get("methods") as? Map<*, *>, snapshot?.get("hidden") as? List<*>))
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {
+        runCatching {
+            statsPrefsDoc.set(
+                mapOf(
+                    "roles" to prefs.rolesWire(),
+                    "methods" to prefs.methodsWire(),
+                    "hidden" to prefs.hidden,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                ),
+            ).await()
+        }
+    }
+
     override fun observeKeywordColors(): Flow<Map<String, Int>> = callbackFlow {
         val registration = colorsDoc.addSnapshotListener { snapshot, _ ->
             val raw = snapshot?.get("colors") as? Map<*, *>
@@ -405,6 +428,11 @@ class LocalGraphRepository(
     }
 
     private val groupNames = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    // 통계 설정: 기기 모드에서는 앱을 켜 둔 동안만.
+    private val statsPrefs = MutableStateFlow(com.arch.sns.core.domain.graph.stats.StatsPrefs())
+    override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = statsPrefs
+    override suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) { statsPrefs.value = prefs }
 
     override fun observeGroupNames(): Flow<Map<String, String>> = kotlinx.coroutines.flow.flow {
         ensureLoaded()

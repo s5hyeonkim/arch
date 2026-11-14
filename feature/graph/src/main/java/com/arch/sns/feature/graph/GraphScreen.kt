@@ -398,7 +398,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     // 통계 페이지(2026-11-11): 전체 화면 창. 기록을 누르면 닫고 그 기록의 원자 보기.
     state.stats?.let { (id, scope) ->
         state.graph.byId[id]?.let { b ->
-            StatsScreen(state.graph, b, scope, onOpen = { target -> vm.closeStats(); vm.open(target) }, onClose = vm::closeStats)
+            StatsScreen(state.graph, b, scope, state.statsPrefs, vm::saveStatsPrefs, onOpen = { target -> vm.closeStats(); vm.open(target) }, onClose = vm::closeStats)
         } ?: LaunchedEffect(id) { vm.closeStats() }
     }
 

@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,13 +60,13 @@ import com.arch.sns.core.domain.graph.StatsRange
 import com.arch.sns.core.domain.graph.StatsScope
 import com.arch.sns.core.domain.graph.stats.Chart
 import com.arch.sns.core.domain.graph.stats.ChartTab
-import com.arch.sns.core.domain.graph.stats.FieldKey
 import com.arch.sns.core.domain.graph.stats.GroupBar
 import com.arch.sns.core.domain.graph.stats.GroupBy
 import com.arch.sns.core.domain.graph.stats.Method
 import com.arch.sns.core.domain.graph.stats.Role
 import com.arch.sns.core.domain.graph.stats.Series
 import com.arch.sns.core.domain.graph.stats.StatField
+import com.arch.sns.core.domain.graph.stats.StatsPrefs
 import com.arch.sns.core.domain.graph.stats.Summary
 import com.arch.sns.core.domain.graph.stats.SummaryRow
 import java.time.ZoneId
@@ -78,8 +77,8 @@ import kotlin.math.roundToInt
  * 통계 화면(2026-11-14 다시, 명세 "통계 화면: 에어테이블식 요약 줄"). 기록 하나에서 연다. 전체 화면 창.
  * 위: ← 대상 이름 ▾(상위·하위로 옮기는 드롭박스), 총 N개 · [기간 ▾] [전체 ▾](나눠 보기: 전체 · 타이틀별 · 지역별 …), 바뀐 점 한두 줄.
  * 가운데: 항목마다 요약 한 줄(항목 · 요약 방법 ▾ · 값). 줄을 누르면 그래프 하나가 펼쳐지고, 묶으면 줄마다 묶음별 막대.
- * 아래: 더 알아보기(계산으로 생기는 줄), 이 기간의 기록.
- * 계산은 모두 core/domain `Summary`. 고른 요약 방법·역할은 앱을 켜 둔 동안만 기억한다(설정 저장은 다음 단계).
+ * 아래: 자세히(계산으로 생기는 줄, ▾ 숨기기), 숨긴 것 칩, 이 기간의 기록.
+ * 계산은 모두 core/domain `Summary`. 고른 요약 방법·역할은 계정에 저장한다(`StatsPrefs`, users/{uid}/settings/statsPrefs).
  */
 
 private val Card = Color(0xFFFFFFFF)
@@ -96,12 +95,6 @@ private fun num(d: Double, unit: String = ""): String =
     statNumber(if (unit == "원" || unit == "엔") Math.round(d).toDouble() else (d * 10).roundToInt() / 10.0) + unit
 private fun ymd(ms: Long): String = fullDate(ms)
 
-/** 고른 요약 방법과 역할(분류 + 항목마다). 앱을 켜 둔 동안만. */
-private object StatsMemory {
-    val methods = mutableStateMapOf<FieldKey, Method>()
-    val roles = mutableStateMapOf<FieldKey, Role>()
-}
-
 /** 기간 칩 글자. 나눠 보기 칩의 "전체"와 겹치지 않게 전체는 "전체 기간". */
 private fun periodLabel(p: StatsPeriod) = if (p == StatsPeriod.All) "전체 기간" else p.label
 
@@ -110,6 +103,9 @@ internal fun StatsScreen(
     graph: ConnectionGraph,
     block: GraphBlock,
     startScope: StatsScope,
+    /** 고른 항목 역할·요약 방법(계정에 저장). */
+    prefs: StatsPrefs,
+    onPrefs: (StatsPrefs) -> Unit,
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -132,8 +128,8 @@ internal fun StatsScreen(
     val range = StatsPage.range(all, period, System.currentTimeMillis(), custom, zone)
     val recs = StatsPage.inRange(all, range)
     val prev = if (period == StatsPeriod.All) emptyList() else StatsPage.inRange(all, StatsPage.previous(range))
-    val roles = StatsMemory.roles.toMap()
-    val picked = StatsMemory.methods.toMap()
+    val roles = prefs.roles
+    val picked = prefs.methods
     val rows = remember(recs, roles, picked) { Summary.rows(recs, roles, picked, zone) }
     val options = remember(recs, rows) { Summary.groupOptions(recs, rows) }
     if (group != null && group !in options) group = null
@@ -212,32 +208,43 @@ internal fun StatsScreen(
                                 SummaryLine(
                                     r, expanded = open == r.field,
                                     onToggle = { open = if (open == r.field) null else r.field },
-                                    onMethod = { StatsMemory.methods[r.fieldKey] = it },
-                                    onRole = { StatsMemory.roles[r.fieldKey] = it; StatsMemory.methods.remove(r.fieldKey) },
+                                    onMethod = { onPrefs(prefs.pick(r.fieldKey, it, r.guess.role)) },
+                                    onRole = { onPrefs(prefs.toggle(r.fieldKey, it, r.guess.role, r.field.kind)) },
                                 )
                                 // 타이틀별로 나눴으면 막대를 눌러 그 기록의 통계로 들어간다(같은 이름으로 남긴 기록들, 머리 드롭박스의 "상위"로 돌아옴).
                                 val onBar: ((String) -> Unit)? = if (group == GroupBy.Title) { name ->
                                     recs.lastOrNull { ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(name) }?.let { goTo(it) }
                                 } else null
                                 groups?.let { g -> GroupBars(remember(g, r.field, r.method) { Summary.groupBars(g, r.field, r.method, zone = zone) }, onBar) }
-                                if (open == r.field) Expanded(r, recs, prev, range, zone)
+                                if (open == r.field) Expanded(r, recs, prev, range, zone, Summary.sumFields(rows))
                             }
                         }
-                        if (extras.isNotEmpty()) {
-                            Text("더 알아보기", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp, start = 4.dp))
+                        val shownExtras = extras.filter { it.name !in prefs.hidden }
+                        if (shownExtras.isNotEmpty()) {
+                            Text("자세히", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp, start = 4.dp))
                             ListCard {
-                                (if (moreExtras) extras else extras.take(2)).forEachIndexed { i, e ->
+                                (if (moreExtras) shownExtras else shownExtras.take(2)).forEachIndexed { i, e ->
                                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(e.name, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Text(e.method, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                                        Text(e.value, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
+                                    ExtraLine(e) { onPrefs(prefs.hide(e.name)) }
                                 }
-                                if (!moreExtras && extras.size > 2) {
+                                if (!moreExtras && shownExtras.size > 2) {
                                     Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
                                     Text("더 보기", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable { moreExtras = true }.padding(11.dp))
                                 }
+                            }
+                        }
+                        // 숨긴 것: 통계에서 뺀 항목, 목표로 보지 않게 숨긴 예산, 숨긴 자세히 줄. 누르면 되돌린다.
+                        val hidden = remember(recs, prefs, extras) { Summary.hidden(recs, prefs, extras) }
+                        if (hidden.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp, start = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("숨긴 것", color = Muted, fontSize = 12.sp)
+                            hidden.forEach { h ->
+                                Text("${h.label} 다시 보기", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8)).clickable {
+                                    onPrefs(when (h) {
+                                        is Summary.Hidden.Field -> prefs.withoutRole(h.key)
+                                        is Summary.Hidden.Goal -> prefs.withoutRole(h.key)
+                                        is Summary.Hidden.Extra -> prefs.show(h.name)
+                                    })
+                                }.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
                         Text("기록", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp))
@@ -289,43 +296,51 @@ private fun ListCard(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).border(1.dp, CardLine, RoundedCornerShape(16.dp))) { content() }
 }
 
-private fun asRole(role: Role) = role.label + if (role.label.endsWith("값") || role.label.endsWith("간")) "으로" else "로"
-
-/** 항목 · 요약 방법 ▾ · 값. 줄을 누르면 그래프가 펼쳐지고, 요약 방법을 누르면 목록. 역할을 짐작했으면 이름 아래 흐리게 알린다. */
+/**
+ * 항목 · 값 · 요약 방법 ▾. 줄을 누르면 그래프가 펼쳐진다. ▾ 목록은 요약 방법과, 가는 선 아래 "통계에서 빼기"(2026-11-14).
+ * 목표(예산) 줄은 요약 방법 대신 "숨기기"(보통 숫자처럼 합계로). 나누는 값·목표는 이름으로 앱이 정하고 화면에서 묻지 않는다.
+ */
 @Composable
 private fun SummaryLine(r: SummaryRow, expanded: Boolean, onToggle: () -> Unit, onMethod: (Method) -> Unit, onRole: (Role) -> Unit) {
-    var methodMenu by remember { mutableStateOf(false) }
-    var roleMenu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().background(if (expanded) Color(0xFFFCFBF9) else Card).clickable(onClick = onToggle).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(r.field.key, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (r.guess.guessed) Box {
-                Text("${asRole(r.guess.role)} 봤어요 · 바꾸기", color = Muted, fontSize = 11.sp, modifier = Modifier.clickable { roleMenu = true }.padding(vertical = 2.dp))
-                val numeric = r.field.kind in setOf("number", "percent", "score", "money")
-                val choices = if (numeric) listOf(Role.Sum, Role.Average, Role.Divisor, Role.Goal, Role.None) else listOf(Role.Count, Role.None)
-                DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
-                    choices.forEach { c ->
-                        DropdownMenuItem(
-                            text = { Text(c.label, fontSize = 14.sp, color = if (c == r.guess.role) Paper.accentInk else Paper.ink, fontWeight = if (c == r.guess.role) FontWeight.SemiBold else FontWeight.Normal) },
-                            onClick = { roleMenu = false; onRole(c) },
-                        )
-                    }
-                }
-            }
-        }
+    var menu by remember { mutableStateOf(false) }
+    val goal = r.method == Method.GoalProgress
+    Row(Modifier.fillMaxWidth().background(if (expanded) Color(0xFFFCFBF9) else Card).clickable(onClick = onToggle).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(r.field.key, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text(r.value.text, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
         Box {
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { methodMenu = true }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(r.method.label, color = Muted, fontSize = 12.sp, maxLines = 1)
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { menu = true }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!goal) Text(r.method.label, color = Muted, fontSize = 12.sp, maxLines = 1)
                 Text(" ▾", color = Muted, fontSize = 10.sp)
             }
-            DropdownMenu(expanded = methodMenu, onDismissRequest = { methodMenu = false }) {
-                r.methods.forEach { m ->
-                    DropdownMenuItem(
-                        text = { Text(m.label, fontSize = 14.sp, color = if (m == r.method) Paper.accentInk else Paper.ink, fontWeight = if (m == r.method) FontWeight.SemiBold else FontWeight.Normal) },
-                        onClick = { methodMenu = false; onMethod(m) },
-                    )
-                }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                @Composable
+                fun item(label: String, on: Boolean, color: Color = Paper.ink, onClick: () -> Unit) = DropdownMenuItem(
+                    text = { Text(label, fontSize = 14.sp, color = if (on) Paper.accentInk else color, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { menu = false; onClick() },
+                )
+                if (goal) item("숨기기", false) { onRole(Role.Goal) }
+                else r.methods.forEach { m -> item(m.label, m == r.method) { onMethod(m) } }
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(CardLine))
+                item("통계에서 빼기", false, Paper.sub) { onRole(Role.None) }
+            }
+        }
+    }
+}
+
+/** 자세히 줄 하나: 이름 · 요약 · 값 ▾(숨기기). */
+@Composable
+private fun ExtraLine(e: com.arch.sns.core.domain.graph.stats.ExtraRow, onHide: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(e.name, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(e.value, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        Box {
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { menu = true }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(e.method, color = Muted, fontSize = 12.sp, maxLines = 1)
+                Text(" ▾", color = Muted, fontSize = 10.sp)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("숨기기", fontSize = 14.sp, color = Paper.ink) }, onClick = { menu = false; onHide() })
             }
         }
     }
@@ -353,12 +368,12 @@ private fun GroupBars(bars: List<GroupBar>, onPick: ((String) -> Unit)? = null) 
 // ---------- 펼친 그래프 ----------
 
 @Composable
-private fun Expanded(r: SummaryRow, recs: List<GraphBlock>, prev: List<GraphBlock>, range: StatsRange, zone: ZoneId) {
+private fun Expanded(r: SummaryRow, recs: List<GraphBlock>, prev: List<GraphBlock>, range: StatsRange, zone: ZoneId, sums: List<StatField>) {
     val tabs = remember(r.field, r.method, prev.isEmpty()) { Summary.tabs(r.field, r.method, hasPrev = prev.isNotEmpty()) }
-    if (tabs.isEmpty()) return // 목표 대비처럼 그래프가 없는 줄
+    if (tabs.isEmpty()) return
     var tab by remember(r.field, r.method) { mutableStateOf(tabs.first()) }
     val now = tab.takeIf { it in tabs } ?: tabs.first()
-    val chart = remember(now, recs, prev, r.field, range) { Summary.chart(now, recs, prev, r.field, range, zone) }
+    val chart = remember(now, recs, prev, r.field, range) { Summary.chart(now, recs, prev, r.field, range, zone, sums) }
     Column(Modifier.fillMaxWidth().background(Color(0xFFFCFBF9)).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
         if (tabs.size > 1) Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             tabs.forEach { t ->
@@ -434,7 +449,7 @@ private fun LinesChart(c: Chart.Lines) {
     val ink = Paper.ink
     val single = c.names.size == 1
     Canvas(Modifier.fillMaxWidth().height(132.dp)) {
-        val all = c.values.flatten().filterNotNull()
+        val all = c.values.flatten().filterNotNull() + listOfNotNull(c.goal)
         val n = c.labels.size
         if (all.isEmpty() || n == 0) return@Canvas
         val last = if (single && c.last.isNotEmpty()) measurer.measure(c.last, TextStyle(color = ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)) else null
@@ -445,6 +460,13 @@ private fun LinesChart(c: Chart.Lines) {
         fun x(i: Int) = if (n == 1) (pl + size.width - pr) / 2 else pl + (size.width - pl - pr) * i / (n - 1)
         fun y(v: Double) = top + (base - top) * (1f - ((v - (lo - span * 0.1)) / (span * 1.2)).toFloat())
         drawLine(Color(0xFFE3E0DB), Offset(pl, base), Offset(size.width - 6.dp.toPx(), base), 1f)
+        // 목표: 가로 점선과 이름(예산 170만 원). 선을 넘으면 넘은 것이 보인다.
+        c.goal?.let { g ->
+            val gy = y(g)
+            drawLine(Muted, Offset(pl, gy), Offset(size.width - 6.dp.toPx(), gy), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+            val m = measurer.measure(c.goalText, TextStyle(color = Muted, fontSize = 10.sp))
+            drawText(m, topLeft = Offset(pl, gy - m.size.height - 2.dp.toPx()))
+        }
         c.values.forEachIndexed { k, vs ->
             val color = seriesColor(c.names, k)
             val path = Path()

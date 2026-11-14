@@ -56,6 +56,12 @@ interface GraphRepository {
     /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
     suspend fun setGroupName(coreId: String, name: String?) {}
 
+    /** 통계에서 고른 항목 역할·요약 방법(2026-11-14). */
+    fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = flowOf(com.arch.sns.core.domain.graph.stats.StatsPrefs())
+
+    /** 통계 설정 저장(문서 전체를 바꿔 쓴다). */
+    suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {}
+
     /** 로그인한 사람 uid(공유 권한 판단, 2026-11-13). 기기 모드는 빈 글자. */
     val myUid: String get() = ""
 

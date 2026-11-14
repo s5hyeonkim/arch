@@ -201,6 +201,8 @@ data class GraphUiState(
     val stats: Pair<String, com.arch.sns.core.domain.graph.StatsScope>? = null,
     /** 묶음 이름(2026-11-11): 핵 기록 id → 이름. */
     val groupNames: Map<String, String> = emptyMap(),
+    /** 통계에서 고른 항목 역할·요약 방법(2026-11-14, 계정에 저장). */
+    val statsPrefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
     /** 고른 탭(2026-11-11). null이면 전체. */
     val tab: String? = null,
     /** 고른 탭의 배치(그 묶음만). */
@@ -270,6 +272,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         // 종류 색(2026-11-10): 고른 색을 화면 전체 색표에 넣는다.
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch { repo.observeGroupNames().catch { }.collect { names -> _state.update { it.copy(groupNames = names) } } }
+        viewModelScope.launch { repo.observeStatsPrefs().catch { }.collect { p -> _state.update { it.copy(statsPrefs = p) } } }
         _state.update { it.copy(myUid = repo.myUid) }
         // 내 기록 + 공유 묶음의 남의 기록(2026-11-13). 공유가 늦게 와도 내 기록은 먼저 그린다.
         viewModelScope.launch {
@@ -362,6 +365,12 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             }
             s.copy(loading = false, graph = graph, layout = layout, pending = pending, tab = tab, tabLayout = tabLayout)
         }
+    }
+
+    /** 통계 설정 바꾸기(2026-11-14): 화면에 바로 반영하고 계정에 저장. */
+    fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {
+        _state.update { it.copy(statsPrefs = prefs) }
+        viewModelScope.launch { repo.saveStatsPrefs(prefs) }
     }
 
     /** 묶음 이름 바꾸기(2026-11-11). 비우면 자동 이름(핵의 타이틀)으로. */
