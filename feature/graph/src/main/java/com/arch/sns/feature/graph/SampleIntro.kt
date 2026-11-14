@@ -81,8 +81,8 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
             Spacer(Modifier.height(14.dp))
             IntroRow("@", "종류 · 타이틀 · 상위", "기록 하나를 세 칸으로 나눠 적어요")
             KindTitleTable()
-            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 한 묶음으로 모여요")
-            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 묶음은 합치지 않아요")
+            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 하나의 기록 모음이 돼요")
+            IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 기록 모음은 합치지 않아요")
             IntroRow("≡", "같은 기록", "광장시장 빈대떡을 두 번 기록하면 시간순으로 이어지고 통계가 생겨요")
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

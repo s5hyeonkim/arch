@@ -109,7 +109,7 @@ fun GraphRoute(
                     androidx.compose.material3.DropdownMenuItem(text = { Text("CSV로 추가") }, onClick = { addMenu = false; onImportCsv() })
                     val blocks = state.tab?.let { tabBlocks(state.graph, it) } ?: state.graph.blocks
                     androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(if (state.tab != null) "CSV로 내보내기 · 이 묶음" else "CSV로 내보내기 · 전체") },
+                        text = { Text(if (state.tab != null) "CSV로 내보내기 · 이 기록 모음" else "CSV로 내보내기 · 전체") },
                         enabled = blocks.isNotEmpty(),
                         onClick = {
                             addMenu = false
@@ -274,12 +274,13 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 AtomCard(
                     block = atom.core,
                     path = state.graph.ancestors(atom.core).take(2).reversed(),
-                    author = author,
+                    // 공유 묶음의 남의 기록이면 쓴 사람(2026-11-13).
+                    author = state.writerOf(atom.core)?.let { "@$it" } ?: author,
                     canBack = state.history.isNotEmpty(),
                     editing = state.edit != null,
                     onBack = vm::back,
                     onLocate = { vm.locate(atom.core.id) },
-                    onDelete = { vm.askDelete(atom.core.id) },
+                    onDelete = if (state.canEdit(atom.core)) ({ vm.askDelete(atom.core.id) }) else null,
                     onClose = vm::closeFocus,
                     onOpen = vm::open,
                     onSheet = { vm.openSheet(atom.core.id) },
@@ -319,9 +320,20 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 // 묶음 고르기와 기록 찾기(2026-11-11): 왼쪽 위 "지금 묶음 ▾" 버튼(목록 시트) + 돋보기 원.
                 val tabs = state.tabs
                 if (tabs.isNotEmpty()) {
-                    GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
+                    GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, onShare = vm::openShare, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
                 }
-                Hud("기록 ${counts.first} · 묶음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
+                Hud("기록 ${counts.first} · 기록 모음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
+            }
+        }
+        // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
+        if (atom == null && state.search == null && state.edit == null) {
+            state.invites.firstOrNull()?.let { inv ->
+                InviteBanner(
+                    inv, more = state.invites.size - 1, busy = state.shareBusy,
+                    onAccept = { vm.respondInvite(inv.rootId, true) },
+                    onDecline = { vm.respondInvite(inv.rootId, false) },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 64.dp).fillMaxWidth(),
+                )
             }
         }
         // 보기 버튼(오른쪽 아래): 회전 멈추기, 다른 블록 숨기기(원자 보기) 또는 전체 보기.
@@ -367,6 +379,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
         state.editTime?.let { id ->
             state.graph.byId[id]?.let { b -> RecordTimeDialog(b, state.graph, onCancel = vm::cancelTime, onSave = { at -> vm.saveTime(id, at) }) }
         }
+        // 공유 시트(2026-11-13)
+        state.shareSheet?.let { rootId -> ShareSheet(rootId, state, vm) }
         state.confirmDelete?.let { id ->
             state.graph.byId[id]?.let { b -> DeleteDialog(b, state.graph, onCancel = vm::cancelDelete, onDelete = vm::deleteBlock) }
         }
@@ -401,13 +415,13 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
             SheetContent(
                 graph = state.graph,
                 block = sheetBlock,
-                author = author,
+                author = state.writerOf(sheetBlock)?.let { "@$it" } ?: author,
                 onOpen = { id -> vm.closeSheet(); vm.open(id) },
                 // 시트가 전체 화면이면 편집도 전체 화면으로(2026-11-10).
-                onEdit = {
+                onEdit = if (!state.canEdit(sheetBlock)) null else ({
                     val full = sheetState.currentValue == SheetValue.Expanded
                     vm.closeSheet(); if (state.focus != sheetBlock.id) vm.open(sheetBlock.id); vm.startEdit(full = full)
-                },
+                }),
                 onAddChild = { vm.closeSheet(); onNewBlock(sheetBlock.id) },
                 onStats = { scope -> vm.openStats(sheetBlock.id, scope) },
             )

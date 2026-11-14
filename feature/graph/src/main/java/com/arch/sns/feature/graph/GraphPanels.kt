@@ -101,7 +101,8 @@ internal fun AtomCard(
     editing: Boolean,
     onBack: () -> Unit,
     onLocate: () -> Unit,
-    onDelete: () -> Unit,
+    /** 지울 권한이 없으면 null(공유 묶음의 남의 기록, 2026-11-13). */
+    onDelete: (() -> Unit)?,
     onClose: () -> Unit,
     onOpen: (String) -> Unit,
     onSheet: () -> Unit,
@@ -124,7 +125,7 @@ internal fun AtomCard(
             if (!editing) {
                 // 2026-11-10: 편집 버튼은 빼고(블록 시트의 편집으로), 위치 오른쪽에 삭제.
                 RoundIcon(GraphIcons.Locate, "위치 보기", onLocate)
-                RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
+                if (onDelete != null) RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
                 Box(Modifier.width(1.dp).height(18.dp).background(Color(0xFFE3E0DB)))
             }
             RoundIcon(GraphIcons.Close, "닫기", onClose)
@@ -166,7 +167,8 @@ internal fun SheetContent(
     block: GraphBlock,
     author: String,
     onOpen: (String) -> Unit,
-    onEdit: () -> Unit,
+    /** 고칠 권한이 없으면 null(편집 연필을 숨긴다, 2026-11-13). */
+    onEdit: (() -> Unit)?,
     onAddChild: () -> Unit,
     /** 통계 페이지(2026-11-11). */
     onStats: (com.arch.sns.core.domain.graph.StatsScope) -> Unit = {},
@@ -202,7 +204,7 @@ internal fun SheetContent(
         }
         // 기록 사진(2026-11-10): 타이틀 아래 한 줄(대표 먼저). 누르면 크게.
         if (block.photos.isNotEmpty()) SheetPhotos(block)
-        Section("총 ${block.fields.size}개", GraphIcons.Edit, "편집", onEdit) {
+        Section("총 ${block.fields.size}개", GraphIcons.Edit.takeIf { onEdit != null }, "편집", onEdit ?: {}) {
             block.fields.forEach { f ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     Text(f.key, color = Paper.sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.widthIn(min = 72.dp))
@@ -392,7 +394,7 @@ internal fun EmptyState(onCreate: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("첫 기록을 만들어 보세요", color = GraphColors.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
         Text(
-            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 묶음이 생겨요.",
+            "기록은 무엇에 대해 남긴 한 번의 메모예요. 기록끼리 상위나 링크로 이으면 여기에 기록 모음이 생겨요.",
             color = GraphColors.muted,
             fontSize = 13.sp,
             lineHeight = 20.sp,

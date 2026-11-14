@@ -45,6 +45,8 @@ object GraphWire {
             wire = wire,
             mine = mine,
             photos = (data["photos"] as? List<*>)?.filterIsInstance<String>().orEmpty().take(MAX_PHOTOS),
+            ownerId = data["ownerId"] as? String ?: "",
+            shareId = (data["shareId"] as? String)?.takeIf { it.isNotBlank() },
         )
     }
 

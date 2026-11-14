@@ -28,6 +28,10 @@ data class GraphBlock(
     val mine: Boolean = true,
     /** 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). 작은 사진은 [GraphWire.thumbOf]. */
     val photos: List<String> = emptyList(),
+    /** 쓴 사람 uid(2026-11-13, 공유 묶음에서 남의 기록을 가리려고). */
+    val ownerId: String = "",
+    /** 공유 묶음 id(맨 위 기록 id). 공유가 아니면 null. */
+    val shareId: String? = null,
 ) {
     /** 대표 사진(첫 장). */
     val cover: String? get() = photos.firstOrNull()

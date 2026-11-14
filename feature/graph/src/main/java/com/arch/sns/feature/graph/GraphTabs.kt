@@ -76,6 +76,8 @@ internal fun GraphTabs(
     onSearch: () -> Unit = {},
     /** 묶음의 기록 모두 지우기(핵 id, 2026-11-12). 목록 줄을 왼쪽으로 밀어 [삭제]. */
     onDeleteGroup: (String) -> Unit = {},
+    /** 공유 시트 열기(핵 id, 2026-11-13). 목록 줄을 밀어 [공유]. */
+    onShare: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var renaming by remember { mutableStateOf<GraphTab?>(null) }
@@ -101,6 +103,11 @@ internal fun GraphTabs(
             GroupDot(cur?.keyword, field = cur?.key == FIELD_TAB, all = cur == null)
             Spacer(Modifier.width(10.dp))
             Text(cur?.name ?: "전체", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // 공유 묶음 표시(2026-11-13): 함께하는 사람 수.
+            if (cur != null && (cur.sharedWith > 0 || cur.owner != null)) {
+                Spacer(Modifier.width(6.dp))
+                Text("👥" + if (cur.sharedWith > 0) " ${cur.sharedWith}" else "", color = ArchColors.mist, fontSize = 12.sp)
+            }
             Spacer(Modifier.width(8.dp))
             CountPill(cur?.count ?: total)
             Spacer(Modifier.width(4.dp))
@@ -128,7 +135,7 @@ internal fun GraphTabs(
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
                 Row(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("묶음", color = ArchColors.starlight, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
+                    Text("기록 모음", color = ArchColors.starlight, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
                     Spacer(Modifier.width(8.dp))
                     CountPill(tabs.count { it.key != FIELD_TAB })
                 }
@@ -141,7 +148,7 @@ internal fun GraphTabs(
                     androidx.compose.material3.Icon(GraphIcons.Search, contentDescription = null, tint = ArchColors.mist, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
-                        if (q.isEmpty()) Text("묶음 이름 찾기", color = ArchColors.mist.copy(alpha = 0.7f), fontSize = 15.sp)
+                        if (q.isEmpty()) Text("기록 모음 이름 찾기", color = ArchColors.mist.copy(alpha = 0.7f), fontSize = 15.sp)
                         androidx.compose.foundation.text.BasicTextField(
                             value = q, onValueChange = { q = it }, singleLine = true,
                             textStyle = androidx.compose.ui.text.TextStyle(color = ArchColors.starlight, fontSize = 15.sp),
@@ -159,10 +166,17 @@ internal fun GraphTabs(
                         ListRow(
                             t.name, t.keyword, t.count, selected == t.key, !group,
                             onEdit = if (group) ({ listOpen = false; renaming = t }) else null,
-                            onDelete = if (group) ({ listOpen = false; deleting = t }) else null,
+                            // 남의 공유 묶음은 지우지 못하고 공유 시트에서 나가기만(2026-11-13).
+                            onDelete = if (group && t.owner == null) ({ listOpen = false; deleting = t }) else null,
+                            onShare = if (group) ({ listOpen = false; onShare(t.key) }) else null,
+                            shared = when {
+                                t.owner != null -> "👥 @${t.owner}" + if (t.sharedWith > 0) " · ${t.sharedWith}명" else ""
+                                t.sharedWith > 0 -> "👥 ${t.sharedWith}명"
+                                else -> null
+                            },
                         ) { listOpen = false; if (selected != t.key) onSelect(t.key) }
                     }
-                    if (shown.isEmpty()) Text("맞는 묶음이 없어요", color = ArchColors.mist, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (shown.isEmpty()) Text("맞는 기록 모음이 없어요", color = ArchColors.mist, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
@@ -176,17 +190,27 @@ internal fun GraphTabs(
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ListRow(name: String, keyword: String?, count: Int, on: Boolean, field: Boolean, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun ListRow(
+    name: String, keyword: String?, count: Int, on: Boolean, field: Boolean,
+    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
+    /** 공유 시트(2026-11-13). */
+    onShare: (() -> Unit)? = null,
+    /** 공유 묶음 표시 한 줄(👥 3명, 👥 @주인). */
+    shared: String? = null,
+    onClick: () -> Unit,
+) {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val actionsW = with(density) { 132.dp.toPx() }
+    val actionCount = listOfNotNull(onShare, onEdit, onDelete).size
+    val actionsW = with(density) { (66 * actionCount).dp.toPx() }
     val offset = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val swipe = onEdit != null || onDelete != null
+    val swipe = actionCount > 0
     val rowShape = RoundedCornerShape(14.dp)
     Box(Modifier.fillMaxWidth().clip(rowShape)) {
         if (swipe && offset.value < 0f) {
             // 밀면 드러나는 동작(오른쪽)
             Row(Modifier.matchParentSize().background(Color(0x10FFFFFF)).padding(end = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (onShare != null) SwipeAction(GraphIcons.People, "공유", ArchColors.accent, Color(0x29CDE3EF)) { scope.launch { offset.animateTo(0f) }; onShare() }
                 if (onEdit != null) SwipeAction(GraphIcons.Edit, "편집", ArchColors.accent, Color(0x29CDE3EF)) { scope.launch { offset.animateTo(0f) }; onEdit() }
                 if (onDelete != null) SwipeAction(GraphIcons.Trash, "삭제", Color(0xFFFF9B8F), Color(0x29FF9B8F)) { scope.launch { offset.animateTo(0f) }; onDelete() }
             }
@@ -216,7 +240,10 @@ private fun ListRow(name: String, keyword: String?, count: Int, on: Boolean, fie
         ) {
             GroupDot(keyword, field = field, all = keyword == null && !field)
             Spacer(Modifier.width(12.dp))
-            Text(name, color = ArchColors.starlight, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = ArchColors.starlight, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (shared != null) Text(shared, color = ArchColors.mist, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text("$count", color = ArchColors.mist, fontSize = 13.sp)
             if (on) {
                 Spacer(Modifier.width(10.dp))
@@ -250,7 +277,7 @@ private fun DeleteGroupDialog(tab: GraphTab, onDismiss: () -> Unit, onDelete: ()
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFBE9E7)), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(GraphIcons.Trash, contentDescription = null, tint = Color(0xFFD64545), modifier = Modifier.size(22.dp))
             }
-            Text("묶음을 지울까요?", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
+            Text("기록 모음을 지울까요?", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Paper.white).border(1.dp, Color(0xFFE7E3DD), RoundedCornerShape(12.dp)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -260,8 +287,12 @@ private fun DeleteGroupDialog(tab: GraphTab, onDismiss: () -> Unit, onDelete: ()
                 Text("기록 ${tab.count}개", color = Paper.sub, fontSize = 12.sp)
             }
             Text(
-                "이 묶음의 기록 ${tab.count}개를 모두 지워요. 다른 묶음에서 이 기록들을 가리키던 링크는 글자로 남아요.",
+                "이 기록 모음의 기록 ${tab.count}개를 모두 지워요. 다른 기록 모음에서 이 기록들을 가리키던 링크는 글자로 남아요.",
                 color = Color(0xFF3C3A36), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 12.dp),
+            )
+            if (tab.sharedWith > 0) Text(
+                "함께 기록하는 사람들의 기록도 모두 지워지고 공유가 끝나요.",
+                color = Color(0xFFD64545), fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp),
             )
             Text("지우면 되돌릴 수 없어요", color = Color(0xFFD64545), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

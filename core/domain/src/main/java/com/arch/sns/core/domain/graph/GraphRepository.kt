@@ -56,6 +56,27 @@ interface GraphRepository {
     /** 묶음 이름 정하기. [name]이 null이거나 비면 지워서 자동 이름으로. */
     suspend fun setGroupName(coreId: String, name: String?) {}
 
+    /** 로그인한 사람 uid(공유 권한 판단, 2026-11-13). 기기 모드는 빈 글자. */
+    val myUid: String get() = ""
+
+    /** 내가 든 공유 묶음(주인인 것 포함). */
+    fun observeShares(): Flow<List<ShareInfo>> = flowOf(emptyList())
+
+    /** 공유 묶음에 든 **남의** 기록(내 기록은 [observeMine]에 있다). */
+    fun observeShared(): Flow<List<GraphBlock>> = flowOf(emptyList())
+
+    /** 받은 공유 초대. */
+    fun observeInvites(): Flow<List<ShareInvite>> = flowOf(emptyList())
+
+    /** 사람들의 아이디·이름·사진. 못 읽으면 빠진다. */
+    suspend fun people(uids: Collection<String>): Map<String, SharePerson> = emptyMap()
+
+    /**
+     * 공유 함수 부르기(inviteToShare, respondShare, cancelShareInvite, setShareRole, removeShareMember, leaveShare, endShare).
+     * 기기 모드는 못 한다.
+     */
+    suspend fun share(function: String, payload: Map<String, Any?>): GraphWriteResult = GraphWriteResult.Err("share_unavailable")
+
     /**
      * 종류·타이틀 바꾸기(renameRecord, 2026-11-14). [all]이면 같은 기록(같은 종류·타이틀) 모두.
      * 기기 모드는 못 한다.
@@ -111,5 +132,17 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
     "rename_unavailable" -> "예시 모드에서는 종류·타이틀을 바꿀 수 없어요"
     "share_viewer" -> "보기 권한이라 기록을 쓸 수 없어요"
+    "share_unavailable" -> "예시 모드에서는 공유할 수 없어요. 로그인해 주세요"
+    "user_missing" -> "그 닉네임을 찾지 못했어요"
+    "self" -> "나를 초대할 수는 없어요"
+    "already_member" -> "이미 함께 기록하는 사람이에요"
+    "share_full" -> "함께할 수 있는 사람은 ${ShareRules.MAX_PEOPLE}명까지예요"
+    "share_limit" -> "함께하는 기록 모음은 50개까지예요"
+    "group_single" -> "하위 기록이 있는 기록 모음만 공유할 수 있어요"
+    "not_root" -> "맨 위 기록에서 공유해 주세요"
+    "invite_missing" -> "초대가 없어졌어요(취소됐거나 14일이 지났어요)"
+    "member_missing" -> "이미 나간 사람이에요"
+    "share_missing" -> "공유가 없어졌어요"
+    "owner_cannot_leave" -> "주인은 나갈 수 없어요. 공유를 끝내 주세요"
     else -> "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요"
 }

@@ -15,10 +15,27 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 
+
+/** shares 문서 → [com.arch.sns.core.domain.graph.ShareInfo]. */
+internal fun shareInfoOf(id: String, data: Map<String, Any?>): com.arch.sns.core.domain.graph.ShareInfo {
+    fun roles(v: Any?): Map<String, String> = (v as? Map<*, *>).orEmpty().mapNotNull { (k, r) -> (k as? String)?.let { key -> (r as? String)?.let { key to it } } }.toMap()
+    return com.arch.sns.core.domain.graph.ShareInfo(
+        rootId = id,
+        ownerUid = data["ownerUid"] as? String ?: "",
+        name = data["name"] as? String ?: "",
+        members = roles(data["members"]),
+        pending = roles(data["pending"]),
+        ended = data["ended"] == true,
+    )
+}
 
 /** 묶음 이름 최대 글자 수(2026-11-11). */
 internal const val GROUP_NAME_MAX = 20
@@ -125,6 +142,88 @@ class FirestoreGraphRepository(
 
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)
+
+    // ---------- 공유 묶음(2026-11-13) ----------
+
+    override val myUid: String get() = uid
+
+    override fun observeShares(): Flow<List<com.arch.sns.core.domain.graph.ShareInfo>> = callbackFlow {
+        val registration = db.collection("shares").whereArrayContains("memberIds", uid).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                // 규칙이 아직 배포되지 않았거나 잠깐 끊김: 공유 없이 연결 화면은 그대로.
+                android.util.Log.w("ArchGraph", "공유 묶음 읽기 실패", error)
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(snapshot?.documents.orEmpty().map { d -> shareInfoOf(d.id, d.data.orEmpty()) })
+        }
+        awaitClose { registration.remove() }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeShared(): Flow<List<GraphBlock>> = observeShares()
+        .map { list -> list.map { it.rootId }.sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptyList())
+            else combine(ids.map { sharedBlocks(it) }) { parts -> parts.flatMap { it } }
+        }
+
+    /** 공유 묶음 하나의 남의 기록. 멤버에서 빠지면 읽기가 막혀 빈 목록. */
+    private fun sharedBlocks(rootId: String): Flow<List<GraphBlock>> = callbackFlow {
+        val registration = db.collection("blocks").whereEqualTo("shareId", rootId).addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(
+                snapshot?.documents.orEmpty().filter { it.getString("ownerId") != uid }.map { doc ->
+                    GraphWire.block(
+                        id = doc.id,
+                        data = doc.data.orEmpty(),
+                        createdAt = (doc.getTimestamp("recordedAt") ?: doc.getTimestamp("createdAt"))?.toDate()?.time ?: 0L,
+                        updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+                        mine = false,
+                    )
+                },
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override fun observeInvites(): Flow<List<com.arch.sns.core.domain.graph.ShareInvite>> = callbackFlow {
+        val registration = db.collection("users").document(uid).collection("shareInvites").addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            trySend(
+                snapshot?.documents.orEmpty().map { d ->
+                    com.arch.sns.core.domain.graph.ShareInvite(
+                        rootId = d.id,
+                        ownerUid = d.getString("ownerUid").orEmpty(),
+                        ownerHandle = d.getString("ownerHandle").orEmpty(),
+                        name = d.getString("name").orEmpty(),
+                        role = d.getString("role").orEmpty(),
+                        createdAt = d.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+                    )
+                }.sortedByDescending { it.createdAt },
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun people(uids: Collection<String>): Map<String, com.arch.sns.core.domain.graph.SharePerson> =
+        uids.distinct().filter { it.isNotBlank() }.mapNotNull { id ->
+            runCatching {
+                val d = db.collection("users").document(id).get().await()
+                if (!d.exists()) null
+                else com.arch.sns.core.domain.graph.SharePerson(id, d.getString("handle").orEmpty(), d.getString("name").orEmpty(), d.getString("photoPath"))
+            }.getOrNull()
+        }.associateBy { it.uid }
+
+    override suspend fun share(function: String, payload: Map<String, Any?>): GraphWriteResult =
+        call(function, payload, payload["rootId"] as? String ?: "", timeoutMinutes = 2)
 
     override suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult =
         call("renameRecord", mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "all" to all), blockId, timeoutMinutes = 2)

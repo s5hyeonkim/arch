@@ -263,7 +263,7 @@ fun CsvImportScreen(
                     WideButton(if (n > 0) "가져오기 · ${n}줄" else "가져올 줄이 없어요", filled = true, enabled = sheet?.error == null && n > 0, modifier = Modifier.weight(1f), onClick = onStart)
                 }
                 CsvStepKind.Running -> {}
-                CsvStepKind.Done -> WideButton(if (state.rootId != null) "묶음 보기" else "연결 화면으로", filled = true, modifier = Modifier.weight(1f), onClick = onDone)
+                CsvStepKind.Done -> WideButton(if (state.rootId != null) "기록 모음 보기" else "연결 화면으로", filled = true, modifier = Modifier.weight(1f), onClick = onDone)
             }
         }
     }

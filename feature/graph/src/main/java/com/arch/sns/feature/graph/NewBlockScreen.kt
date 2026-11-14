@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -180,7 +181,11 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     init {
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch {
-            repo.observeMine().catch { }.collect { blocks ->
+            // 공유 묶음의 남의 기록도 상위로 고를 수 있게 함께 읽는다(2026-11-13, 권한은 서버가 확인).
+            kotlinx.coroutines.flow.combine(
+                repo.observeMine(),
+                repo.observeShared().onStart { emit(emptyList()) }.catch { emit(emptyList()) },
+            ) { mine, shared -> mine + shared.filter { b -> mine.none { it.id == b.id } } }.catch { }.collect { blocks ->
                 _state.update { s ->
                     val graph = ConnectionGraph(blocks)
                     var next = s.copy(graph = graph)
