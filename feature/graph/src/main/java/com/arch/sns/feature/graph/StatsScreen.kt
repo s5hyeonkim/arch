@@ -133,7 +133,7 @@ internal fun StatsScreen(
     val rows = remember(recs, roles, picked) { Summary.rows(recs, roles, picked, zone) }
     val options = remember(recs, rows) { Summary.groupOptions(recs, rows) }
     if (group != null && group !in options) group = null
-    val groups = remember(recs, group) { group?.let { Summary.groups(recs, it) } }
+    val groups = remember(recs, group) { group?.let { g -> Summary.groups(recs, g) { id -> graph.byId[id]?.title } } }
     val news = remember(rows, recs, prev, period) { Summary.changes(rows, recs, prev, if (period == StatsPeriod.Custom) "기간" else period.label, zone) }
     val extras = remember(recs, rows) { Summary.extras(recs, rows, zone) }
     val canMove = parent != null || kids.isNotEmpty() || canKind || scope == StatsScope.Kind
@@ -391,6 +391,7 @@ private fun Expanded(r: SummaryRow, recs: List<GraphBlock>, prev: List<GraphBloc
             is Chart.Stack -> StackChart(chart)
             is Chart.Rows -> RowsChart(chart)
             is Chart.Compare -> CompareChart(chart)
+            is Chart.Calendar -> CalendarChart(chart)
         }
     }
 }
@@ -544,6 +545,30 @@ private fun RowsChart(c: Chart.Rows) {
                 if (f > 0f) Box(Modifier.fillMaxWidth(f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Blue))
             }
             Text(right, color = Paper.sub, fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
+        }
+    }
+}
+
+/** 달력(2026-11-14): 달마다 월~일 7칸, 기간에 든 날은 파란 칸. 최근 3달까지. */
+@Composable
+private fun CalendarChart(c: Chart.Calendar) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        c.months.forEach { m ->
+            Column(Modifier.width(196.dp)) {
+                Text(m.label, color = Paper.ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp))
+                Row { listOf("월", "화", "수", "목", "금", "토", "일").forEach { Text(it, color = Muted, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.width(28.dp)) } }
+                val cells = List(m.firstDow) { 0 } + (1..m.days).toList()
+                cells.chunked(7).forEach { week ->
+                    Row {
+                        week.forEach { d ->
+                            val on = d in m.marked
+                            Box(Modifier.size(28.dp).padding(2.dp).clip(RoundedCornerShape(6.dp)).background(if (on) Blue else Color.Transparent), contentAlignment = Alignment.Center) {
+                                if (d > 0) Text("$d", color = if (on) Color.White else Paper.sub, fontSize = 10.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
