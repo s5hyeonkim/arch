@@ -228,11 +228,11 @@ object CsvImport {
         if (table.size == 1) return CsvSheet(error = "열 이름 줄만 있어요. 둘째 줄부터 기록을 적어 주세요")
         if (table.size - 1 > MAX_ROWS) return CsvSheet(error = "한 번에 ${MAX_ROWS}줄까지 가져올 수 있어요")
         val levelCount = header.takeWhile { it.startsWith("@") }.size
-        if (levelCount == 0) return CsvSheet(error = "첫 열은 @종류(예: @위스키)여야 해요")
-        if (header.drop(levelCount).any { it.startsWith("@") }) return CsvSheet(error = "@종류 열은 왼쪽에 모아 주세요")
+        if (levelCount == 0) return CsvSheet(error = "첫 열은 @분류(예: @위스키)여야 해요")
+        if (header.drop(levelCount).any { it.startsWith("@") }) return CsvSheet(error = "@분류 열은 왼쪽에 모아 주세요")
         if (levelCount > MAX_LEVELS) return CsvSheet(error = "계층은 ${MAX_LEVELS}단계까지예요")
         val levels = header.take(levelCount).map { it.removePrefix("@").trim() }
-        levels.firstOrNull { keywordProblem(it) != null }?.let { return CsvSheet(error = "종류 이름 '@$it'은 쓸 수 없어요(20자까지, 띄어쓰기·기호 없이)") }
+        levels.firstOrNull { keywordProblem(it) != null }?.let { return CsvSheet(error = "분류 '@$it'은 쓸 수 없어요(20자까지, 띄어쓰기·기호 없이)") }
         val dateIndex = header.indexOfFirst { it == DATE_COLUMN }.takeIf { it >= levelCount }
         val fieldCols = header.indices.filter { it >= levelCount && it != dateIndex && header[it].isNotEmpty() }
         if (fieldCols.size > MAX_FIELDS) return CsvSheet(error = "항목 열은 ${MAX_FIELDS}개까지예요")
@@ -249,7 +249,7 @@ object CsvImport {
             ?.let { return CsvSheet(error = "항목 이름 '${it.key}'은 쓸 수 없어요(20자까지, 띄어쓰기·기호 없이)") }
         fields.groupingBy { it.key }.eachCount().filterValues { it > 1 }.keys.firstOrNull()
             ?.let { return CsvSheet(error = "항목 이름 '$it'이 두 번 있어요") }
-        fields.firstOrNull { it.key in levels }?.let { return CsvSheet(error = "'${it.key}'이 @종류 열과 항목 열에 같이 있어요") }
+        fields.firstOrNull { it.key in levels }?.let { return CsvSheet(error = "'${it.key}'이 @분류 열과 항목 열에 같이 있어요") }
 
         val problems = mutableListOf<CsvProblem>()
         val rows = data.mapIndexed { i, cells ->
@@ -279,10 +279,10 @@ object CsvImport {
     }
 
     fun problemText(p: CsvProblem): String = "${p.line}번째 줄: " + when (p.reason) {
-        "path_empty" -> "@종류 칸이 모두 비었어요"
+        "path_empty" -> "@분류 칸이 모두 비었어요"
         "title_long" -> "@${p.key} 타이틀이 ${MAX_TITLE}자를 넘어요"
-        "keyword_bad" -> "종류 이름 '@${p.key}'은 쓸 수 없어요"
-        "key_is_level" -> "상위 종류 '${p.key}'와 같은 이름의 항목이 있어요"
+        "keyword_bad" -> "분류 '@${p.key}'은 쓸 수 없어요"
+        "key_is_level" -> "상위 분류 '${p.key}'와 같은 이름의 항목이 있어요"
         "time_bad" -> "날짜를 읽을 수 없어요(2026-11-12처럼)"
         "value_bad" -> "'${p.key}' 값이 자료형과 맞지 않아요"
         else -> "가져오지 못했어요"
@@ -360,7 +360,7 @@ object CsvImport {
     /** 안내 페이지의 예시 CSV. */
     val SAMPLE: String = Csv.write(
         listOf(
-            listOf("@위스키", "@분류", "@지역", "@증류소", "@위스키명", "캐스크", "NCF:체크", "ABV:백분율", "숙성년수:숫자", "Peated", "보유여부:체크", "날짜"),
+            listOf("@위스키", "@계열", "@지역", "@증류소", "@위스키명", "캐스크", "NCF:체크", "ABV:백분율", "숙성년수:숫자", "Peated", "보유여부:체크", "날짜"),
             listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 10년", "버번", "아니요", "40", "10", "약피트", "네", "2026-03-04"),
             listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 쿼터캐스크", "버번", "네", "48", "", "피트", "아니요", ""),
             listOf("싱글몰트", "스카치", "스페이사이드", "글렌파클라스", "글렌파클라스 12년", "셰리", "아니요", "43", "12", "논피트", "네", ""),

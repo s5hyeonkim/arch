@@ -296,7 +296,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     fun save(asRecord: Boolean = false) {
         val s = _state.value
         s.draft.photoProblem()?.let { m -> edit { it.copy(error = m, errorKey = PHOTOS_SLOT) }; return }
-        log("발행 누름: 종류=${s.draft.keyword} 타이틀=${s.draft.title} 칸=${s.draft.rows.size} saving=${s.draft.saving}")
+        log("발행 누름: 분류=${s.draft.keyword} 타이틀=${s.draft.title} 칸=${s.draft.rows.size} saving=${s.draft.saving}")
         val parentRow = s.draft.rows.firstOrNull { it.kind == "parent" }
         if (parentRow != null && parentRow.targets.isEmpty() && parentRow.text.isNotBlank()) {
             log("멈춤: 상위 후보를 안 고름"); edit { it.copy(error = "상위 기록은 후보에서 골라 주세요", errorKey = PARENT_SLOT) }; return
@@ -311,6 +311,11 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                 else -> r
             }
         })
+        // 단계 한도(2026-11-14): 상위 아래로 8단계까지.
+        val parentId = d.rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()
+        if (com.arch.sns.core.domain.graph.GraphDepth.tooDeep(s.graph, d.blockId, parentId)) {
+            edit { it.copy(error = "더 아래로는 만들 수 없어요(${com.arch.sns.core.domain.graph.GraphDepth.MAX}단계까지)", errorKey = PARENT_SLOT) }; return
+        }
         // 저장 못 하는 이유는 늘 그 칸 밑에(2026-11-10). 칸이 정해지지 않은 문제는 상위 칸 문제뿐이다.
         GraphViewModel.problemOf(d)?.let { (k, m) ->
             val key = k ?: PARENT_SLOT
@@ -408,7 +413,7 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             // 사진(2026-11-10): 종류 위에 네모 칸 한 줄. 3장까지, 첫 장이 대표.
             PhotoRow(d.photos, vm, if (d.errorKey == PHOTOS_SLOT) d.error else null)
             // 종류(키워드): 무슨 기록인가. 왼쪽 이름표, @입력, 오른쪽 "필수"
-            LabeledLine("종류", trailing = if (state.keywordLocked) null else "필수", bad = d.errorKey == "@") {
+            LabeledLine("분류", trailing = if (state.keywordLocked) null else "필수", bad = d.errorKey == "@") {
                 Text("@", color = if (d.keyword.isBlank()) Paper.sub else Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 // 이미 있는 기록을 고칠 때는 종류를 바꾸지 않는다(글자만).
                 if (state.keywordLocked && state.keywordEditable) Box(Modifier.weight(1f)) {
@@ -436,7 +441,7 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             if (state.keywordOpen) KeywordList(state, vm)
             // 새 종류면 색 고르기(2026-11-10). 처음엔 가장 덜 쓴 색이 골라져 있다. 있는 종류는 그 색 그대로.
             if (state.showColor) {
-                LabeledLine("색", trailing = if (state.keywordLocked) "모든 기록" else "새 종류") {
+                LabeledLine("색", trailing = if (state.keywordLocked) "모든 기록" else "새 분류") {
                     KeywordSwatches(state.keywordColorIndex, vm::setNewColor, Modifier.padding(vertical = 8.dp))
                 }
             }
@@ -656,13 +661,13 @@ private fun KeywordList(state: RecordFormState, vm: RecordForm) {
         val typed = d.keyword.trim()
         if (typed.isNotEmpty() && found.none { it.first == typed }) {
             Row(Modifier.fillMaxWidth().clickable { vm.pickKeyword(typed) }.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text("+ 새 종류 @$typed", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("+ 새 분류 @$typed", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
         // 자주 쓰는 종류(2026-11-11): 아직 적지 않았으면 처음 쓰는 사람도 고를 수 있게 칩으로.
         val presets = KEYWORD_PRESETS.filter { p -> found.none { it.first == p } }
         if (typed.isEmpty() && presets.isNotEmpty()) {
-            Text("자주 쓰는 종류", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 10.dp))
+            Text("자주 쓰는 분류", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 10.dp))
             androidx.compose.foundation.layout.FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

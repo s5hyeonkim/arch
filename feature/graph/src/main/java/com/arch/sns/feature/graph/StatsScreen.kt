@@ -427,7 +427,7 @@ private fun ChildrenBody(recs: List<GraphBlock>, prev: List<GraphBlock>, range: 
     if (s.total <= 0.0 && s.others.isEmpty()) {
         // 돈 항목이 없으면 쓴 돈 대신 종류별 개수만.
         StatCard {
-            CardHead("종류별", "하위 기록 ${recs.size}개")
+            CardHead("분류별", "하위 기록 ${recs.size}개")
             Spacer(Modifier.height(6.dp))
             Bars(s.byKeyword.map { Triple(it.keyword, it.count.toDouble(), "${it.count}개") })
         }

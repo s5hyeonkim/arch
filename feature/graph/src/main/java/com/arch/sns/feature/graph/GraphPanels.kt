@@ -142,7 +142,7 @@ internal fun AtomCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KeywordDot(block.keyword, enabled = !editing, onPick = onKeywordColor)
-                Text(block.keyword.ifBlank { "종류" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(block.keyword.ifBlank { "분류" }, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("  ${no(block)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Text("글 $author", color = Paper.sub, fontSize = 12.sp)
             }

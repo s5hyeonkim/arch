@@ -394,7 +394,7 @@ private fun KeywordPicker(
             GhostField(
                 value = draft,
                 onValueChange = { draft = it.removePrefix("@").take(Limits.NAME) },
-                placeholder = "종류",
+                placeholder = "분류",
                 color = if (bad) colors.error else colors.onSurface,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
@@ -405,7 +405,7 @@ private fun KeywordPicker(
             )
         }
         if (bad) {
-            Text("종류를 정해 주세요", color = colors.error, fontSize = 11.sp)
+            Text("분류를 정해 주세요", color = colors.error, fontSize = 11.sp)
         }
         KeywordSearchList(query = query, suggestions = suggestions, onPick = onKeyword)
     }

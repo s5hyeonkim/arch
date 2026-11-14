@@ -111,16 +111,17 @@ sealed interface GraphWriteResult {
 
 /** 오류를 사람이 읽을 문장으로. */
 fun GraphWriteResult.Err.message(): String = when (reason) {
-    "name_taken" -> "같은 종류와 타이틀의 기록이 이미 있어요"
+    "name_taken" -> "같은 분류와 타이틀의 기록이 이미 있어요"
     "parent_cycle" -> "상위 기록이 이 기록의 하위예요"
+    "too_deep" -> "더 아래로는 만들 수 없어요(${GraphDepth.MAX}단계까지)"
     "block_exists" -> "이미 있는 기록이에요. 다시 시도해 주세요"
     "invalid_block" -> when (problem) {
         "parent_many" -> "상위 칸은 하나만 둘 수 있어요"
         "refs_many" -> "한 칸에 기록은 10개까지예요"
-        "keyword_empty" -> "종류를 입력해주세요"
-        "keyword_long" -> "종류는 20자까지예요"
-        "keyword_char" -> "종류에는 띄어쓰기와 기호를 쓸 수 없어요"
-        "keyword_start" -> "종류는 글자로 시작해요"
+        "keyword_empty" -> "분류를 입력해주세요"
+        "keyword_long" -> "분류는 20자까지예요"
+        "keyword_char" -> "분류에는 띄어쓰기와 기호를 쓸 수 없어요"
+        "keyword_start" -> "분류는 글자로 시작해요"
         "title_empty" -> "타이틀을 입력해주세요"
         "title_long" -> "타이틀은 40자까지예요"
         "key_duplicate" -> "같은 키 이름이 두 번 있어요"
@@ -130,7 +131,7 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "not_owner" -> "내 기록만 고칠 수 있어요"
     "too_many" -> "기록이 너무 많아 한 번에 지울 수 없어요(500개까지)"
     "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
-    "rename_unavailable" -> "예시 모드에서는 종류·타이틀을 바꿀 수 없어요"
+    "rename_unavailable" -> "예시 모드에서는 분류·타이틀을 바꿀 수 없어요"
     "share_viewer" -> "보기 권한이라 기록을 쓸 수 없어요"
     "share_unavailable" -> "예시 모드에서는 공유할 수 없어요. 로그인해 주세요"
     "user_missing" -> "그 닉네임을 찾지 못했어요"

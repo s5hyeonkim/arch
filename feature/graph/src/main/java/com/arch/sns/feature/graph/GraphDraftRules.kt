@@ -82,11 +82,11 @@ internal object GraphDraftRules {
 
     private fun BlockProblem.toUi(d: EditDraft): Pair<String?, String> = when (this) {
         is BlockProblem.Keyword -> "@" to when (error) {
-            NameError.Empty -> "종류를 입력해주세요"
-            NameError.BadStart -> "종류는 글자로 시작해요"
-            NameError.BadChar -> "종류에는 띄어쓰기와 기호를 쓸 수 없어요"
-            NameError.TooLong -> "종류는 20자까지예요"
-            NameError.OnlyDigits -> "종류는 글자로 시작해요"
+            NameError.Empty -> "분류를 입력해주세요"
+            NameError.BadStart -> "분류는 글자로 시작해요"
+            NameError.BadChar -> "분류에는 띄어쓰기와 기호를 쓸 수 없어요"
+            NameError.TooLong -> "분류는 20자까지예요"
+            NameError.OnlyDigits -> "분류는 글자로 시작해요"
         }
         BlockProblem.TitleMissing -> "title" to "타이틀을 입력해주세요"
         BlockProblem.TitleTooLong -> "title" to "타이틀은 40자까지예요"

@@ -138,7 +138,7 @@ internal fun fillFromPlace(rows: List<EditRow>, i: Int, slot: EditRow): List<Edi
 
 /**
  * 연결 화면 탭 하나(2026-11-11): 묶음(은하) 하나 또는 따로 떨어진 기록들. [key]는 묶음 핵(최상위 부모) 기록 id, 따로는 [FIELD_TAB].
- * 이름은 정한 이름([custom]) 또는 핵의 타이틀([auto]). 자동 이름끼리 겹치면 "타이틀 · 종류".
+ * 이름은 정한 이름([custom]) 또는 핵의 타이틀([auto]). 자동 이름끼리 겹치면 "타이틀 · 분류".
  */
 data class GraphTab(
     val key: String,
@@ -639,6 +639,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             updateEdit { it.copy(error = problem.second, errorKey = problem.first ?: PARENT_SLOT) }
             return
         }
+        // 단계 한도(2026-11-14): 상위를 바꾸면 이 기록의 하위까지 함께 내려간다.
+        val newParent = d.rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()
+        val oldParent = if (d.isNew) null else s.graph.byId[d.blockId]?.parentId
+        if ((d.isNew || newParent != oldParent) && com.arch.sns.core.domain.graph.GraphDepth.tooDeep(s.graph, d.blockId, newParent)) {
+            val max = com.arch.sns.core.domain.graph.GraphDepth.MAX
+            val withKids = !d.isNew && com.arch.sns.core.domain.graph.GraphDepth.heightOf(s.graph, d.blockId) > 1
+            updateEdit { it.copy(error = if (withKids) "하위 기록까지 옮기면 ${max}단계를 넘어요" else "더 아래로는 만들 수 없어요(${max}단계까지)", errorKey = PARENT_SLOT) }
+            return
+        }
         val fields = d.rows.filterNot { it.isEmptyPlaceSlot }.mapNotNull { r -> wireOf(r, s.graph) }
         // 종류·타이틀 바꾸기(2026-11-14): 같은 기록이 더 있으면 먼저 묻는다.
         val orig = if (d.isNew) null else s.graph.byId[d.blockId]
@@ -728,7 +737,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
         /** 서버 오류가 가리키는 칸(errorKey). 칸으로 정할 수 없는 서버 문제면 null(알림 창, 2026-11-10). */
         fun errorPlace(r: GraphWriteResult.Err, d: EditDraft): String? = when {
-            r.reason == "parent_cycle" -> PARENT_SLOT
+            r.reason == "parent_cycle" || r.reason == "too_deep" -> PARENT_SLOT
             r.reason != "invalid_block" -> null
             r.problem == "parent_many" -> PARENT_SLOT
             r.problem?.startsWith("keyword_") == true || r.key == "@" -> "@"

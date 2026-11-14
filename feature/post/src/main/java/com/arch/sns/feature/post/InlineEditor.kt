@@ -288,12 +288,12 @@ internal fun KeywordSearchList(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("@$keyword", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
-                Text("내 종류", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                Text("내 분류", fontSize = 11.sp, color = colors.onSurfaceVariant)
             }
         }
         if (trimmed.isEmpty() && matches.isEmpty()) {
             Text(
-                "종류를 치세요",
+                "분류를 치세요",
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -304,8 +304,8 @@ internal fun KeywordSearchList(
             Text(
                 text = when (nameError) {
                     com.arch.sns.core.domain.rules.NameError.BadStart -> "@ 뒤에는 글자가 와야 합니다"
-                    com.arch.sns.core.domain.rules.NameError.TooLong -> "종류는 20자까지예요"
-                    else -> "종류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
+                    com.arch.sns.core.domain.rules.NameError.TooLong -> "분류는 20자까지예요"
+                    else -> "분류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
                 },
                 fontSize = 12.sp,
                 color = colors.error,
@@ -478,13 +478,13 @@ internal fun inlineHeadWarning(body: String): String? {
         if (!line.startsWith("@") || line.startsWith("\\@")) continue
         if (!lines[i + 1].trimStart().startsWith("#")) continue
         val keyword = line.drop(1).takeWhile { !it.isWhitespace() && it != ':' }
-        if (keyword.isEmpty()) return "종류를 입력해주세요"
+        if (keyword.isEmpty()) return "분류를 입력해주세요"
         val error = com.arch.sns.core.domain.rules.Names.check(keyword) ?: continue
         return when (error) {
             com.arch.sns.core.domain.rules.NameError.BadStart -> "@ 뒤에는 글자가 와야 합니다"
-            com.arch.sns.core.domain.rules.NameError.TooLong -> "종류는 20자까지예요"
-            com.arch.sns.core.domain.rules.NameError.Empty -> "종류를 입력해주세요"
-            else -> "종류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
+            com.arch.sns.core.domain.rules.NameError.TooLong -> "분류는 20자까지예요"
+            com.arch.sns.core.domain.rules.NameError.Empty -> "분류를 입력해주세요"
+            else -> "분류에는 띄어쓰기와 # : / 같은 기호를 쓸 수 없어요"
         }
     }
     return null

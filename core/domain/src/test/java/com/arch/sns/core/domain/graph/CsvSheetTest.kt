@@ -19,7 +19,7 @@ class CsvSheetTest {
     fun readsHierarchyAndTypedColumns() {
         val sheet = CsvImport.read(CsvImport.SAMPLE, zone = seoul)
         assertEquals(null, sheet.error)
-        assertEquals(listOf("위스키", "분류", "지역", "증류소", "위스키명"), sheet.levels)
+        assertEquals(listOf("위스키", "계열", "지역", "증류소", "위스키명"), sheet.levels)
         assertEquals(listOf("text", "check", "percent", "number", "text", "check"), sheet.fields.map { it.kind })
         assertEquals(3, sheet.goodRows.size)
         val req = CsvImport.requests(sheet).single().first
@@ -47,8 +47,8 @@ class CsvSheetTest {
 
     @Test
     fun headerErrorsStopTheImport() {
-        assertEquals("첫 열은 @종류(예: @위스키)여야 해요", CsvImport.read("타이틀,가격\na,1").error)
-        assertEquals("@종류 열은 왼쪽에 모아 주세요", CsvImport.read("@a,x,@b\n1,2,3").error)
+        assertEquals("첫 열은 @분류(예: @위스키)여야 해요", CsvImport.read("타이틀,가격\na,1").error)
+        assertEquals("@분류 열은 왼쪽에 모아 주세요", CsvImport.read("@a,x,@b\n1,2,3").error)
         assertTrue(CsvImport.read("@a,x,x\n1,2,3").error!!.contains("두 번"))
         assertTrue(CsvImport.read("@a,a\n1,2").error!!.contains("같이"))
         assertTrue(CsvImport.read("@시 음\n1").error!!.contains("쓸 수 없어요"))
@@ -64,7 +64,7 @@ class CsvSheetTest {
         @Suppress("UNCHECKED_CAST")
         val rows = CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>
         assertEquals(listOf(mapOf("keyword" to "메모", "title" to "d")), rows[1]["path"])
-        assertEquals("2번째 줄: @종류 칸이 모두 비었어요", sheet.problems[0].message)
+        assertEquals("2번째 줄: @분류 칸이 모두 비었어요", sheet.problems[0].message)
     }
 
     @Test
@@ -79,7 +79,7 @@ class CsvSheetTest {
     fun previewCountsLikeTheServer() {
         val mine = listOf(
             GraphBlock("a", "위스키", "싱글 몰트"),
-            GraphBlock("b", "분류", "스카치", parentId = "a"),
+            GraphBlock("b", "계열", "스카치", parentId = "a"),
         )
         val p = CsvImport.preview(CsvImport.read(CsvImport.SAMPLE), mine)
         // 아일라·라프로익·10년·쿼터캐스크·스페이사이드·글렌파클라스·12년
