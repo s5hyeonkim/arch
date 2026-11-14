@@ -6,6 +6,9 @@ import { canAdd, canEditBlock, readShare } from "./share.js";
 import {
   allocateArchiveNos,
   hasParentCycle,
+  depthUnder,
+  heightOf,
+  MAX_DEPTH,
   keywordProblem,
   linkFieldProblem,
   parentIdOf,
@@ -185,6 +188,14 @@ export const republishBlock = callable({}, async (request) => {
   };
   if (await hasParentCycle(ref.id, parentIdOf(fields as never), parentOf)) {
     throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: ref.id }] });
+  }
+  // 단계 한도(2026-11-14): 상위를 바꾸면 이 기록 아래 하위까지 함께 내려간다.
+  const newParent = parentIdOf(fields as never);
+  if (newParent && newParent !== (snap.get("parentId") as string | null)) {
+    const childrenOf = async (id: string) => (await db.collection("blocks").where("parentId", "==", id).select().get()).docs.map((d) => d.id);
+    if (await depthUnder(newParent, parentOf) + await heightOf(ref.id, childrenOf) - 1 > MAX_DEPTH) {
+      throw fail("failed-precondition", "too_deep", { items: [{ blockId: ref.id }] });
+    }
   }
   const prevVersion = (snap.get("version") as number) ?? 1;
   const version = prevVersion + 1;
@@ -515,6 +526,9 @@ export const createBlock = callable({}, async (request) => {
   };
   if (await hasParentCycle(input.blockId, parentIdOf(fields), parentOf)) {
     throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: input.blockId }] });
+  }
+  if (await depthUnder(parentIdOf(fields), parentOf) > MAX_DEPTH) {
+    throw fail("failed-precondition", "too_deep", { items: [{ blockId: input.blockId }] });
   }
   const archiveNo = await allocateArchiveNos(db, uid, input.keyword, 1);
   const batch = db.batch();

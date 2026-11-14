@@ -39,6 +39,7 @@
 | `block_invalid` | `invalid-argument` | 블록 요청 모양이 틀림 | 블록 함수들 | |
 | `block_missing` | `not-found` | 블록이 없음 | 블록 함수들 | `block_invalid` |
 | `name_taken` | `already-exists` | 내 블록에 같은 키워드·타이틀이 있음 | publishPost, republishBlock, createBlock | |
+| `too_deep` | `failed-precondition` | 상위·하위가 8단계를 넘음(2026-11-14, `MAX_DEPTH`). 상위를 바꾸면 그 기록의 하위 높이까지 센다 | createBlock, republishBlock, publishPost | "더 아래로는 만들 수 없어요(8단계까지)" |
 | `parent_cycle` | `failed-precondition` | 상위를 따라 올라가면 이 블록이 다시 나옴(순환). 이번 글의 새 블록끼리도 검사 | publishPost, republishBlock, createBlock | "상위 블록이 이 블록의 하위예요" |
 | `block_unavailable` | `permission-denied` | 링크한 블록이 지워졌거나, 비공개이거나, 차단 관계 | publishPost | |
 | `not_owner` | `permission-denied` | 남의 글·블록·신고를 고치려 함 | 여러 함수 | |

@@ -352,6 +352,37 @@ export function parentIdOf(fields: PublishField[]): string | null {
  * 상위를 따라 올라가다 자기 자신을 만나면 순환이다. 50단계까지만 본다.
  * parentOf는 이번 요청의 블록이면 요청의 칸으로, 아니면 저장된 블록으로 상위 id를 돌려준다.
  */
+/** 상위·하위 단계 수 한도(2026-11-14, CSV 계층과 같게). 맨 위 기록이 1단계. */
+export const MAX_DEPTH = 8;
+
+/** [firstParent] 아래에 둘 기록의 단계(맨 위가 1). 순환이면 거기서 멈춘다. */
+export async function depthUnder(firstParent: string | null, parentOf: (id: string) => Promise<string | null>): Promise<number> {
+  const seen = new Set<string>();
+  let depth = 1;
+  let cur = firstParent;
+  while (cur && depth <= MAX_DEPTH + 1 && !seen.has(cur)) {
+    seen.add(cur);
+    depth++;
+    cur = await parentOf(cur);
+  }
+  return depth;
+}
+
+/** [blockId]부터 가장 깊은 하위까지 단계 수(자기만 있으면 1). MAX_DEPTH + 1에서 멈춘다. */
+export async function heightOf(blockId: string, childrenOf: (id: string) => Promise<string[]>): Promise<number> {
+  const seen = new Set<string>([blockId]);
+  let level = [blockId];
+  let height = 1;
+  while (height <= MAX_DEPTH) {
+    const next: string[] = [];
+    for (const id of level) for (const c of await childrenOf(id)) if (!seen.has(c)) { seen.add(c); next.push(c); }
+    if (next.length === 0) break;
+    height++;
+    level = next;
+  }
+  return height;
+}
+
 export async function hasParentCycle(
   blockId: string,
   firstParent: string | null,
@@ -542,6 +573,9 @@ export const publishPost = callable({}, async (request) => {
     for (const [id, fields] of inRequest) {
       if (await hasParentCycle(id, parentIdOf(fields), parentOf)) {
         throw fail("failed-precondition", "parent_cycle", { items: [{ blockId: id }] });
+      }
+      if (await depthUnder(parentIdOf(fields), parentOf) > MAX_DEPTH) {
+        throw fail("failed-precondition", "too_deep", { items: [{ blockId: id }] });
       }
     }
   }
