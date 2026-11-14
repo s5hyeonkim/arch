@@ -8,6 +8,29 @@ data class StatsPrefs(val roles: Map<FieldKey, Role> = emptyMap(), val methods: 
     /** 역할을 바꾸면 그 항목의 요약 방법은 지운다(새 역할의 기본으로). */
     fun withRole(key: FieldKey, role: Role): StatsPrefs = trimmed(copy(roles = roles - key + (key to role), methods = methods - key))
 
+    /**
+     * 요약 방법 고르기(2026-11-14): 화면에는 "더하는 값/평균 값"을 따로 묻지 않는다. 지금 역할이 더하는 값이나 평균 값일 때
+     * 합계를 고르면 더하는 값, 평균을 고르면 평균 값으로 기억한다(목표 대비·다른 분류에서 배우기가 이 역할을 쓴다).
+     * 나누는 값·목표 값은 요약 방법만 바꾼다.
+     */
+    fun pick(key: FieldKey, method: Method, current: Role): StatsPrefs {
+        val role = when {
+            current != Role.Sum && current != Role.Average -> null
+            method == Method.Sum -> Role.Sum
+            method == Method.Average -> Role.Average
+            else -> null
+        }
+        val p = if (role != null && role != current) copy(roles = roles - key + (key to role)) else this
+        return p.withMethod(key, method)
+    }
+
+    /**
+     * "이 항목은" 칸의 켜고 끄기: 나누는 기준 · 예산·목표 · 통계에서 빼기. 이미 그 역할이면 끄고 자료형 기본([RoleRules.byType])으로
+     * 적어 둔다(지우면 이름 사전이 다시 같은 역할로 짐작할 수 있어서).
+     */
+    fun toggle(key: FieldKey, role: Role, current: Role, kind: String): StatsPrefs =
+        if (current == role) withRole(key, RoleRules.byType(kind).takeIf { it != role } ?: Role.Average) else withRole(key, role)
+
     /** 고친 역할을 지워 처음(자동)으로. */
     fun withoutRole(key: FieldKey): StatsPrefs = copy(roles = roles - key, methods = methods - key)
 

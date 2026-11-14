@@ -82,6 +82,18 @@ class SummaryTest {
         // 모르는 이름·깨진 키는 건너뛴다
         assertEquals(StatsPrefs(), StatsPrefs.fromWire(mapOf("x" to "Sum", StatsPrefs.keyOf(a) to "Nope"), mapOf(1 to "Sum")))
         assertEquals(null, StatsPrefs.parseKey("a\n\n"))
+        // 합계·평균을 고르면 역할도 따라간다(더하는 값·평균 값일 때만)
+        val c = FieldKey("숙박", "박")
+        assertEquals(Role.Sum, StatsPrefs().pick(b, Method.Sum, Role.Average).roles[b])
+        assertEquals(Role.Average, StatsPrefs().pick(a, Method.Average, Role.Sum).roles[a])
+        assertEquals(null, StatsPrefs().pick(a, Method.Max, Role.Sum).roles[a])
+        assertEquals(null, StatsPrefs().pick(c, Method.Sum, Role.Divisor).roles[c])
+        assertEquals(Method.Sum, StatsPrefs().pick(c, Method.Sum, Role.Divisor).methods[c])
+        // 켜고 끄기: 끄면 자료형 기본으로 적어 둔다
+        assertEquals(Role.Divisor, StatsPrefs().toggle(b, Role.Divisor, Role.Average, "number").roles[b])
+        assertEquals(Role.Average, StatsPrefs().toggle(c, Role.Divisor, Role.Divisor, "number").roles[c])
+        assertEquals(Role.Sum, StatsPrefs().toggle(a, Role.Goal, Role.Goal, "money").roles[a])
+        assertEquals(Role.Count, StatsPrefs().toggle(c, Role.None, Role.None, "text").roles[c])
     }
 
     @Test
