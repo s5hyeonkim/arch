@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { importValue, planImport, readImport, sameTitle, type ExistingBlock } from "./importBlocks.js";
 
 const whisky = {
-  levels: ["위스키", "분류", "지역", "증류소", "위스키명"],
+  levels: ["위스키", "계열", "지역", "증류소", "위스키명"],
   fields: [
     { key: "캐스크", type: { kind: "text" } },
     { key: "NCF", type: { kind: "check" } },
@@ -21,7 +21,7 @@ test("가져오기: 같은 경로의 위 단계는 한 번만 만들고 마지�
   const plan = planImport(readImport(whisky), []);
   const titles = plan.blocks.map((b) => `${b.keyword}:${b.title}`);
   assert.deepEqual(titles, [
-    "위스키:싱글몰트", "분류:스카치", "지역:아일라", "증류소:라프로익", "위스키명:라프로익 10년",
+    "위스키:싱글몰트", "계열:스카치", "지역:아일라", "증류소:라프로익", "위스키명:라프로익 10년",
     "위스키명:라프로익 쿼터캐스크",
     "지역:스페이사이드", "증류소:글렌파클라스", "위스키명:글렌파클라스 12년",
   ]);
@@ -40,8 +40,8 @@ test("가져오기: 같은 경로의 위 단계는 한 번만 만들고 마지�
 test("가져오기: 이미 있는 내 기록은 같은 상위 아래일 때만 다시 쓴다", () => {
   const existing: ExistingBlock[] = [
     { id: "a", keyword: "위스키", title: "싱글 몰트", parentId: null, hasChildren: true },
-    { id: "b", keyword: "분류", title: "스카치", parentId: "a", hasChildren: false },
-    { id: "x", keyword: "분류", title: "스카치", parentId: "다른곳", hasChildren: true },
+    { id: "b", keyword: "계열", title: "스카치", parentId: "a", hasChildren: false },
+    { id: "x", keyword: "계열", title: "스카치", parentId: "다른곳", hasChildren: true },
     { id: "c", keyword: "위스키명", title: "글렌파클라스 12년", parentId: "zzz", hasChildren: false },
   ];
   const plan = planImport(readImport(whisky), existing);
