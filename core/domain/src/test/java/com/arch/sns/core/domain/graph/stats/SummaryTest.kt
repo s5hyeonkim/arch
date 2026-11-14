@@ -120,6 +120,28 @@ class SummaryTest {
     }
 
     @Test
+    fun spreadCalendarParent() {
+        val rows = Summary.rows(recs, zone = z).associateBy { it.field.key }
+        val cost = rows.getValue("숙박비").field
+        assertEquals("10만~18만 25%", Summary.value(recs, cost, Method.Spread, z)!!.text) // 같으면 앞 칸
+        val star = rows.getValue("별점").field
+        assertEquals("4점 50%", Summary.value(recs, star, Method.Spread, z)!!.text)
+        assertEquals(listOf(ChartTab.Trend, ChartTab.Distribution), Summary.tabs(cost, Method.Average, hasPrev = false))
+        // 달력: 기간 항목이 걸친 날
+        val cal = Summary.chart(ChartTab.Calendar, recs, emptyList(), rows.getValue("일정").field, range, z) as Chart.Calendar
+        assertEquals(1, cal.months.size)
+        assertEquals((1..4).toSet(), cal.months[0].marked)
+        assertEquals(5, cal.months[0].firstDow) // 2026-08-01 토요일
+        // 상위 기록별
+        val kids = recs.mapIndexed { i, b -> b.copy(parentId = if (i < 2) "p1" else "p2") }
+        val opts = Summary.groupOptions(kids, Summary.rows(kids, zone = z))
+        assertEquals(GroupBy.Parent, opts.first())
+        val g = Summary.groups(kids, GroupBy.Parent) { mapOf("p1" to "종로 2박", "p2" to "부산 1박")[it] }
+        assertEquals(listOf("부산 1박", "종로 2박"), g.map { it.first })
+        assertTrue(GroupBy.Parent !in Summary.groupOptions(recs, Summary.rows(recs, zone = z)))
+    }
+
+    @Test
     fun compactNumbers() {
         assertEquals("9,999", Summary.compact(9999.0))
         assertEquals("12.8만", Summary.compact(128000.0))

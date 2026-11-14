@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 
 /** 요약 방법. [label]은 화면 글자. */
 enum class Method(val label: String) {
-    Sum("합계"), Average("평균"), Min("최소"), Max("최대"), Median("중앙값"),
+    Sum("합계"), Average("평균"), Min("최소"), Max("최대"), Median("중앙값"), Spread("가장 많은 구간"),
     Top("가장 많음"), Distinct("서로 다른 값"), Filled("채운 비율"), ListAverage("평균 개수"),
     CheckRate("체크 비율"), CheckCount("체크 수"),
     TotalDays("총 일수"), AverageDays("평균 일수"), FirstLast("처음~마지막"), AverageGap("평균 간격"),
@@ -38,6 +38,8 @@ sealed interface GroupBy {
     object Title : GroupBy { override val label = "타이틀별" }
     object Keyword : GroupBy { override val label = "분류별" }
     object Region : GroupBy { override val label = "지역별" }
+    /** 바로 위 상위 기록(2026-11-14, 예: 종로 2박 · 부산 1박 아래 기록들을 상위마다). */
+    object Parent : GroupBy { override val label = "상위 기록별" }
     data class Field(val field: StatField) : GroupBy { override val label get() = "${field.key}별" }
 }
 
@@ -51,8 +53,8 @@ data class ExtraRow(val name: String, val method: String, val value: String)
 
 /** 펼친 그래프의 탭. */
 enum class ChartTab(val label: String) {
-    ByDate("날짜별"), Cumulative("쌓인 합계"), Compare("기간 비교"), Trend("값 변화"), Distribution("점수 분포"),
-    Share("비율"), ShareTrend("비율 변화"), CountStack("쌓인 횟수"), Days("일수"), SizeTrend("개수 변화"), GoalTrend("쓴 만큼"),
+    ByDate("날짜별"), Cumulative("쌓인 합계"), Compare("기간 비교"), Trend("값 변화"), Distribution("분포"),
+    Share("비율"), ShareTrend("비율 변화"), CountStack("쌓인 횟수"), Days("일수"), SizeTrend("개수 변화"), GoalTrend("쓴 만큼"), Calendar("달력"),
 }
 
 /** 그래프에 그릴 값. */
@@ -65,6 +67,10 @@ sealed interface Chart {
     data class Stack(val labels: List<String>, val names: List<String>, val bars: List<List<Int>>) : Chart
     /** 가로 막대(이름, 0~1, 오른쪽 글자). */
     data class Rows(val rows: List<Triple<String, Double, String>>) : Chart
+    /** 달력: 달마다 칸, [marked]는 기간에 든 날(1부터). [firstDow]는 1일의 요일(월 0 ~ 일 6). */
+    data class Calendar(val months: List<Month>) : Chart {
+        data class Month(val label: String, val days: Int, val firstDow: Int, val marked: Set<Int>)
+    }
     /** 기간 비교: 이전과 이번 합계 막대, 막대 안은 달마다 칸(이름, 값, 글자). [change]는 % 변화. */
     data class Compare(val prev: List<Triple<String, Double, String>>, val cur: List<Triple<String, Double, String>>, val prevText: String, val curText: String, val change: Int?) : Chart
 }
@@ -109,8 +115,8 @@ object Summary {
         role == Role.None -> emptyList()
         role == Role.Goal -> if (field.kind in numeric) listOf(Method.GoalProgress) else emptyList()
         field.kind in numeric ->
-            if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median)
-            else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Sum)
+            if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median, Method.Spread)
+            else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Spread, Method.Sum)
         field.kind == "check" -> listOf(Method.CheckRate, Method.CheckCount)
         field.kind == "items" -> listOf(Method.Top, Method.Distinct, Method.Filled, Method.ListAverage)
         field.kind == "text" -> listOf(Method.Top, Method.Distinct, Method.Filled)
@@ -144,6 +150,11 @@ object Summary {
                     else -> median(vs)
                 }
                 return SummaryValue(format(d, field, plain = method == Method.Sum), d, vs.size)
+            }
+            Method.Spread -> {
+                val bins = bins(records.mapNotNull { StatValues.number(it, field) }, field)
+                val top = bins.maxByOrNull { it.count }?.takeIf { it.count > 0 } ?: return null
+                return SummaryValue("${top.label} ${pct(top.share)}", top.share, bins.sumOf { it.count })
             }
             Method.Top, Method.Distinct -> {
                 val f = Series.relativeFrequency(records.mapNotNull { StatValues.values(it, field) })
@@ -280,6 +291,7 @@ object Summary {
 
     /** 묶을 수 있는 기준: 타이틀·분류(둘 이상일 때), 지역(있을 때), 세는 값 항목(값이 둘 이상이고 모두 다르지는 않을 때). */
     fun groupOptions(records: List<GraphBlock>, rows: List<SummaryRow>): List<GroupBy> = buildList {
+        if (records.mapNotNull { it.parentId }.toSet().size > 1) add(GroupBy.Parent)
         if (records.map { ConnectionGraph.normalize(it.title) }.toSet().size > 1) add(GroupBy.Title)
         if (records.map { it.keyword }.toSet().size > 1) add(GroupBy.Keyword)
         if (records.any { StatsPage.regionOf(it) != null }) add(GroupBy.Region)
@@ -298,7 +310,7 @@ object Summary {
     }
 
     /** 묶음들(기록 많은 순, 같으면 이름순, 모름은 맨 아래). 리스트 항목으로 묶으면 한 기록이 여러 묶음에 든다. */
-    fun groups(records: List<GraphBlock>, by: GroupBy): List<Pair<String, List<GraphBlock>>> {
+    fun groups(records: List<GraphBlock>, by: GroupBy, titleOf: (String) -> String? = { null }): List<Pair<String, List<GraphBlock>>> {
         val map = LinkedHashMap<String, MutableList<GraphBlock>>()
         val titles = HashMap<String, String>()
         for (b in records) {
@@ -306,6 +318,7 @@ object Summary {
                 GroupBy.Title -> listOf(ConnectionGraph.normalize(b.title).also { titles[it] = b.title })
                 GroupBy.Keyword -> listOf(b.keyword)
                 GroupBy.Region -> listOf(StatsPage.regionOf(b)?.city ?: UNKNOWN)
+                GroupBy.Parent -> listOf(b.parentId?.let { id -> "\u0000$id".also { titles[it] = titleOf(id) ?: UNKNOWN } } ?: UNKNOWN)
                 is GroupBy.Field -> StatValues.values(b, by.field)?.distinct() ?: listOf(UNKNOWN)
             }
             for (n in names) map.getOrPut(n) { mutableListOf() } += b
@@ -400,13 +413,33 @@ object Summary {
     /** 요약 방법에 맞는 그래프 탭(첫 번째가 기본, 3개까지). [hasPrev]는 이전 기간과 비교할 수 있나. */
     fun tabs(field: StatField, method: Method, hasPrev: Boolean): List<ChartTab> = when (method) {
         Method.Sum -> listOfNotNull(ChartTab.ByDate, ChartTab.Cumulative, ChartTab.Compare.takeIf { hasPrev })
-        Method.Average, Method.Min, Method.Max, Method.Median -> listOfNotNull(ChartTab.Trend, ChartTab.Distribution.takeIf { field.kind == "score" })
+        Method.Average, Method.Min, Method.Max, Method.Median -> listOf(ChartTab.Trend, ChartTab.Distribution)
+        Method.Spread -> listOf(ChartTab.Distribution, ChartTab.Trend)
         Method.Top, Method.Distinct, Method.Filled -> listOf(ChartTab.Share, ChartTab.ShareTrend, ChartTab.CountStack)
         Method.ListAverage -> listOf(ChartTab.SizeTrend, ChartTab.Share)
         Method.CheckRate, Method.CheckCount -> listOf(ChartTab.ShareTrend)
-        Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap -> listOf(ChartTab.Days)
+        Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap -> listOf(ChartTab.Calendar, ChartTab.Days)
         Method.GoalProgress -> listOf(ChartTab.GoalTrend)
         Method.TopRegion, Method.Regions -> listOf(ChartTab.Share)
+    }
+
+    /**
+     * 분포 칸: 점수는 만점에 맞춘 칸([Series.distribution]), 그 밖의 숫자는 최소~최대를 5칸으로(값이 모두 같으면 한 칸).
+     */
+    fun bins(values: List<Double>, field: StatField): List<DistBin> {
+        if (values.isEmpty()) return emptyList()
+        if (field.kind == "score") return Series.distribution(values, field.unit.toIntOrNull() ?: 5)
+        val lo = values.min(); val hi = values.max()
+        fun label(a: Double, b: Double) = if (field.kind == "money") "${compact(a)}~${compact(b)}" else "${trim1(a)}~${trim1(b)}"
+        if (hi <= lo) return listOf(DistBin(format(lo, field, plain = true), lo, hi, values.size, 100.0))
+        val n = 5
+        val step = (hi - lo) / n
+        val counts = IntArray(n)
+        for (v in values) counts[((v - lo) / step).toInt().coerceIn(0, n - 1)]++
+        return (0 until n).map { k ->
+            val a = lo + step * k; val b = if (k == n - 1) hi else lo + step * (k + 1)
+            DistBin(label(a, b), a, b, counts[k], counts[k] * 100.0 / values.size)
+        }
     }
 
     private fun sums(records: List<GraphBlock>, field: StatField, buckets: List<Bucket>): List<Double> {
@@ -473,8 +506,26 @@ object Summary {
                 if (vs.all { it == null }) null else Chart.Lines(labels, listOf(field.key), listOf(vs), vs.lastOrNull { it != null }?.let { format(it, field) }.orEmpty())
             }
             ChartTab.Distribution -> {
-                val bins = Series.distribution(records.mapNotNull { StatValues.number(it, field) }, field.unit.toIntOrNull() ?: 5)
-                Chart.Bars(bins.map { it.label }, bins.map { it.count.toDouble() }, bins.map { "${it.count}" })
+                val bins = bins(records.mapNotNull { StatValues.number(it, field) }, field)
+                if (bins.isEmpty()) null else Chart.Bars(bins.map { it.label }, bins.map { it.count.toDouble() }, bins.map { "${it.count}" })
+            }
+            ChartTab.Calendar -> {
+                // 기간 항목이 걸친 날을 달력에(고른 기간 안, 최근 3달까지).
+                val days = HashSet<java.time.LocalDate>()
+                for (b in records) {
+                    val p = StatValues.period(b, field)?.let { Series.periodDays(it, zone) } ?: continue
+                    var d = java.time.Instant.ofEpochMilli(p.start).atZone(zone).toLocalDate()
+                    repeat(p.days.coerceAtMost(366)) { days += d; d = d.plusDays(1) }
+                }
+                if (days.isEmpty()) return null
+                val months = days.map { java.time.YearMonth.from(it) }.toSortedSet().toList().takeLast(3)
+                Chart.Calendar(months.map { ym ->
+                    Chart.Calendar.Month(
+                        if (months.first().year != months.last().year || ym.year != java.time.LocalDate.now(zone).year) "${ym.year}년 ${ym.monthValue}월" else "${ym.monthValue}월",
+                        ym.lengthOfMonth(), ym.atDay(1).dayOfWeek.value - 1,
+                        days.filter { java.time.YearMonth.from(it) == ym }.map { it.dayOfMonth }.toSet(),
+                    )
+                })
             }
             ChartTab.Share -> {
                 if (field.kind == "place") {
