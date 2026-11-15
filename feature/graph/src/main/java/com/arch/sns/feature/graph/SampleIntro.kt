@@ -37,7 +37,7 @@ import com.arch.sns.core.domain.graph.GraphBlock
 /*
  * 예시 기록 안내(2026-11-10). 가입하면 서버가 넣어 준 여행 예시 기록(id가 `sample_`로 시작)이 있고
  * 이 기기에서 아직 안내를 본 적이 없으면, 연결 화면에 들어오자마자 설명 카드를 먼저 띄운다.
- * "예시 보기"를 누르면 예시의 맨 위 기록(2025 서울)을 원자 보기로 연다. "건너뛰기"는 그냥 닫는다. 둘 다 다시 띄우지 않는다.
+ * "예시 보기"를 누르면 예시의 맨 위 기록(국내여행 · 서울)을 원자 보기로 연다. "건너뛰기"는 그냥 닫는다. 둘 다 다시 띄우지 않는다.
  */
 
 private const val PREFS = "arch_graph"
@@ -81,7 +81,7 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
             Spacer(Modifier.height(14.dp))
             IntroRow("@", "분류 · 타이틀 · 상위", "기록 하나를 세 칸으로 나눠 적어요")
             KindTitleTable()
-            IntroRow("↳", "상위 · 하위", "2025 서울 › 종로 2박 › 맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 하나의 기록 모음이 돼요")
+            IntroRow("↳", "상위 · 하위", "서울 › 종로 › 숙박·맛집·명소. 상위를 고르면 그 기록의 하위가 되고, 상위·하위로 이어진 기록이 하나의 기록 모음이 돼요")
             IntroRow("→", "기록 링크", "경복궁이 \"근처 맛집\"으로 광장시장 빈대떡을 가리켜요. 상위처럼 속하는 게 아니라 옆으로 이어져서, 이름을 붙이고 여러 개 가리킬 수 있어요. 기록 모음은 합치지 않아요")
             IntroRow("≡", "같은 기록", "광장시장 빈대떡을 두 번 기록하면 시간순으로 이어지고 통계가 생겨요")
             Spacer(Modifier.height(16.dp))
@@ -95,7 +95,7 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
 
 /**
  * 종류·타이틀·상위를 한 표로(2026-11-11 다시 정리). 줄마다 칸 하나: 칸 이름 · 뜻 · 예.
- * 예는 한 기록(맛집 · 광장시장 빈대떡, 상위 종로 2박)으로 이어 읽히게 한다. 빈 칸은 두지 않는다.
+ * 예는 한 기록(맛집 · 광장시장 빈대떡, 상위 종로)으로 이어 읽히게 한다. 빈 칸은 두지 않는다.
  */
 @Composable
 private fun KindTitleTable() {
@@ -103,7 +103,7 @@ private fun KindTitleTable() {
     val rows = listOf(
         Triple("분류", "무엇에 대한 기록", "맛집"),
         Triple("타이틀", "그 분류 안의 분류", "광장시장 빈대떡"),
-        Triple("상위", "이 기록이 속한 부모 기록", "종로 2박"),
+        Triple("상위", "이 기록이 속한 부모 기록", "종로"),
     )
     Column(
         Modifier.padding(top = 4.dp, bottom = 6.dp).fillMaxWidth()

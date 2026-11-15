@@ -6,8 +6,8 @@ import { parentIdOf } from "./publishPost.js";
 test("예시 블록: 조부모 → 부모 → 자식, 같은 기록 2번, 블록 링크", () => {
   const blocks = sampleBlocks("u1");
   const byId = new Map(blocks.map((b) => [b.id, b]));
-  const japan = blocks.find((b) => b.title === "2025 서울")!;
-  const kyoto = blocks.find((b) => b.title === "종로 2박")!;
+  const japan = blocks.find((b) => b.title === "서울")!;
+  const kyoto = blocks.find((b) => b.title === "종로")!;
   assert.equal(parentIdOf(japan.fields), null);
   assert.equal(parentIdOf(kyoto.fields), japan.id);
   const ramen = blocks.filter((b) => b.keyword === "맛집" && b.title === "광장시장 빈대떡");

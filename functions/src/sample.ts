@@ -5,9 +5,9 @@ import { allocateArchiveNos, parentIdOf, writeTemplate, type PublishField } from
  * 가입하면 넣어 주는 여행 예시 블록(2026-11-10). 상위·하위·블록 링크·같은 기록을 한 번에 익히게 한다.
  * 비공개, 따로 표시하지 않는 보통 블록이라 사용자가 하나씩 고치거나 지운다.
  *
- * 여행 · 2025 서울 (조부모)
- *  └ 여행 · 종로 2박 (부모)
- *     ├ 숙박 · 북촌 한옥 스테이 (숙박비, 박: 하위 기록 통계의 쓴 돈, 2026-11-11)
+ * 국내여행 · 서울 (조부모, 기간은 항목에. 날짜는 타이틀에 넣지 않는다)
+ *  └ 지역 · 종로 (부모, 2026-11-16 여행 · 종로 2박에서 바꿈)
+ *     ├ 숙박 · 북촌한옥스테이 (숙박비, 박: 하위 기록 통계의 쓴 돈)
  *     ├ 맛집 · 광장시장 빈대떡 (같은 기록 2번: 3주 전, 이틀 전)
  *     └ 명소 · 경복궁 (블록 링크 → 최근 광장시장 빈대떡)
  * 쓴 돈은 통화 항목(숙박비, 가격, 입장료)으로 남기고, 예산 같은 계획 금액은 넣지 않는다(통계가 모두 더하므로).
@@ -37,38 +37,38 @@ const ref = (kind: "parent" | "block", key: string, uid: string, b: { id: string
 export function sampleBlocks(uid: string): SampleBlock[] {
   const id = (name: string) => `sample_${uid}_${name}`;
   // id 이름(japan, kyoto …)은 처음 넣을 때 정한 것이라 그대로 둔다(이미 받은 계정에서 다시 넣지 않게).
-  const seoul = { id: id("japan"), keyword: "여행", title: "2025 서울" };
-  const jongno = { id: id("kyoto"), keyword: "여행", title: "종로 2박" };
+  const seoul = { id: id("japan"), keyword: "국내여행", title: "서울" };
+  const jongno = { id: id("kyoto"), keyword: "지역", title: "종로" };
   const food1 = { id: id("ramen1"), keyword: "맛집", title: "광장시장 빈대떡" };
   const food2 = { id: id("ramen2"), keyword: "맛집", title: "광장시장 빈대떡" };
   const palace = { id: id("inari"), keyword: "명소", title: "경복궁" };
-  const stay = { id: id("stay"), keyword: "숙박", title: "북촌 한옥 스테이" };
+  const stay = { id: id("stay"), keyword: "숙박", title: "북촌한옥스테이" };
   return [
     { ...seoul, daysAgo: 30, fields: [period("기간", "2025/04/03~2025/04/05"), items("동행", ["친구 2명"])] },
     {
       ...jongno,
       daysAgo: 29,
-      fields: [ref("parent", "여행", uid, seoul), text("숙소", "북촌 한옥 스테이")],
+      fields: [ref("parent", "국내여행", uid, seoul)],
     },
     {
       ...stay,
       daysAgo: 29,
-      fields: [ref("parent", "여행", uid, jongno), text("이름", "북촌 한옥 스테이"), money("숙박비", "KRW", 240000), num("박", 2)],
+      fields: [ref("parent", "지역", uid, jongno), text("이름", "북촌한옥스테이"), money("숙박비", "KRW", 240000), num("박", 2)],
     },
     {
       ...food1,
       daysAgo: 21,
-      fields: [ref("parent", "여행", uid, jongno), items("메뉴", ["녹두 빈대떡", "막걸리"]), money("가격", "KRW", 12000), num("점수", 4)],
+      fields: [ref("parent", "지역", uid, jongno), items("메뉴", ["녹두 빈대떡", "막걸리"]), money("가격", "KRW", 12000), num("점수", 4)],
     },
     {
       ...food2,
       daysAgo: 2,
-      fields: [ref("parent", "여행", uid, jongno), items("메뉴", ["녹두 빈대떡", "고기 완자"]), money("가격", "KRW", 15000), num("점수", 5)],
+      fields: [ref("parent", "지역", uid, jongno), items("메뉴", ["녹두 빈대떡", "고기 완자"]), money("가격", "KRW", 15000), num("점수", 5)],
     },
     {
       ...palace,
       daysAgo: 20,
-      fields: [ref("parent", "여행", uid, jongno), money("입장료", "KRW", 3000), ref("block", "근처 맛집", uid, food2), text("메모", "아침 일찍 가면 한산해요")],
+      fields: [ref("parent", "지역", uid, jongno), money("입장료", "KRW", 3000), ref("block", "근처 맛집", uid, food2), text("메모", "아침 일찍 가면 한산해요")],
     },
   ];
 }
