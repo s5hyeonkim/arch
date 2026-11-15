@@ -38,7 +38,8 @@ class ConnectionGraphTest {
         // 2026-11-11: 묶음은 상위·하위 나무만. 링크(봉골레 → 시음, 후기 인상파 → 모네)는 묶음을 합치지 않는다.
         val g = ConnectionGraph(laphroaig)
         assertEquals(2, g.galaxies.size)
-        assertEquals(setOf("d", "w", "t1", "t2", "p"), g.galaxies[0].blocks.map { it.id }.toSet())
+        // 2026-11-15: 같은 기록(t1, t2)은 최근 것(t2) 하나로 접힌다.
+        assertEquals(setOf("d", "w", "t2", "p"), g.galaxies[0].blocks.map { it.id }.toSet())
         assertTrue(g.galaxies[1].isField)
         assertEquals(setOf("v", "e1", "e2", "x"), g.galaxies[1].blocks.map { it.id }.toSet())
         assertTrue(g.sameGalaxy("t1", "d"))
@@ -50,7 +51,7 @@ class ConnectionGraphTest {
     fun cloudsAreKeywordsInsideAGalaxy() {
         val g = ConnectionGraph(laphroaig)
         val clouds = g.galaxies[0].clouds
-        assertEquals("시음", clouds.first().keyword) // 블록 수가 가장 많은 구름
+        assertEquals("구매", clouds.first().keyword) // 블록 수가 같으면 이름순(같은 기록은 하나로 세서 시음도 1)
         // 최상위 부모(증류소)는 구름이 아니라 은하 핵(2026-11-10).
         assertEquals("증류소", g.galaxies[0].core?.keyword)
         assertEquals(setOf("위스키", "시음", "구매"), clouds.map { it.keyword }.toSet())
@@ -132,7 +133,8 @@ class ConnectionGraphTest {
         val b2 = GraphLayout(ConnectionGraph(laphroaig))
         assertEquals(a.position("t1", 0f), b2.position("t1", 0f))
         assertTrue(a.position("t1", 0f) != a.position("t1", 10f))
-        assertEquals(a.blocks.keys, laphroaig.map { it.id }.toSet())
+        assertEquals(a.position("t2", 3f), a.position("t1", 3f)) // 접힌 기록은 대표 자리
+        assertEquals(a.blocks.keys, laphroaig.map { it.id }.toSet() - "t1")
         // 은하는 서로 겹치지 않는다
         val gs = a.galaxies
         for (i in gs.indices) for (j in i + 1 until gs.size) {
@@ -164,5 +166,33 @@ class ConnectionGraphTest {
         assertEquals(listOf("수면", "수유"), g.keywordTitles("@수").map { it.first })
         assertEquals(emptyList<Any>(), g.keywordTitles("수"))
         assertEquals(emptyList<Any>(), g.keywordTitles("@"))
+    }
+
+    @Test
+    fun sameRecordsNeedSameParentAndFoldIntoLatest() {
+        // 2026-11-15: 같은 기록은 분류 + 타이틀 + 상위. 상위가 다르면 다른 기록, 같은 기록은 우주 보기에서 최근 것 하나로.
+        val g = ConnectionGraph(
+            listOf(
+                b("s25", "여행", "2025 서울"),
+                b("b26", "여행", "2026 부산"),
+                b("m1", "맛집", "빈대떡", parent = "s25", created = 1),
+                b("m2", "맛집", "빈 대떡", parent = "s25", created = 3),
+                b("m3", "맛집", "빈대떡", parent = "b26", created = 2),
+                b("c1", "메모", "줄", parent = "m1", created = 4),
+            ),
+        )
+        assertEquals(listOf("m1", "m2"), g.sameRecords(g.byId.getValue("m1")).map { it.id })
+        assertTrue(g.sameRecords(g.byId.getValue("m3")).isEmpty())
+        assertEquals("m2", g.repOf("m1"))
+        assertTrue(g.isFolded(g.byId.getValue("m1")))
+        assertEquals(2, g.recordCount(g.byId.getValue("m2")))
+        val drawn = g.galaxies.flatMap { it.blocks }.map { it.id }
+        assertTrue("m1" !in drawn && "m2" in drawn && "m3" in drawn)
+        assertEquals(g.galaxyOf["m2"], g.galaxyOf["m1"])
+        assertEquals("m2", g.sameRecordOf("맛집", "빈대떡", "s25")?.id)
+        assertEquals("m3", g.sameRecordOf("맛집", "빈대떡", "b26")?.id)
+        assertEquals(null, g.sameRecordOf("맛집", "빈대떡", null))
+        val titles = g.keywordTitles("맛집").single().second
+        assertEquals(listOf("2025 서울" to 2, "2026 부산" to 1), titles.map { it.parentTitle to it.count })
     }
 }

@@ -133,7 +133,8 @@ class GraphLayout(
 
     /** 시간 t(초)의 블록 자리. 껍질이 통째로 돈다(한 바퀴 shellPeriod × n 초). */
     fun position(id: String, t: Float): Pair<Float, Float>? {
-        val p = blocks[id] ?: return null
+        // 같은 기록으로 접힌 기록은 대표 점 자리(2026-11-15).
+        val p = blocks[id] ?: blocks[graph.repOf(id)] ?: return null
         val (cx, cy) = cloudCenter(p.galaxy, p.cloud, t)
         val a = p.baseAngle + t * 2 * PI.toFloat() / (shellPeriod * p.shell)
         return (cx + cos(a) * p.orbit) to (cy + sin(a) * p.orbit)
