@@ -195,4 +195,26 @@ class ConnectionGraphTest {
         val titles = g.keywordTitles("맛집").single().second
         assertEquals(listOf("2025 서울" to 2, "2026 부산" to 1), titles.map { it.parentTitle to it.count })
     }
+
+    @Test
+    fun omniRanksCurrentGroupThenOthersThenValues() {
+        val g = ConnectionGraph(
+            listOf(
+                b("s", "여행", "2025 서울"),
+                b("m1", "맛집", "빈대떡", parent = "s", created = 1),
+                b("m2", "맛집", "빈대떡", parent = "s", created = 5),
+                b("m3", "맛집", "빈대떡집 별관", parent = "s", created = 9),
+                b("x", "맛집", "부산 빈대떡", created = 7),
+                b("y", "메모", "장보기", fields = listOf(GraphField("살 것", "빈대떡 가루")), created = 8),
+            ),
+        )
+        val r = Omni.search(g, "빈대떡", tab = setOf("s", "m1", "m2", "m3"))
+        assertEquals(listOf("m2" to 2, "m3" to 1), r.here.map { it.block.id to it.count }) // 똑같음이 앞이 같음보다 먼저, 같은 기록은 한 줄
+        assertEquals(listOf("x"), r.far.map { it.block.id })
+        assertEquals(listOf("y"), r.values.map { it.block.id })
+        assertEquals("m2", r.first?.block?.id)
+        assertTrue(Omni.search(g, " ").isEmpty)
+        assertEquals(listOf("b", "a"), Omni.addRecent(listOf("a", "b"), " b "))
+        assertEquals(5, Omni.addRecent(listOf("1", "2", "3", "4", "5"), "6").size)
+    }
 }
