@@ -130,13 +130,23 @@ class SummaryTest {
         assertEquals(1, cal.months.size)
         assertEquals((1..4).toSet(), cal.months[0].marked)
         assertEquals(5, cal.months[0].firstDow) // 2026-08-01 토요일
-        // 상위 기록별
-        val kids = recs.mapIndexed { i, b -> b.copy(parentId = if (i < 2) "p1" else "p2") }
-        val opts = Summary.groupOptions(kids, Summary.rows(kids, zone = z))
-        assertEquals(GroupBy.Parent, opts.first())
-        val g = Summary.groups(kids, GroupBy.Parent) { mapOf("p1" to "종로 2박", "p2" to "부산 1박")[it] }
-        assertEquals(listOf("부산 1박", "종로 2박"), g.map { it.first })
-        assertTrue(GroupBy.Parent !in Summary.groupOptions(recs, Summary.rows(recs, zone = z)))
+        // 하위 기록끼리: 여름휴가 → 종로 2박(a, b) · 부산 1박(c, d)
+        val jongno = GraphBlock(id = "j", keyword = "여행", title = "종로 2박")
+        val busan = GraphBlock(id = "s", keyword = "여행", title = "부산 1박")
+        val branch = mapOf("a" to jongno, "b" to jongno, "c" to busan, "d" to busan)
+        val rows2 = Summary.rows(recs, zone = z)
+        val opts = Summary.groupOptions(recs, rows2) { branch[it.id] }
+        assertEquals(GroupBy.Children, opts.first())
+        assertTrue(GroupBy.Children !in Summary.groupOptions(recs, rows2))
+        assertTrue(GroupBy.Children !in Summary.groupOptions(recs, rows2) { if (it.id == "a") jongno else busan.takeIf { _ -> it.id == "c" } })
+        val g = Summary.groups(recs, GroupBy.Children) { branch[it.id] }
+        assertEquals(listOf("부산 1박", "종로 2박"), g.map { it.first }.sorted())
+        val t = Summary.compare(g, rows2, zone = z)!!
+        assertEquals(2, t.names.size)
+        val ci = t.rows.indexOfFirst { it.first.field.key == "숙박비" }
+        assertEquals("64만 원", t.rows[ci].second[t.names.indexOf("종로 2박")]!!.text)
+        assertEquals(t.names.indexOf("종로 2박"), t.best(ci))
+        assertTrue(t.rows.none { it.first.field.kind == "text" })
     }
 
     @Test
