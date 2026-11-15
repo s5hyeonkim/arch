@@ -238,7 +238,7 @@ class ConnectionGraphTest {
 
     @Test
     fun orbitLayoutPutsChildrenAroundTheirParent() {
-        // 2026-11-16: 핵이 있는 은하는 상위 둘레를 하위가 돈다. 3단계까지 고리, 4단계부터 먼지.
+        // 2026-11-16: 핵이 있는 은하는 상위 둘레를 하위가 돈다. 손자(2단계)까지 고리, 3단계부터 손자 곁 먼지.
         val g = ConnectionGraph(
             listOf(
                 b("s", "국내여행", "서울"),
@@ -253,10 +253,11 @@ class ConnectionGraphTest {
         assertEquals(true, l.blocks.getValue("s").core)
         assertEquals("s", l.blocks.getValue("j").parent)
         assertEquals("j", l.blocks.getValue("m2").parent)
-        // 접힌 m1의 하위도 대표 m2 둘레
+        assertEquals(2, l.blocks.getValue("m2").depth)
+        // 3단계부터 먼지: 접힌 m1의 하위 x와 그 아래 y 모두 대표 m2 곁
+        assertTrue(l.blocks.getValue("x").dust && l.blocks.getValue("y").dust)
         assertEquals("m2", l.blocks.getValue("x").parent)
-        assertTrue(l.blocks.getValue("y").dust)
-        assertEquals("x", l.blocks.getValue("y").parent)
+        assertEquals("m2", l.blocks.getValue("y").parent)
         // 하위는 상위에서 고리 반지름만큼 떨어져 있다
         val (sx, sy) = l.position("j", 7f)!!
         val (mx, my) = l.position("m2", 7f)!!
