@@ -7,6 +7,7 @@ export { publishPost } from "./publishPost.js";
 export { deletePost } from "./deletePost.js";
 export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt, renameRecord } from "./blockOps.js";
 export { importBlocks } from "./importBlocks.js";
+export { seedSamples } from "./sample.js";
 export { inviteToShare, respondShare, cancelShareInvite, setShareRole, removeShareMember, leaveShare, endShare } from "./share.js";
 export { updateProfile, requestAccountDeletion, restoreAccount } from "./account.js";
 export { dailyCleanup } from "./cleanup.js";

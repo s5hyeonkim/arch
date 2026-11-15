@@ -217,4 +217,22 @@ class ConnectionGraphTest {
         assertEquals(listOf("b", "a"), Omni.addRecent(listOf("a", "b"), " b "))
         assertEquals(5, Omni.addRecent(listOf("1", "2", "3", "4", "5"), "6").size)
     }
+
+    @Test
+    fun memoListIsRecentFirstWithSameRecordsFolded() {
+        val g = ConnectionGraph(
+            listOf(
+                b("s", "국내여행", "서울", updated = 1),
+                b("j", "지역", "종로", parent = "s", updated = 2),
+                b("m1", "맛집", "빈대떡", parent = "j", created = 3, updated = 3),
+                b("m2", "맛집", "빈대떡", parent = "j", created = 9, updated = 9),
+                b("p", "명소", "경복궁", parent = "j", updated = 5),
+            ),
+        )
+        val rows = MemoList.rows(g)
+        assertEquals(listOf("m2", "p", "j", "s"), rows.map { it.block.id })
+        assertEquals(2, rows.first().count)
+        assertEquals(listOf("서울", "종로"), rows.first().path)
+        assertEquals(listOf("p"), MemoList.rows(g, setOf("p")).map { it.block.id })
+    }
 }

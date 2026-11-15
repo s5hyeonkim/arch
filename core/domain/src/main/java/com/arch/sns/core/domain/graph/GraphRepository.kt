@@ -91,6 +91,9 @@ interface GraphRepository {
 
     /** CSV 가져오기 한 번(importBlocks, 2026-11-13). [body]는 [CsvImport.requests]의 요청 하나(200줄까지). 기기 모드는 못 한다. */
     suspend fun importRows(body: Map<String, Any?>): GraphImportResult = GraphImportResult.Err("import_unavailable")
+
+    /** 관심사 예시 넣기(seedSamples, 2026-11-16). [sets]는 관심사 키(travel, food, baby, book, run, home). Ok의 blockId는 처음 고른 관심사의 맨 위 기록. */
+    suspend fun seedSamples(sets: List<String>): GraphWriteResult = GraphWriteResult.Err("seed_unavailable")
 }
 
 sealed interface GraphImportResult {

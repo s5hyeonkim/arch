@@ -1,6 +1,5 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { type FunctionsErrorCode } from "firebase-functions/v2/https";
-import { seedSampleBlocks } from "./sample.js";
 import { fail, REGION, requireUid, callable } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
@@ -79,7 +78,7 @@ export const createProfile = callable({}, async (request) => {
   const metaRef = userRef.collection("private").doc("meta");
   const handleRef = db.collection("handles").doc(handle);
 
-  let created = false;
+
   const result = await db.runTransaction(async (tx) => {
     const user = await tx.get(userRef);
     const taken = await tx.get(handleRef);
@@ -112,16 +111,8 @@ export const createProfile = callable({}, async (request) => {
       handleChangedAt: null, // 가입 직후에도 아이디를 한 번 바꿀 수 있게. 30일은 첫 변경부터 센다.
       deleteRequestedAt: null,
     });
-    created = true;
     return { uid, handle };
   });
-  // 처음 가입이면 여행 예시 블록을 넣어 준다(2026-11-10). 실패해도 가입은 그대로.
-  if (created) {
-    try {
-      await seedSampleBlocks(db, uid);
-    } catch (e) {
-      console.error("seedSampleBlocks", uid, e);
-    }
-  }
+  // 예시 기록은 가입 뒤 연결 화면에서 관심사를 고르면 넣는다(2026-11-16, seedSamples). 예전엔 여기서 여행 예시를 넣었다.
   return result;
 });
