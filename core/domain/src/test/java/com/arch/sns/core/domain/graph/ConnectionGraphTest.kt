@@ -235,4 +235,33 @@ class ConnectionGraphTest {
         assertEquals(listOf("서울", "종로"), rows.first().path)
         assertEquals(listOf("p"), MemoList.rows(g, setOf("p")).map { it.block.id })
     }
+
+    @Test
+    fun orbitLayoutPutsChildrenAroundTheirParent() {
+        // 2026-11-16: 핵이 있는 은하는 상위 둘레를 하위가 돈다. 3단계까지 고리, 4단계부터 먼지.
+        val g = ConnectionGraph(
+            listOf(
+                b("s", "국내여행", "서울"),
+                b("j", "지역", "종로", parent = "s"),
+                b("m1", "맛집", "빈대떡", parent = "j", created = 1),
+                b("m2", "맛집", "빈대떡", parent = "j", created = 2),
+                b("x", "메뉴", "녹두", parent = "m1"),
+                b("y", "메모", "줄", parent = "x"),
+            ),
+        )
+        val l = GraphLayout(g)
+        assertEquals(true, l.blocks.getValue("s").core)
+        assertEquals("s", l.blocks.getValue("j").parent)
+        assertEquals("j", l.blocks.getValue("m2").parent)
+        // 접힌 m1의 하위도 대표 m2 둘레
+        assertEquals("m2", l.blocks.getValue("x").parent)
+        assertTrue(l.blocks.getValue("y").dust)
+        assertEquals("x", l.blocks.getValue("y").parent)
+        // 하위는 상위에서 고리 반지름만큼 떨어져 있다
+        val (sx, sy) = l.position("j", 7f)!!
+        val (mx, my) = l.position("m2", 7f)!!
+        assertTrue(kotlin.math.abs(l.blocks.getValue("m2").orbit - kotlin.math.hypot(mx - sx, my - sy)) < 0.01f)
+        assertTrue(l.rings.any { it.center == "s" } && l.rings.any { it.center == "j" })
+        assertEquals(GraphLayout(ConnectionGraph(g.blocks)).position("x", 3f), l.position("x", 3f))
+    }
 }

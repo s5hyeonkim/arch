@@ -40,19 +40,36 @@ class GraphLayout(
         val orbit: Float,
         /** 은하 핵(최상위 부모). 은하 가운데에 크게. */
         val core: Boolean = false,
+        /** 궤도 배치(2026-11-16)에서 이 기록이 도는 중심 기록(상위). null이면 구름 가운데를 돈다. */
+        val parent: String? = null,
+        /** 궤도 깊이(핵의 하위 1, 손자 2, 3). 깊을수록 천천히 돈다. */
+        val depth: Int = 0,
     ) {
         val dust: Boolean get() = shell > Bohr.MAX_SHELLS
     }
 
+    /** 궤도 고리 하나: [center] 기록 둘레 반지름 [radius]. 화면이 흐린 원으로 그린다. */
+    data class Ring(val galaxy: Int, val center: String, val radius: Float, val depth: Int)
+
     val galaxies: List<GalaxyPlace>
     val clouds: List<List<CloudPlace>>
     val blocks: Map<String, BlockPlace>
+    /** 궤도 고리들(핵이 있는 은하만). */
+    val rings: List<Ring>
 
     init {
         val cloudOut = mutableListOf<List<CloudPlace>>()
         val blockOut = HashMap<String, BlockPlace>()
         val radii = mutableListOf<Float>()
+        val ringOut = mutableListOf<Ring>()
         for (g in graph.galaxies) {
+            // 궤도 배치(2026-11-16): 핵이 있는 은하는 분류 구름 대신, 상위가 핵이고 하위가 그 둘레 궤도를 돈다.
+            if (g.core != null) {
+                val ext = orbitGalaxy(g, blockOut, ringOut)
+                cloudOut += listOf(CloudPlace(g.index, g.core.keyword, 0f, 0f, ext, 0))
+                radii += ext + 14f
+                continue
+            }
             val sizes = g.clouds.map { c -> shellGap * (c.shells.size.coerceAtLeast(1) + 0.8f) }
             val gap = if (g.isField) 18f else 10f
             val circ = sizes.sumOf { (2 * it + gap).toDouble() }.toFloat()
@@ -95,7 +112,71 @@ class GraphLayout(
         }
         clouds = cloudOut
         blocks = blockOut
+        rings = ringOut
         galaxies = placeGalaxies(radii)
+    }
+
+    /**
+     * 궤도 배치: 핵 둘레에 하위, 하위 둘레에 손자… [ORBIT_DEPTH]단계까지 고리로, 더 깊은 기록은 그 단계 기록 곁 먼지.
+     * 고리는 보어 껍질처럼 2n²개씩, 하위가 많은 기록일수록 둘레를 넓힌다. 같은 기록은 대표 하나(하위는 모든 같은 기록의 하위를 합침).
+     * 핵에서 닿지 않는 기록(드묾)은 맨 바깥 고리에. 돌려줌: 핵에서 가장 바깥까지의 반지름.
+     */
+    private fun orbitGalaxy(g: Galaxy, out: HashMap<String, BlockPlace>, ringOut: MutableList<Ring>): Float {
+        val core = g.core!!
+        val members = g.blocks.map { it.id }.toSet()
+        val placed = HashSet<String>()
+        fun kids(b: GraphBlock): List<GraphBlock> =
+            graph.sameRecords(b).ifEmpty { listOf(b) }
+                .flatMap { graph.children[it.id].orEmpty() }
+                .map { graph.repOf(it.id) }.distinct()
+                .filter { it in members && it != b.id && it !in placed }
+                .mapNotNull { graph.byId[it] }
+                .sortedWith(compareByDescending<GraphBlock> { graph.linkCount(it) }.thenByDescending { it.updatedAt }.thenBy { it.id })
+        fun deep(b: GraphBlock, acc: MutableList<GraphBlock>): List<GraphBlock> {
+            for (c in kids(b)) { if (placed.add(c.id)) { acc += c; deep(c, acc) } }
+            return acc
+        }
+        /** b를 중심으로 하위를 놓고 b의 바깥 반지름을 돌려준다. */
+        fun build(b: GraphBlock, depth: Int): Float {
+            val self = if (depth == 0) shellGap * 1.1f else 5f
+            if (depth >= ORBIT_DEPTH) {
+                val dust = deep(b, mutableListOf())
+                dust.forEachIndexed { k, d -> out[d.id] = BlockPlace(d.id, g.index, 0, Bohr.MAX_SHELLS + 1, k * 2.4f, 5f + (k % 3) * 1.6f, parent = b.id, depth = depth + 1) }
+                return if (dust.isEmpty()) 3f else 8f
+            }
+            val cs = kids(b)
+            cs.forEach { placed += it.id }
+            val exts = cs.associate { it.id to build(it, depth + 1) }
+            var n = 1
+            var used = 0
+            var prevR = self
+            var prevExt = 0f
+            while (used < cs.size) {
+                val arr = cs.subList(used, minOf(cs.size, used + Bohr.capacity(n)))
+                used += arr.size
+                val mx = arr.maxOf { exts.getValue(it.id) }
+                val circ = arr.sumOf { (2 * exts.getValue(it.id) + 6f).toDouble() }.toFloat()
+                val rr = max(prevR + prevExt + mx + if (depth == 0) 10f else 5f, circ / (2 * PI.toFloat()))
+                val off = n * 0.9f + depth * 0.7f
+                arr.forEachIndexed { k, c -> out[c.id] = BlockPlace(c.id, g.index, 0, n, off + 2 * PI.toFloat() * k / arr.size, rr, parent = b.id, depth = depth + 1) }
+                ringOut += Ring(g.index, b.id, rr, depth)
+                prevR = rr
+                prevExt = mx
+                n++
+            }
+            return if (cs.isEmpty()) (if (depth == 0) self else 3f) else prevR + prevExt
+        }
+        placed += core.id
+        out[core.id] = BlockPlace(core.id, g.index, 0, 1, 0f, 0f, core = true)
+        var ext = build(core, 0)
+        val rest = g.blocks.filter { it.id !in placed }
+        if (rest.isNotEmpty()) {
+            val rr = ext + 12f
+            rest.forEachIndexed { k, b -> out[b.id] = BlockPlace(b.id, g.index, 0, Bohr.MAX_SHELLS, 2 * PI.toFloat() * k / rest.size, rr, parent = core.id, depth = 1) }
+            ringOut += Ring(g.index, core.id, rr, 0)
+            ext = rr + 4f
+        }
+        return ext
     }
 
     /** 큰 은하부터 나선을 따라 겹치지 않는 자리에. 들판은 마지막(바깥쪽). */
@@ -135,9 +216,20 @@ class GraphLayout(
     fun position(id: String, t: Float): Pair<Float, Float>? {
         // 같은 기록으로 접힌 기록은 대표 점 자리(2026-11-15).
         val p = blocks[id] ?: blocks[graph.repOf(id)] ?: return null
-        val (cx, cy) = cloudCenter(p.galaxy, p.cloud, t)
-        val a = p.baseAngle + t * 2 * PI.toFloat() / (shellPeriod * p.shell)
+        // 궤도 배치: 상위 기록의 지금 자리 둘레를 돈다. 깊을수록 천천히, 먼지는 20초에 한 바퀴.
+        val (cx, cy) = if (p.parent != null) position(p.parent, t) ?: return null else cloudCenter(p.galaxy, p.cloud, t)
+        val period = when {
+            p.parent != null && p.dust -> 20f
+            p.parent != null -> shellPeriod * p.shell * (1f + 0.6f * (p.depth - 1))
+            else -> shellPeriod * p.shell
+        }
+        val a = p.baseAngle + t * 2 * PI.toFloat() / period
         return (cx + cos(a) * p.orbit) to (cy + sin(a) * p.orbit)
+    }
+
+    companion object {
+        /** 궤도로 그리는 깊이(핵의 하위 1 · 손자 2 · 증손 3). 더 깊으면 먼지. */
+        const val ORBIT_DEPTH = 3
     }
 
     /** 모든 은하를 감싸는 사각형(전체 보기). */
