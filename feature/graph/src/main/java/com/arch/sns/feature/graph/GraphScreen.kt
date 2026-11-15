@@ -65,6 +65,8 @@ fun GraphRoute(
     author: String,
     /** 새 블록 만들기 화면 열기. 하위 블록 추가면 부모 id. */
     onNewBlock: (parentId: String?) -> Unit,
+    /** 입력줄에서 새 기록(2026-11-15): [sameAs]면 그 기록의 같은 기록 추가, [title]이면 타이틀을 적어 둔 새 기록. */
+    onNewRecord: (sameAs: String?, title: String?) -> Unit = { _, _ -> onNewBlock(null) },
     /** 새 블록 화면에서 발행하고 돌아왔을 때 그 블록을 원자 보기로 연다. */
     focusRequest: String? = null,
     onFocusConsumed: () -> Unit = {},
@@ -121,14 +123,14 @@ fun GraphRoute(
                 }
             }
         }
-        GraphScreen(state, vm, author, onNewBlock, Modifier.weight(1f).then(if (state.immersive) Modifier.statusBarsPadding() else Modifier))
+        GraphScreen(state, vm, author, onNewBlock, onNewRecord = onNewRecord, modifier = Modifier.weight(1f).then(if (state.immersive) Modifier.statusBarsPadding() else Modifier))
     }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBlock: (String?) -> Unit, modifier: Modifier = Modifier) {
+fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBlock: (String?) -> Unit, modifier: Modifier = Modifier, onNewRecord: (String?, String?) -> Unit = { _, _ -> onNewBlock(null) }) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -146,6 +148,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
     var fitPending by remember { mutableStateOf(false) }
     var counts by remember { mutableStateOf(Triple(0, 0, 0)) }
     var cardH by remember { mutableIntStateOf(0) }
+    // 아래 입력줄이 펼쳐졌는가(2026-11-15): 펼친 동안 보기 버튼과 표시줄을 숨긴다.
+    var typing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(state)
 
@@ -288,12 +292,14 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     onKeywordColor = { vm.setKeywordColor(atom.core.keyword, it) },
                 )
                 if (records.isNotEmpty()) {
-                    // 아래 개수 줄(상위·하위·링크)과 겹치지 않게 그 위로(2026-11-10).
-                    RecordLine(records, atom.core.id, vm::open, onStats = { vm.openStats(atom.core.id, com.arch.sns.core.domain.graph.StatsScope.Same) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 48.dp), onEditTime = vm::askTime)
+                    // 시간 줄(2026-11-15): 개수 줄을 숨기고 하단바 바로 위로 내린다.
+                    RecordLine(records, atom.core.id, vm::open, onStats = { vm.openStats(atom.core.id, com.arch.sns.core.domain.graph.StatsScope.Same) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 8.dp, bottom = 12.dp), onEditTime = vm::askTime)
+                } else {
+                    val (_, down, links) = atomCounts(state.graph, atom.core)
+                    // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
+                    // 상위는 하나뿐이라 세지 않는다(2026-11-15). 하위와 링크만.
+                    Hud("하위 $down · 링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) " · 숨김" else "", Modifier.align(Alignment.BottomStart))
                 }
-                val (up, down, links) = atomCounts(state.graph, atom.core)
-                // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
-                Hud("상위 $up · 하위 $down · 링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) " · 숨김" else "", Modifier.align(Alignment.BottomStart))
             }
             state.search != null -> {
                 // 찾기(2026-11-14): 종류만 먼저 보이고 단계마다 누르던 별 모양 대신, 기록마다 종류와 타이틀을 목록으로.
@@ -311,7 +317,7 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     simT = simT,
                     flowT = flowT,
                     motion = motion,
-                    highlight = null,
+                    highlightId = null,
                     onTap = { id -> if (id != null) vm.open(id) },
                     onCounts = { s, g, l -> counts = Triple(s, g, l) },
                     names = state.shown.graph.galaxies.mapNotNull { g -> g.core?.let { c -> state.groupNames[c.id]?.let { g.index to it } } }.toMap(),
@@ -322,7 +328,26 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 if (tabs.isNotEmpty()) {
                     GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, onShare = vm::openShare, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
                 }
-                Hud("기록 ${counts.first} · 기록 모음 ${counts.second} · 링크 ${counts.third}", Modifier.align(Alignment.BottomStart))
+                // 아래 입력줄(2026-11-15 시안): 찾기와 새 기록을 한 곳에서. 기록 시트가 열려 있으면 숨긴다.
+                if (state.sheet == null) {
+                    val tabIds = remember(state.graph, state.tab) { state.tab?.let { tabBlocks(state.graph, it) }?.map { it.id }?.toSet() }
+                    val tabName = state.tabs.firstOrNull { it.key == state.tab }?.name
+                    Omnibox(
+                        graph = state.graph,
+                        tab = tabIds,
+                        tabName = tabName,
+                        groupName = { id ->
+                            val g = state.graph.galaxyOf[id]?.let { state.graph.galaxies.getOrNull(it) }
+                            val key = when { g == null -> null; g.isField -> FIELD_TAB; else -> (g.core ?: g.blocks.firstOrNull())?.id }
+                            state.tabs.firstOrNull { it.key == key }?.name.orEmpty()
+                        },
+                        onOpen = vm::open,
+                        onAddSame = { id -> onNewRecord(id, null) },
+                        onNew = { t -> onNewRecord(null, t.ifBlank { null }) },
+                        onTyping = { typing = it },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    )
+                }
             }
         }
         // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
@@ -336,14 +361,15 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 )
             }
         }
-        // 보기 버튼(오른쪽 아래): 회전 멈추기, 다른 블록 숨기기(원자 보기) 또는 전체 보기.
-        val showControls = state.edit == null && state.search == null && state.graph.blocks.isNotEmpty() && !state.loading
+        // 보기 버튼(2026-11-15 다시): 배경 없는 작은 아이콘을 가로로, 오른쪽 위. 우주 보기는 기록 모음 버튼과 같은 줄,
+        // 원자 보기는 카드 바로 아래 오른쪽. 켜진 것은 하늘색 아이콘 + 아래 작은 점.
+        val showControls = !typing && state.edit == null && state.search == null && state.graph.blocks.isNotEmpty() && !state.loading
         if (showControls) {
-            val hasRecords = atom != null && state.graph.sameRecords(atom.core).isNotEmpty()
-            Column(
-                // 휴대폰 하단 바(제스처·버튼)와 아래 표시줄을 피해 더 올린다(2026-11-11).
-                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = if (hasRecords) 168.dp else 60.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            val density = LocalDensity.current
+            val topPad = if (atom != null) with(density) { cardH.toDp() } + 12.dp + 4.dp else 16.dp
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(top = topPad, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate)
                 if (atom != null) {
@@ -448,14 +474,15 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
 
 @Composable
 private fun ViewButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    // 2026-11-15: 배경 없는 아이콘(34dp, 누르는 영역은 원 전체). 켜지면 하늘색 + 아래 점.
     Box(
-        Modifier.size(40.dp).shadow(8.dp, CircleShape).clip(CircleShape)
-            .background(if (on) Paper.accent else Paper.bg)
+        Modifier.size(34.dp).clip(CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = if (on) Paper.accentInk else Paper.ink, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = if (on) Paper.accent else GraphColors.label.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
+        if (on) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).clip(CircleShape).background(Paper.accent))
     }
 }
 

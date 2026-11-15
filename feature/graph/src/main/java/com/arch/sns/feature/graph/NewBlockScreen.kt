@@ -92,6 +92,9 @@ internal val NEW_BLOCK_KINDS = listOf(
 internal fun isBlankRow(r: EditRow) = r.isEmptyPlaceSlot || r.kind != "parent" && r.key.isBlank() && r.text.isBlank() && r.targets.isEmpty() && r.pairs.all { it.first.isBlank() && it.second.isBlank() }
 
 /** 상위 자리의 오류 표시용 이름. */
+/** 같은 기록 추가에서 비워 두면 지난 값으로 채우는 자료형(숫자 같은 것, 2026-11-15). */
+internal val HINT_FILL_KINDS = setOf("number", "money", "percent", "score")
+
 internal const val PARENT_SLOT = "^parent"
 
 /** 상위·기록 링크 찾기에 맞는 기록이 없을 때. */
@@ -113,6 +116,10 @@ internal data class RecordFormState(
     val keywordLocked: Boolean = false,
     /** 기록 편집에서 종류를 고칠 수 있게(2026-11-14). 잠긴 상태에서도 글자 칸을 연다(후보 목록은 없음). */
     val keywordEditable: Boolean = false,
+    /** 타이틀 칸에 커서가 있어 그 분류의 타이틀 추천을 펼쳤는가(2026-11-15, 새 기록만). */
+    val titleOpen: Boolean = false,
+    /** 같은 기록으로 추가하는 중이라 상위 칸을 바꿀 수 없는가(2026-11-15). 타이틀을 고치면 풀린다. */
+    val parentLocked: Boolean = false,
 )
 
 /** 기록 양식의 동작. 새 기록 뷰모델과 연결 화면 뷰모델(편집)이 각자 구현한다. */
@@ -120,6 +127,10 @@ interface RecordForm {
     fun setKeyword(v: String) {}
     fun pickKeyword(v: String) {}
     fun setKeywordOpen(open: Boolean) {}
+    /** 타이틀 추천 펼치기·닫기(2026-11-15). */
+    fun setTitleOpen(open: Boolean) {}
+    /** 추천에서 이미 있는 타이틀을 고름: 같은 기록으로 추가한다(발행할 때 다시 묻지 않음). [parentId]는 그 기록의 상위(2026-11-15, 상위 칸을 그것으로 고정). */
+    fun pickTitle(v: String, parentId: String?) {}
     fun keywords(graph: ConnectionGraph, typed: String): List<Pair<String, Int>> = emptyList()
     fun setNewColor(i: Int) {}
     fun openColor() {}
@@ -159,8 +170,12 @@ data class NewBlockState(
     val colorOpen: Boolean = false,
     /** 서버 문제로 저장하지 못했을 때 띄우는 알림 글(칸 하나의 문제가 아닐 때, 2026-11-10). */
     val alert: String? = null,
+    /** 타이틀 추천을 펼쳤는가(2026-11-15). */
+    val titleOpen: Boolean = false,
+    /** 추천에서 이미 있는 타이틀을 골랐는가(그러면 같은 기록으로 추가, 타이틀을 고치면 풀린다). */
+    val titlePicked: Boolean = false,
 ) {
-    internal fun form() = RecordFormState(graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen))
+    internal fun form() = RecordFormState(graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen), titleOpen = titleOpen, parentLocked = titlePicked)
 
     /** 내 기록에 아직 없는 종류인가(그러면 색을 고른다). */
     val isNewKeyword: Boolean get() = draft.keyword.isNotBlank() && graph.blocks.none { it.keyword == draft.keyword.trim() }
@@ -172,7 +187,11 @@ data class NewBlockState(
     val keywordColorIndex: Int get() = if (isNewKeyword) newColor ?: suggestedColor else KeywordColors.indexOf(draft.keyword.trim(), GraphColors.assigned)
 }
 
-class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?) : ViewModel(), RecordForm {
+/**
+ * [sameAs]가 있으면 그 기록의 같은 기록 추가(2026-11-15, 입력줄 +): 분류·타이틀·상위를 채우고 상위는 고정,
+ * 항목은 같은 구성에 값은 비우고 지난 값을 흐린 예시로. [title]이 있으면 타이틀을 미리 적는다(입력줄 "+ 새 기록 'ㅁㅁ' 추가하기").
+ */
+class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?, private val sameAs: String? = null, private val title: String? = null) : ViewModel(), RecordForm {
     // 상위 칸은 늘 맨 위에 하나(2026-11-10). 비워 두면 저장하지 않는다.
     private val _state = MutableStateFlow(NewBlockState(draft = EditDraft(repo.newBlockId(), true, "", "", listOf(EditRow("", "parent"), placeSlot(), EditRow("", "text")))))
     val state: StateFlow<NewBlockState> = _state.asStateFlow()
@@ -196,6 +215,15 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                         val kw = graph.children[parent.id]?.firstOrNull()?.keyword ?: parent.keyword
                         next = withKeyword(next.copy(draft = next.draft.copy(rows = listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id)), placeSlot(), EditRow("", "text")))), kw)
                     }
+                    val same = sameAs?.let { graph.byId[it] }
+                    if (same != null && !parentApplied) {
+                        parentApplied = true
+                        next = sameRecordDraft(next, same)
+                    }
+                    if (sameAs == null && parentId == null && !title.isNullOrBlank() && !parentApplied) {
+                        parentApplied = true
+                        next = next.copy(draft = next.draft.copy(title = title.trim()))
+                    }
                     next
                 }
             }
@@ -212,10 +240,32 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             .map { it.key to it.value }
     }
 
-    override fun setKeywordOpen(open: Boolean) = _state.update { it.copy(keywordOpen = open) }
+    override fun setKeywordOpen(open: Boolean) = _state.update { it.copy(keywordOpen = open, titleOpen = false) } // 다른 칸에 커서가 가면 타이틀 추천도 닫는다
+    override fun setTitleOpen(open: Boolean) = _state.update { it.copy(titleOpen = open, keywordOpen = if (open) false else it.keywordOpen) }
+    // 같은 기록은 상위도 같아야 해서(2026-11-15) 그 기록의 상위를 상위 칸에 넣고 고정한다(상위가 없으면 비운다).
+    override fun pickTitle(v: String, parentId: String?) = _state.update { s ->
+        val t = parentId?.let { s.graph.byId[it] }
+        val rows = s.draft.rows.map { r -> if (r.kind == "parent") r.copy(targets = listOfNotNull(t?.id), text = "", key = if (t == null) "" else r.key.ifBlank { t.keyword }) else r }
+        s.copy(draft = s.draft.copy(title = v, rows = rows, error = null, errorKey = null), titleOpen = false, titlePicked = true)
+    }
 
     override fun setKeyword(v: String) = _state.update { withKeyword(it, v.removePrefix("@").trim()).copy(keywordOpen = true) }
     override fun pickKeyword(v: String) = _state.update { withKeyword(it, v).copy(keywordOpen = false) }
+
+    /** 같은 기록 추가 양식: 그 기록의 칸 구성, 값은 흐린 예시로(링크·상위·테이블은 그대로 둠). 상위는 고정(titlePicked). */
+    private fun sameRecordDraft(s: NewBlockState, b: com.arch.sns.core.domain.graph.GraphBlock): NewBlockState {
+        val rows = GraphViewModel.rowsOf(b).map { r ->
+            when {
+                r.kind == "parent" -> r
+                r.isLink || r.kind == "table" -> r
+                r.kind == "place" -> r.copy(text = "", place = null, hint = r.text)
+                else -> r.copy(text = "", hint = r.text)
+            }
+        }
+        val withParent = if (rows.none { it.kind == "parent" }) listOf(EditRow("", "parent")) + rows else rows
+        val withPlace = if (withParent.none { it.isPlaceSlot }) withParent.take(1) + placeSlot() + withParent.drop(1) else withParent
+        return s.copy(draft = s.draft.copy(keyword = b.keyword, title = b.title, rows = withPlace), titlePicked = true, keywordOpen = false, titleOpen = false)
+    }
 
     /** 키워드의 양식 = 그 키워드로 가장 최근에 쓴 블록의 칸 구성(키와 자료형, 값은 비움). */
     private fun withKeyword(s: NewBlockState, keyword: String): NewBlockState {
@@ -242,7 +292,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
         return s.copy(draft = s.draft.copy(keyword = keyword, rows = rows, error = null, errorKey = null), template = if (untouched) template else s.template)
     }
 
-    override fun setTitle(v: String) = edit { it.copy(title = v) }
+    override fun setTitle(v: String) = _state.update { it.copy(draft = it.draft.copy(title = v), titlePicked = false, titleOpen = true) }
     /** 색을 고르면 색 줄을 접는다(2026-11-10). 다시 바꾸려면 종류 옆 점을 누른다. */
     override fun setNewColor(i: Int) = _state.update { it.copy(newColor = i, colorOpen = false) }
     override fun openColor() = _state.update { it.copy(colorOpen = true) }
@@ -305,6 +355,8 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
         val d = s.draft.copy(rows = s.draft.rows.mapNotNull { r ->
             when {
                 isBlankRow(r) -> null
+                // 같은 기록 추가에서 숫자 칸을 비워 두면 지난 값(흐린 예시)으로(2026-11-15). 글자 칸은 비운 채로.
+                r.kind != "parent" && r.text.isBlank() && r.hint.isNotBlank() && r.kind in HINT_FILL_KINDS -> r.copy(text = r.hint)
                 r.kind != "parent" -> r
                 r.targets.isEmpty() -> null
                 r.key.isBlank() -> r.copy(key = s.graph.byId[r.targets.first()]?.keyword ?: "상위")
@@ -325,9 +377,12 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             if (shown) edit { it.copy(error = m, errorKey = key) } else _state.update { it.copy(alert = m) }
             return
         }
-        // 같은 종류·타이틀(띄어쓰기·대소문자 무시)의 내 블록이 있으면 먼저 묻는다.
-        val same = sameName(s.graph, d.keyword.trim(), d.title.trim())
-        if (!asRecord && same != null) { log("멈춤: 같은 이름 $same"); _state.update { it.copy(duplicateOf = same) }; return }
+        // 같은 종류·타이틀(띄어쓰기·대소문자 무시)이고 상위도 같은(2026-11-15) 내 기록이 있으면 먼저 묻는다.
+        val same = sameName(s.graph, d.keyword.trim(), d.title.trim(), parentId)
+        // 추천에서 이미 있는 타이틀을 골랐으면 묻지 않고 같은 기록으로 추가(2026-11-15).
+        // 상위가 다른 같은 이름은 다른 기록이라 묻지 않고, 서버에는 이름 겹침을 허용(asRecord)해서 보낸다.
+        val record = asRecord || (same != null && s.titlePicked) || (same == null && anyName(s.graph, d.keyword.trim(), d.title.trim()))
+        if (!record && same != null) { log("멈춤: 같은 이름 $same"); _state.update { it.copy(duplicateOf = same) }; return }
         val fields = d.rows.mapNotNull { GraphViewModel.wireOf(it, s.graph) }
         edit { it.copy(saving = true, error = null) }
         // 새 종류면 고른 색을 먼저 저장(연결 화면에 돌아갔을 때 그 색으로, 2026-11-10).
@@ -339,13 +394,13 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                 launch { repo.setKeywordColor(d.keyword.trim(), color) }
             }
             log("서버에 보냄: createBlock ${d.blockId} 칸 ${fields.size}개")
-            val result = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, asRecord, d.photoPaths)
+            val result = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, record, d.photoPaths)
             log("서버 답: $result")
             when (val r = result) {
                 is GraphWriteResult.Ok -> _state.update { it.copy(created = r.blockId) }
                 is GraphWriteResult.Err ->
                     if (r.reason == "name_taken") {
-                        _state.update { it.copy(duplicateOf = sameName(it.graph, d.keyword.trim(), d.title.trim()) ?: "", draft = it.draft.copy(saving = false)) }
+                        _state.update { it.copy(duplicateOf = sameName(it.graph, d.keyword.trim(), d.title.trim(), parentId) ?: "", draft = it.draft.copy(saving = false)) }
                     } else {
                         // 칸 문제면 그 칸 밑에, 서버 문제(연결·로그인·알 수 없음)면 알림 창(2026-11-10).
                         val place = GraphViewModel.errorPlace(r, d)
@@ -356,9 +411,14 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
         }
     }
 
-    private fun sameName(graph: ConnectionGraph, keyword: String, title: String): String? {
+    /** 같은 기록(분류·타이틀·상위가 같은, 2026-11-15)의 가장 최근 기록 id. */
+    private fun sameName(graph: ConnectionGraph, keyword: String, title: String, parentId: String?): String? =
+        graph.sameRecordOf(keyword, title, parentId)?.id
+
+    /** 상위와 상관없이 분류·타이틀이 같은 내 기록이 있는가(서버의 이름 겹침 검사). */
+    private fun anyName(graph: ConnectionGraph, keyword: String, title: String): Boolean {
         val t = ConnectionGraph.normalize(title)
-        return graph.blocks.filter { it.keyword == keyword && ConnectionGraph.normalize(it.title) == t }.maxByOrNull { it.updatedAt }?.id
+        return graph.blocks.any { it.keyword == keyword && ConnectionGraph.normalize(it.title) == t }
     }
 
     private fun edit(f: (EditDraft) -> EditDraft) = _state.update { it.copy(draft = f(it.draft)) }
@@ -373,15 +433,17 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
 fun NewBlockRoute(
     repository: GraphRepository,
     parentId: String?,
+    sameAs: String? = null,
+    title: String? = null,
     onBack: () -> Unit,
     onCreated: (String) -> Unit,
     placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
 ) {
-    val vm = viewModel<NewBlockViewModel>(key = "new-block-$parentId", factory = viewModelFactory { initializer { NewBlockViewModel(repository, parentId) } })
+    val vm = viewModel<NewBlockViewModel>(key = "new-block-$parentId-$sameAs-$title", factory = viewModelFactory { initializer { NewBlockViewModel(repository, parentId, sameAs, title) } })
     val state by vm.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(state.created) { state.created?.let(onCreated) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGraphPlaceSearch provides placeSearch) {
-        NewBlockScreen(state, vm, isChild = parentId != null, onBack = onBack, onOpenExisting = onCreated)
+        NewBlockScreen(state, vm, isChild = parentId != null, same = sameAs != null, onBack = onBack, onOpenExisting = onCreated)
     }
 }
 
@@ -449,9 +511,10 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             // 타이틀: 무엇에 대한 기록인가
             LabeledLine("타이틀", trailing = "필수", bad = d.errorKey == "title") {
                 Box(Modifier.weight(1f)) {
-                    Input(d.title, "예: 광장시장 빈대떡", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false) }, hintSize = 14.sp)
+                    Input(d.title, "예: 광장시장 빈대떡", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false); vm.setTitleOpen(true) }, hintSize = 14.sp)
                 }
             }
+            if (state.titleOpen && !state.keywordLocked) TitleList(state, vm)
             if (d.errorKey == "title") Err(d.error)
             // 상위: 어디에 속하나. 늘 한 줄, 비워도 된다.
             d.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentLine(i, r, state, vm) }
@@ -484,7 +547,7 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean, onBack: () -> Unit, onOpenExisting: (String) -> Unit = {}) {
+fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean, onBack: () -> Unit, onOpenExisting: (String) -> Unit = {}, same: Boolean = false) {
     val d = state.draft
     Column(Modifier.fillMaxSize().background(Paper.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // 상단 바: 왼쪽 ←, 가운데 제목, 오른쪽 발행
@@ -492,7 +555,7 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
             Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(GraphIcons.Back, contentDescription = "뒤로", tint = Paper.ink, modifier = Modifier.size(20.dp))
             }
-            Text(if (isChild) "하위 기록" else "새 기록", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+            Text(if (same) "같은 기록 추가" else if (isChild) "하위 기록" else "새 기록", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
             Pill(if (d.saving) "발행 중" else "발행", Paper.accent, Paper.accentInk, { if (!d.saving) vm.save() }, Modifier.align(Alignment.CenterEnd), enabled = d.title.isNotBlank() && d.keyword.isNotBlank())
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
@@ -687,6 +750,45 @@ private fun KeywordList(state: RecordFormState, vm: RecordForm) {
     }
 }
 
+/**
+ * 타이틀 추천(2026-11-15): 고른 분류에 이미 있는 타이틀(친 글자가 들어 있는 것, 최근 순 6개).
+ * 한 줄: 분류 색 점 · 타이틀 · 기록 N · 최근 날짜. 고르면 같은 기록으로 추가된다. 마지막 줄 `+ 새 타이틀 'ㅁㅁ' 추가`.
+ * 그 분류에 타이틀이 하나도 없으면(새 분류) 펼치지 않는다.
+ */
+@Composable
+private fun TitleList(state: RecordFormState, vm: RecordForm) {
+    val d = state.draft
+    val all = remember(state.graph, d.keyword) { state.graph.keywordTitles(d.keyword).firstOrNull()?.second.orEmpty() }
+    if (all.isEmpty()) return
+    val typed = d.title.trim()
+    val w = ConnectionGraph.normalize(typed)
+    // 지금 고른 상위 아래 기록을 먼저(2026-11-15). 같은 타이틀이라도 상위가 다르면 따로 한 줄.
+    val parent = d.rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()
+    val found = all.filter { w.isEmpty() || ConnectionGraph.normalize(it.title).contains(w) }
+        .sortedBy { if (parent != null && it.parentId == parent) 0 else 1 }.take(6)
+    val exact = all.any { ConnectionGraph.normalize(it.title) == w && it.parentId == parent }
+    if (found.isEmpty() && typed.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(Paper.bg)
+            .border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(10.dp)),
+    ) {
+        found.forEach { t ->
+            Row(Modifier.fillMaxWidth().clickable { vm.pickTitle(t.title, t.parentId) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(d.keyword.trim())))
+                Text("  ${t.title}", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // 상위가 있으면 흐리게 `· 상위 타이틀`(같은 이름이 여러 상위에 있을 때 가르려고).
+                Text(t.parentTitle?.let { " · $it" }.orEmpty(), color = Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("기록 ${t.count} · ${fullDate(t.latestAt).drop(2)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        if (typed.isNotEmpty() && !exact) {
+            Row(Modifier.fillMaxWidth().clickable { vm.setTitleOpen(false) }.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text("+ 새 타이틀 '$typed' 추가", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /** 처음 쓰는 사람에게 보여 줄 종류(2026-11-11). */
 private val KEYWORD_PRESETS = listOf("맛집", "카페", "여행", "독서", "영화", "운동")
 
@@ -719,7 +821,7 @@ private fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, v
                 if (isExtraKind(r.kind)) {
                     ExtraValueEditor(r, { vm.setRow(i, it) }, { vm.focus(i, PART_VALUE); vm.setKeywordOpen(false) }, recentPlaces(graph, r))
                 } else {
-                    Input(r.text, valueHint(r.kind), { vm.setText(i, it) }, TextStyle(fontSize = 14.sp, color = Paper.ink), boxed = true, soft = true, onFocus = { vm.focus(i, PART_VALUE); vm.setKeywordOpen(false) }, hintSize = 12.sp, dateTyping = r.kind == "date", focusRequester = valueFocus)
+                    Input(r.text, r.hint.ifEmpty { valueHint(r.kind) }, { vm.setText(i, it) }, TextStyle(fontSize = 14.sp, color = Paper.ink), boxed = true, soft = true, onFocus = { vm.focus(i, PART_VALUE); vm.setKeywordOpen(false) }, hintSize = 12.sp, dateTyping = r.kind == "date", focusRequester = valueFocus)
                 }
             }
             if (r.kind == "money") CodeChip(r.code) { vm.setCode(i, it) }
@@ -738,6 +840,21 @@ private fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, v
 private fun ParentLine(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
     val d = state.draft
     val bad = d.errorKey != null && (d.errorKey == PARENT_SLOT || (r.key.isNotBlank() && d.errorKey == r.key.trim()))
+    // 같은 기록으로 추가하는 중이면 상위를 고정(2026-11-15): 칩만, × 없이. 타이틀을 고치면 풀린다.
+    if (state.parentLocked) {
+        LabeledLine("상위", trailing = "같은 기록") {
+            Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                val t = r.targets.firstOrNull()?.let { state.graph.byId[it] }
+                if (t == null) Text("없음", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp))
+                else Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFEEF4F8)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
+                    Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+                }
+            }
+        }
+        Text("같은 기록이라 상위가 같아요", color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, start = 4.dp))
+        return
+    }
     LabeledLine("상위", trailing = "선택", bad = bad) {
         Box(Modifier.weight(1f).padding(vertical = 6.dp)) { Picker(i, r, state, vm, bad, "예: 독서 · 헤르만 헤세 읽기") }
     }

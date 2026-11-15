@@ -85,13 +85,15 @@ fun Universe(
     simT: State<Float>,
     flowT: State<Float>,
     motion: Boolean,
-    highlight: String?,
+    highlightId: String?,
     onTap: (String?) -> Unit,
     onCounts: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     /** 정한 묶음 이름(은하 차례 → 이름, 2026-11-11). 없으면 자동 이름. */
     names: Map<Int, String> = emptyMap(),
 ) {
+    // 접힌 같은 기록을 가리키면 대표 점을 밝힌다(2026-11-15).
+    val highlight = highlightId?.let { graph.repOf(it) }
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     val nameStyle = TextStyle(color = GraphColors.label.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -181,15 +183,23 @@ fun Universe(
         // 상위·링크 곡선과 흐르는 점(제공한 블록 → 요청한 블록)
         if (level != Level.Far) {
             var i = 0
+            // 같은 기록은 대표 점 하나라(2026-11-15) 접힌 기록의 선도 대표 점끼리 잇고, 겹치는 선은 한 번만.
+            val drawn = HashSet<String>()
             for (b in graph.blocks) {
-                val to = pos[b.id] ?: continue
+                val me = graph.repOf(b.id)
+                val to = pos[me] ?: continue
                 val parent = graph.parentOf(b)
-                if (parent != null) pos[parent.id]?.let { from -> curve(from, to, 0.16f, b.id == highlight || parent.id == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                if (parent != null) {
+                    val pid = graph.repOf(parent.id)
+                    if (drawn.add("p$pid>$me")) pos[pid]?.let { from -> curve(from, to, 0.16f, me == highlight || pid == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                }
                 // 다른 묶음으로 가는 링크는 그리지 않는다(2026-11-11, 원자 보기에서만).
                 for ((target, _) in graph.linkTargets(b)) {
                     if (!graph.sameGalaxy(b.id, target.id)) continue
-                    val from = pos[target.id] ?: continue
-                    curve(from, to, -0.28f, b.id == highlight || target.id == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
+                    val tid = graph.repOf(target.id)
+                    if (tid == me || !drawn.add("l$tid>$me")) continue
+                    val from = pos[tid] ?: continue
+                    curve(from, to, -0.28f, me == highlight || tid == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
                 }
             }
         }
@@ -211,7 +221,9 @@ fun Universe(
             }
             drawCircle(col, r, o)
             if (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core))) {
-                val text = measurer.measure(b.title.take(24), labelStyle)
+                // 같은 기록이 여럿이면 이름 뒤에 ×N(2026-11-15).
+                val n = graph.recordCount(b)
+                val text = measurer.measure(b.title.take(24) + if (n > 1) " ×$n" else "", labelStyle)
                 drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density))
             }
         }
@@ -229,7 +241,7 @@ fun Universe(
             var links = 0
             for (b in graph.blocks) {
                 if (b.id !in pos) continue
-                graph.parentOf(b)?.let { if (it.id in pos) links++ }
+                graph.parentOf(b)?.let { if (graph.repOf(it.id) in pos) links++ }
                 links += graph.linkTargets(b).count { it.first.id in pos && graph.sameGalaxy(b.id, it.first.id) }
             }
             val galaxies = visible.count { g -> !g.isField && layout.blocks.values.any { it.galaxy == g.index && it.id in pos } }

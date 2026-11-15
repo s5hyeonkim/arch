@@ -43,6 +43,8 @@ data class EditRow(
     val pairs: List<Pair<String, String>> = emptyList(),
     /** 장소 칸에서 고른 장소(name, kakaoId, address, area, x, y, category). 이름만 적었으면 null. */
     val place: Map<String, Any?>? = null,
+    /** 흐린 예시 글자(2026-11-15, 같은 기록 추가에서 지난 값). 숫자 칸을 비워 두면 이 값으로 저장한다. */
+    val hint: String = "",
 ) {
     val isLink: Boolean get() = kind == "block" || kind == "parent"
     val editable: Boolean get() = isLink || kind == "money" || isExtraKind(kind) || kind in GraphWire.editableKinds
@@ -166,7 +168,7 @@ fun tabsOf(
     people: Map<String, SharePerson> = emptyMap(),
 ): List<GraphTab> {
     val raw = graph.galaxies.map { g ->
-        if (g.isField) GraphTab(FIELD_TAB, HOLO, null, g.size)
+        if (g.isField) GraphTab(FIELD_TAB, HOLO, null, graph.records(g).size)
         else {
             // 기본 이름은 최상위 부모(핵)의 타이틀(2026-11-11). 남의 공유 묶음은 주인이 정한 이름(2026-11-13).
             val head = g.core ?: g.blocks.first()
@@ -174,7 +176,7 @@ fun tabsOf(
             val auto = if (!head.mine) share?.name?.takeIf { it.isNotBlank() } ?: head.title else head.title
             val custom = names[head.id]?.trim()?.takeIf { it.isNotEmpty() }
             GraphTab(
-                head.id, custom ?: auto, head.keyword, g.size, auto = auto, custom = custom != null,
+                head.id, custom ?: auto, head.keyword, graph.records(g).size, auto = auto, custom = custom != null,
                 sharedWith = share?.memberCount?.takeIf { it > 1 } ?: 0,
                 owner = if (head.mine) null else people[head.ownerId]?.handle ?: "",
             )
@@ -187,8 +189,9 @@ fun tabsOf(
 
 /** 탭의 기록들. 탭이 가리키던 기록이 사라졌으면 null. */
 internal fun tabBlocks(graph: ConnectionGraph, key: String): List<GraphBlock>? =
-    if (key == FIELD_TAB) graph.galaxies.firstOrNull { it.isField }?.blocks
-    else graph.galaxies.firstOrNull { g -> !g.isField && g.blocks.any { it.id == key } }?.blocks
+    // 같은 기록으로 접힌 기록도 넣는다(2026-11-15). 탭 화면도 그 기록의 하위 선과 ×N을 그려야 해서.
+    if (key == FIELD_TAB) graph.galaxies.firstOrNull { it.isField }?.let { graph.records(it) }
+    else graph.galaxies.firstOrNull { g -> !g.isField && g.blocks.any { it.id == key } }?.let { graph.records(it) }
 
 /** 초대 결과. [ok]면 [text]는 보낸 아이디, 아니면 못 보낸 이유. */
 data class InviteNote(val ok: Boolean, val text: String)
@@ -215,8 +218,10 @@ data class GraphUiState(
     val sheet: String? = null,
     val rotating: Boolean = true,
     val hideOthers: Boolean = false,
-    /** 전체 화면: 상단 바까지 가린다(2026-11-10). */
-    val immersive: Boolean = false,
+    /** 우주 보기의 전체 화면(상단 바까지 가림). */
+    val universeImmersive: Boolean = false,
+    /** 원자 보기의 전체 화면. 원자 보기는 처음부터 전체 화면이고(2026-11-15), 끄면 앱을 쓰는 동안 꺼진 채로. */
+    val atomImmersive: Boolean = true,
     /** 위치 보기로 이 블록 가까이 확대해 달라는 요청(화면이 처리하고 지운다). */
     val locate: String? = null,
     val toast: String? = null,
@@ -240,6 +245,9 @@ data class GraphUiState(
     /** 공유 시트 안의 초대 결과(2026-11-14): 보냈으면 초록 칸, 못 보냈으면 빨간 글씨. */
     val inviteNote: InviteNote? = null,
 ) {
+    /** 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive]. */
+    val immersive: Boolean get() = if (focus != null) atomImmersive else universeImmersive
+
     /** 지금 그리는 배치: 탭을 골랐으면 그 묶음만, 아니면 전체. */
     val shown: GraphLayout get() = tabLayout ?: layout
     val tabs: List<GraphTab> get() = tabsOf(graph, groupNames, shares, people)
@@ -353,14 +361,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     private fun onBlocks(blocks: List<GraphBlock>) {
         _state.update { s ->
             val graph = ConnectionGraph(blocks)
-            val sameIds = !s.loading && s.layout.blocks.keys == blocks.map { it.id }.toSet()
+            // 배치에는 같은 기록의 대표만 있어서(2026-11-15) 배치가 가진 그래프의 기록과 비교한다.
+            val sameIds = !s.loading && s.layout.graph.blocks.map { it.id }.toSet() == blocks.map { it.id }.toSet()
             val layout = if (sameIds) s.layout else GraphLayout(graph)
             val pending = s.pending?.takeIf { p -> blocks.none { it.id == p.id } }
             // 탭(2026-11-11): 고른 묶음이 남아 있으면 그 배치도 다시(기록 수가 같으면 그대로), 사라졌으면 전체로.
             val tabList = s.tab?.let { tabBlocks(graph, it) }
             val tab = s.tab?.takeIf { tabList != null && (it != FIELD_TAB || tabList.isNotEmpty()) }
             val tabLayout = if (tab == null) null else {
-                val same = s.tabLayout != null && s.tabLayout.blocks.keys == tabList!!.map { it.id }.toSet()
+                val same = s.tabLayout != null && s.tabLayout.graph.blocks.map { it.id }.toSet() == tabList!!.map { it.id }.toSet()
                 if (same) s.tabLayout else GraphLayout(ConnectionGraph(tabList!!))
             }
             s.copy(loading = false, graph = graph, layout = layout, pending = pending, tab = tab, tabLayout = tabLayout)
@@ -458,7 +467,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
-    fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
+    fun toggleImmersive() = _state.update { if (it.focus != null) it.copy(atomImmersive = !it.atomImmersive) else it.copy(universeImmersive = !it.universeImmersive) }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
