@@ -474,7 +474,7 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             }
             // 사진(2026-11-10): 종류 위에 네모 칸 한 줄. 3장까지, 첫 장이 대표.
             PhotoRow(d.photos, vm, if (d.errorKey == PHOTOS_SLOT) d.error else null)
-            // 종류(키워드): 무슨 기록인가. 왼쪽 이름표, @입력, 오른쪽 "필수"
+            // 분류(키워드): 이 정보의 성격. 왼쪽 이름표, @입력, 오른쪽 "필수"
             LabeledLine("분류", trailing = if (state.keywordLocked) null else "필수", bad = d.errorKey == "@") {
                 Text("@", color = if (d.keyword.isBlank()) Paper.sub else Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 // 이미 있는 기록을 고칠 때는 종류를 바꾸지 않는다(글자만).
@@ -508,7 +508,7 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
                 }
             }
             if (d.errorKey == "@") Err(d.error)
-            // 타이틀: 무엇에 대한 기록인가
+            // 타이틀: 이 정보가 무엇에 대한 것인가
             LabeledLine("타이틀", trailing = "필수", bad = d.errorKey == "title") {
                 Box(Modifier.weight(1f)) {
                     Input(d.title, "예: 광장시장 빈대떡", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false); vm.setTitleOpen(true) }, hintSize = 14.sp)

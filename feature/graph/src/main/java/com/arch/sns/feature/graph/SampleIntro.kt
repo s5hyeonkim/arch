@@ -101,8 +101,8 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
 private fun KindTitleTable() {
     val line = Color(0xFFE3E0DB)
     val rows = listOf(
-        Triple("분류", "무엇에 대한 기록", "맛집"),
-        Triple("타이틀", "그 분류 안의 분류", "광장시장 빈대떡"),
+        Triple("분류", "이 정보의 성격", "맛집"),
+        Triple("타이틀", "무엇에 대한 정보인지", "광장시장 빈대떡"),
         Triple("상위", "이 기록이 속한 부모 기록", "종로"),
     )
     Column(
