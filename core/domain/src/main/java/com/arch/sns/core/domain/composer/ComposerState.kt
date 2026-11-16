@@ -121,7 +121,8 @@ sealed interface ComposerEffect {
 data class ForkSource(val frameId: String, val blockId: String)
 
 /** 내 발행 블록 이름. 같은 이름 판별용. */
-data class OwnedBlock(val id: String, val keyword: String, val title: String)
+/** 내 블록. [parentId]는 상위 기록 id(없으면 null). 같은 기록은 분류·타이틀·상위가 같은 것(2026-11-16). */
+data class OwnedBlock(val id: String, val keyword: String, val title: String, val parentId: String? = null)
 
 data class ReduceResult(
     val state: ComposerState,
@@ -538,7 +539,11 @@ object Composer {
             }
             is BlockCheck.Ok -> {
                 val normalized = block.copy(keyword = check.keyword, title = check.title)
-                val clash = findNameClash(state, normalized.keyword, normalized.title, frameId)
+                // 같은 기록(분류·타이틀·상위가 같음)이 있을 때만 묻는다. 이름만 같고 상위가 다르면 묻지 않고
+                // 새 기록으로 만들되, 서버의 이름 겹침 검사는 넘도록 asRecord로 보낸다(2026-11-16).
+                val sameName = sameNameBlocks(state, normalized.keyword, normalized.title, frameId)
+                val parentId = draftParentId(state, normalized)
+                val clash = sameName.firstOrNull { it.parentId == parentId }
                 if (clash != null) {
                     return ok(
                         state.copy(
@@ -556,18 +561,28 @@ object Composer {
                         ComposerEffect.AskDuplicateName(normalized.keyword, normalized.title, clash.id),
                     )
                 }
-                return placeWithNotice(state, normalized, undoBody, remainingBody, frameId)
+                return placeWithNotice(state, normalized, undoBody, remainingBody, frameId, asRecord = sameName.isNotEmpty())
             }
         }
     }
 
-    /** 같은 키워드·타이틀이 내 블록에 있고, 지금 다시 펼친 그 장이 아닐 때. */
-    private fun findNameClash(
+    /** 만드는 블록의 상위 칸이 가리키는 기록 id. 상위 칸이 없거나 후보에서 고르지 않았으면 null. */
+    private fun draftParentId(state: ComposerState, block: EditingBlock): String? {
+        val template = state.templates.find { it.keyword == block.keyword }?.fields.orEmpty()
+        val field = block.fields.firstOrNull { f ->
+            val type = f.typeLabel?.let { com.arch.sns.core.domain.model.FieldType.parse(it) } ?: template.find { it.key == f.key }?.type
+            type == com.arch.sns.core.domain.model.FieldType.Parent
+        } ?: return null
+        return state.blockRefs[field.raw.trim()]?.blockId
+    }
+
+    /** 같은 분류·타이틀(띄어쓰기·대소문자 무시)의 내 블록들. 지금 다시 펼친 그 장은 뺀다. 상위는 보지 않는다. */
+    private fun sameNameBlocks(
         state: ComposerState,
         keyword: String,
         title: String,
         frameId: String?,
-    ): OwnedBlock? {
+    ): List<OwnedBlock> {
         val selfIds = buildSet {
             frameId?.let { add(it) }
             state.frames.find { it.id == frameId }?.let { frame ->
@@ -578,8 +593,9 @@ object Composer {
                 }
             }
         }
-        return state.ownedBlocks.firstOrNull { owned ->
-            owned.keyword == keyword && owned.title == title && owned.id !in selfIds
+        val norm = com.arch.sns.core.domain.graph.ConnectionGraph.normalize(title)
+        return state.ownedBlocks.filter { owned ->
+            owned.keyword == keyword && com.arch.sns.core.domain.graph.ConnectionGraph.normalize(owned.title) == norm && owned.id !in selfIds
         }
     }
 

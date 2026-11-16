@@ -1,6 +1,6 @@
 # 설계 문서
 
-기능의 기준은 저장소 루트의 [`feature-spec.md`](../feature-spec.md)입니다. 이 폴더는 그 명세를 어떻게 만들지 적은 설계입니다. 명세와 설계가 어긋나면 명세를 따르고, 설계를 고칩니다.
+기능의 기준은 저장소 루트의 [`feature-spec.md`](../feature-spec.md)(목차)와 [`spec/`](spec/) 문서들입니다. 개념 정의는 [spec/concepts.md](spec/concepts.md), 결정 이력은 [decisions.md](decisions.md)입니다. 이 폴더는 그 명세를 어떻게 만들지 적은 설계입니다. 명세와 설계가 어긋나면 명세를 따르고, 설계를 고칩니다.
 
 | 문서 | 내용 |
 | --- | --- |

@@ -131,9 +131,16 @@ internal fun StatsScreen(
     val roles = prefs.roles
     val picked = prefs.methods
     val rows = remember(recs, roles, picked) { Summary.rows(recs, roles, picked, zone) }
-    val options = remember(recs, rows) { Summary.groupOptions(recs, rows) }
+    // 하위 기록끼리(2026-11-15): 지금 기록 바로 아래 기록 하나가 한 묶음(그 아래에 추가한 기록 포함). 하위 기록 범위에서만.
+    val branchOf: ((GraphBlock) -> GraphBlock?)? = if (scope != StatsScope.Children) null else { b ->
+        var x: GraphBlock? = b
+        var n = 0
+        while (x != null && x.parentId != null && x.parentId != target.id && n++ < 12) x = graph.byId[x.parentId]
+        x?.takeIf { it.parentId == target.id }
+    }
+    val options = remember(recs, rows, target.id, scope) { Summary.groupOptions(recs, rows, branchOf) }
     if (group != null && group !in options) group = null
-    val groups = remember(recs, group) { group?.let { g -> Summary.groups(recs, g) { id -> graph.byId[id]?.title } } }
+    val groups = remember(recs, group, target.id) { group?.let { g -> Summary.groups(recs, g) { b -> branchOf?.invoke(b) } } }
     val news = remember(rows, recs, prev, period) { Summary.changes(rows, recs, prev, if (period == StatsPeriod.Custom) "기간" else period.label, zone) }
     val extras = remember(recs, rows) { Summary.extras(recs, rows, zone) }
     val canMove = parent != null || kids.isNotEmpty() || canKind || scope == StatsScope.Kind
@@ -201,7 +208,9 @@ internal fun StatsScreen(
                         if (news.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEEF4F8)).padding(horizontal = 12.dp, vertical = 10.dp)) {
                             news.forEach { Text(it, color = Paper.accentInk, fontSize = 13.sp, lineHeight = 20.sp) }
                         }
-                        if (rows.isEmpty()) Text("통계 낼 항목이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
+                        val table = if (group == GroupBy.Children && groups != null) remember(groups, rows) { Summary.compare(groups, rows, zone = zone) } else null
+                        if (table != null) CompareCard(target.title, table)
+                        else if (rows.isEmpty()) Text("통계 낼 항목이 없어요", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), textAlign = TextAlign.Center)
                         else ListCard {
                             Summary.visible(rows, group).forEachIndexed { i, r ->
                                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
@@ -247,9 +256,7 @@ internal fun StatsScreen(
                                 }.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
-                        Text("기록", color = Paper.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp, start = 4.dp))
-                        recs.asReversed().take(30).forEach { m -> RecordRow(m, m.id == block.id, scope, onOpen) }
-                        if (recs.size > 30) Text("외 ${recs.size - 30}개", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
+                        // 기록 목록은 두지 않는다(2026-11-15): 뒤로 가면 원자 보기의 시간 줄로 돌아간다.
                     }
                 }
             }
@@ -344,6 +351,47 @@ private fun ExtraLine(e: com.arch.sns.core.domain.graph.stats.ExtraRow, onHide: 
             }
         }
     }
+}
+
+/**
+ * 하위 기록끼리 비교 표(2026-11-15). 위에 한 줄 설명, 열은 하위 기록(3개까지), 줄은 기록 수와 숫자 항목(요약 방법은 이름 아래 작게),
+ * 줄마다 가장 큰 값은 진하게. 글자 항목은 표에 넣지 않고 아래 안내로.
+ */
+@Composable
+private fun CompareCard(parent: String, t: Summary.CompareTable) {
+    Text(
+        "$parent 의 하위 기록끼리 비교해요. 하위 기록 아래에 추가한 기록도 함께 셌어요.".replace(" 의 ", "의 "),
+        color = Color(0xFF3C3A36), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
+    )
+    ListCard {
+        @Composable
+        fun line(name: String, sub: String?, cells: List<String>, best: Int?, head: Boolean = false) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1.1f)) {
+                    Text(name, color = Paper.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sub != null) Text(sub, color = Muted, fontSize = 11.sp)
+                }
+                cells.forEachIndexed { i, c ->
+                    Text(
+                        c, color = if (head || i == best) Paper.accentInk.takeIf { !head } ?: Paper.ink else Color(0xFF5C5953),
+                        fontSize = 13.sp, fontWeight = if (head || i == best) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    )
+                }
+            }
+        }
+        line("", null, t.names, null, head = true)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
+        line("기록 수", null, t.counts.map { "${it}개" }, null)
+        t.rows.forEachIndexed { i, (r, vs) ->
+            Box(Modifier.fillMaxWidth().height(1.dp).background(CardLine))
+            line(r.field.key, r.method.label, vs.map { it?.text ?: "–" }, t.best(i))
+        }
+    }
+    Text(
+        "줄마다 가장 큰 값을 진하게 보여요. 글자 항목은 '전체'로 돌아가 항목별로 나눠 보세요.",
+        color = Muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+    )
 }
 
 /** 묶음별 작은 막대(값 큰 순). 기록 2개 미만 묶음은 흐리게. */

@@ -155,22 +155,75 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
         return count
     }
 
-    /** 같은 기록: 키워드와 정규화한 타이틀이 같은 블록들(오래된 것부터). 둘 이상일 때만, 아니면 빈 목록. */
+    /**
+     * 같은 기록(2026-11-15 다시): 분류·타이틀(띄어쓰기·대소문자 무시)과 **상위**가 같은 블록들(오래된 것부터). 둘 이상일 때만, 아니면 빈 목록.
+     * 상위가 같다는 것은 상위 기록이 같은 기록 묶음이라는 뜻이다(상위끼리도 같은 기록이면 그 하위들은 한 묶음).
+     */
     fun sameRecords(block: GraphBlock): List<GraphBlock> =
-        flows[flowKey(block)]?.takeIf { it.size > 1 }.orEmpty()
+        flows[groupKey(block)]?.takeIf { it.size > 1 }.orEmpty()
+
+    private val keyMemo = HashMap<String, String>()
+
+    /** 같은 기록 열쇠: 분류 + 타이틀 + 상위의 열쇠(맨 위까지). 순환이 있으면 50단계에서 멈춘다. */
+    private fun groupKey(b: GraphBlock, depth: Int = 0): String {
+        keyMemo[b.id]?.let { return it }
+        val p = parentOf(b)
+        val pk = if (p == null || depth > 50) "" else groupKey(p, depth + 1)
+        return (normalize(b.keyword) + "\u0000" + normalize(b.title) + "\u0001" + pk).also { keyMemo[b.id] = it }
+    }
 
     private val flows: Map<String, List<GraphBlock>> =
         blocks.filter { normalize(it.title).isNotEmpty() }
-            .groupBy { flowKey(it) }
+            .groupBy { groupKey(it) }
             .mapValues { (_, v) -> v.sortedWith(compareBy({ it.createdAt }, { it.archiveNo ?: 0 })) }
 
-    private fun flowKey(b: GraphBlock) = normalize(b.keyword) + "\u0000" + normalize(b.title)
+    /** 같은 기록의 대표(가장 최근 것) id. 우주 보기에서는 대표 하나만 점으로 그린다(2026-11-15). */
+    private val reps: Map<String, String> = buildMap { flows.values.forEach { l -> val last = l.last().id; l.forEach { put(it.id, last) } } }
+
+    fun repOf(id: String): String = reps[id] ?: id
+
+    /** 같은 기록 묶음의 대표가 아니라 우주 보기에서 대표 점에 접힌 기록인가. */
+    fun isFolded(b: GraphBlock): Boolean = repOf(b.id) != b.id
+
+    /** 같은 기록 묶음의 기록 수(하나면 1). */
+    fun recordCount(b: GraphBlock): Int = sameRecords(b).size.coerceAtLeast(1)
+
+    /** 분류·타이틀이 같은 같은 기록 묶음의 수(상위가 다른 것까지). 둘 이상이면 이름만으로는 가를 수 없다. */
+    private val nameGroups: Map<String, Int> by lazy {
+        flows.keys.groupingBy { it.substringBefore('\u0001') }.eachCount()
+    }
+
+    /**
+     * `@분류 타이틀`로 고를 때 보일 이름(2026-11-16). 같은 이름이 다른 상위에도 있으면 `종로 > 광장시장 빈대떡`처럼
+     * 상위 타이틀을 앞에 붙인다(상위가 없으면 `상위 없음 > …`). 아니면 타이틀 그대로.
+     */
+    fun pickLabel(b: GraphBlock): String {
+        val name = normalize(b.keyword) + "\u0000" + normalize(b.title)
+        if ((nameGroups[name] ?: 0) < 2) return b.title
+        return "${parentOf(b)?.title ?: "상위 없음"} > ${b.title}"
+    }
+
+    /** 새로 만들 기록(분류·타이틀·상위)과 같은 기록이 이미 있으면 그 가장 최근 기록(2026-11-15). */
+    fun sameRecordOf(keyword: String, title: String, parentId: String?): GraphBlock? {
+        if (normalize(title).isEmpty()) return null
+        val pk = parentId?.let { byId[it] }?.let { groupKey(it) }.orEmpty()
+        return flows[normalize(keyword) + "\u0000" + normalize(title) + "\u0001" + pk]?.last()
+    }
 
     /** 은하(묶음)들: 상위·하위 나무마다 하나(크기 큰 순), 마지막에 들판(상위도 하위도 없는 기록이 있을 때만). */
     val galaxies: List<Galaxy> by lazy { buildGalaxies() }
 
     /** 기록 id → 묶음 차례(들판 포함). */
-    val galaxyOf: Map<String, Int> by lazy { buildMap { galaxies.forEach { g -> g.blocks.forEach { put(it.id, g.index) } } } }
+    val galaxyOf: Map<String, Int> by lazy {
+        buildMap {
+            galaxies.forEach { g -> g.blocks.forEach { put(it.id, g.index) } }
+            // 접힌 기록은 대표가 있는 묶음(2026-11-15).
+            blocks.forEach { b -> if (b.id !in this) get(repOf(b.id))?.let { put(b.id, it) } }
+        }
+    }
+
+    /** 묶음의 모든 기록(같은 기록으로 접힌 것까지, 2026-11-15). [Galaxy.blocks]는 그리는 점(대표)만. */
+    fun records(g: Galaxy): List<GraphBlock> = blocks.filter { galaxyOf[it.id] == g.index }
 
     /** 두 기록이 같은 묶음인가(들판은 같은 묶음으로 보지 않는다). */
     fun sameGalaxy(a: String, b: String): Boolean {
@@ -204,7 +257,7 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
                 .thenBy { g -> g.minOf { it.id } },
         )
         val out = ordered.mapIndexed { i, g ->
-            val core = g.filter { b -> parentOf(b)?.let { p -> g.any { it.id == p.id } } != true }
+            val core = g.filter { b -> !isFolded(b) && parentOf(b)?.let { p -> g.any { it.id == p.id } } != true }
                 .sortedWith(
                     compareByDescending<GraphBlock> { descendantCount(it) }
                         .thenByDescending { linkCount(it) }
@@ -219,23 +272,16 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
         return out
     }
 
-    /** 키워드 구름. 안쪽 껍질은 링크 많은 순(같으면 최근에 고친 순), 같은 기록은 이웃하게. */
+    /** 키워드 구름. 안쪽 껍질은 링크 많은 순(같으면 최근에 고친 순). 같은 기록은 대표 하나만(2026-11-15, 예전엔 이웃하게). */
     private fun clouds(group: List<GraphBlock>): List<Cloud> =
-        group.groupBy { it.keyword }
+        group.filterNot { isFolded(it) }.groupBy { it.keyword }
             .map { (keyword, list) ->
                 val sorted = list.sortedWith(
                     compareByDescending<GraphBlock> { linkCount(it) }
                         .thenByDescending { it.updatedAt }
                         .thenBy { it.id },
                 )
-                val seen = HashSet<String>()
-                val arranged = mutableListOf<GraphBlock>()
-                for (b in sorted) {
-                    if (b.id in seen) continue
-                    val flow = sameRecords(b).filter { it.keyword == keyword && list.contains(it) }
-                    if (flow.isEmpty()) { arranged += b; seen += b.id } else for (m in flow) if (seen.add(m.id)) arranged += m
-                }
-                val (shells, overflow) = Bohr.fill(arranged)
+                val (shells, overflow) = Bohr.fill(sorted)
                 Cloud(keyword, shells, overflow)
             }
             .sortedWith(compareByDescending<Cloud> { it.ordered.size }.thenBy { it.keyword })
@@ -259,12 +305,20 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
         }
     }
 
-    /** 분류로 찾기: 그 분류 기록의 타이틀(같은 타이틀은 하나로, 횟수와 가장 최근 기록). */
-    data class TitleCount(val title: String, val count: Int, val latestId: String, val latestAt: Long)
+    /** 분류로 찾기: 그 분류 기록의 타이틀(같은 기록은 하나로, 횟수와 가장 최근 기록, 2026-11-15부터 상위와 그 타이틀). */
+    data class TitleCount(
+        val title: String,
+        val count: Int,
+        val latestId: String,
+        val latestAt: Long,
+        val parentId: String? = null,
+        val parentTitle: String? = null,
+    )
 
     /**
      * 찾기 말이 분류 이름이면(2026-11-15, 띄어쓰기·대소문자·앞 `@` 무시) 그 분류와 타이틀들(최근 순).
      * `@`를 붙이면 분류 이름에 들어 있기만 해도(`@수` → 수유, 수면). 맞는 분류가 없으면 빈 목록.
+     * 같은 타이틀이라도 상위가 다르면 다른 기록이라 따로 센다.
      */
     fun keywordTitles(query: String): List<Pair<String, List<TitleCount>>> {
         val at = query.trim().startsWith("@")
@@ -273,9 +327,10 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
         val kws = blocks.map { it.keyword }.distinct().filter { k -> normalize(k) == w || (at && normalize(k).contains(w)) }
             .sortedWith(compareBy<String> { normalize(it) != w }.thenBy { it })
         return kws.map { k ->
-            k to blocks.filter { it.keyword == k }.groupBy { normalize(it.title) }.values.map { l ->
+            k to blocks.filter { it.keyword == k && normalize(it.title).isNotEmpty() }.groupBy { groupKey(it) }.values.map { l ->
                 val newest = l.maxWith(compareBy<GraphBlock> { it.createdAt }.thenBy { it.id })
-                TitleCount(newest.title, l.size, newest.id, newest.createdAt)
+                val p = parentOf(newest)
+                TitleCount(newest.title, l.size, newest.id, newest.createdAt, p?.id, p?.title)
             }.sortedByDescending { it.latestAt }
         }
     }

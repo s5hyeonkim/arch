@@ -45,6 +45,13 @@ internal class BlockLinker(
     /** 양식에서 자료형이 블록인 키. `#증류소 @방문`처럼 자료형을 안 적어도 블록 자료형 칸으로 본다. */
     val refKeys: Set<String> = emptySet(),
 ) {
+    /** 내 기록은 같은 기록을 하나로 접어서 후보로(2026-11-16). */
+    private val folded = com.arch.sns.core.domain.composer.LinkChoices.fold(mine)
+
+    /** 후보 줄의 타이틀. 같은 이름이 다른 상위에도 있으면 `종로 > 광장시장 빈대떡`. */
+    fun labelOf(b: BlockSummary): String =
+        com.arch.sns.core.domain.composer.LinkChoices.label(b, if (b.mine) folded else public[b.keyword].orEmpty())
+
     /**
      * [keyword]가 [exact]면 그 키워드만, 아니면 그 글자로 시작하는 키워드.
      * [title]이 비어 있지 않으면 타이틀에 그 글자가 들어간 것만.
@@ -58,7 +65,7 @@ internal class BlockLinker(
             return keyOk && (t.isEmpty() || b.title.contains(t, ignoreCase = true))
         }
         val others = if (exact) public[k].orEmpty() else emptyList()
-        return (mine.filter(::ok).sortedBy { !it.title.startsWith(t, ignoreCase = true) } + others.filter(::ok))
+        return (folded.filter(::ok).sortedBy { !it.title.startsWith(t, ignoreCase = true) } + others.filter(::ok))
             .distinctBy { it.id.value }
             .take(limit)
     }
@@ -185,7 +192,7 @@ internal fun BlockCandidateList(
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
                 Text(
-                    text = block.title.ifBlank { "(타이틀 없음)" },
+                    text = if (block.title.isBlank()) "(타이틀 없음)" else linker.labelOf(block),
                     color = colors.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,

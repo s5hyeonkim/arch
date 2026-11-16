@@ -68,6 +68,8 @@ fun FeedRoute(
     onOpenProfile: (String) -> Unit,
     /** 블록 저장 기호: 그 글을 그 장에서 열고 양식 저장 창을 띄운다. */
     onSaveTemplate: (postId: String, frame: Int) -> Unit = { _, _ -> },
+    /** 공유 묶음 기록 카드를 누르면: 연결 화면에서 그 기록의 원자 보기. */
+    onOpenRecord: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel = viewModel<FeedViewModel>(
@@ -81,6 +83,7 @@ fun FeedRoute(
                     toggleLike = graph.toggleLike,
                     toggleBookmark = graph.toggleBookmark,
                     toggleFollow = graph.toggleFollow,
+                    sharedCards = sharedRecordCards(graph.graph),
                 )
             }
         },
@@ -96,9 +99,19 @@ fun FeedRoute(
         onBookmark = viewModel::bookmark,
         onFollow = viewModel::follow,
         onSaveTemplate = onSaveTemplate,
+        onOpenRecord = onOpenRecord,
         modifier = modifier,
     )
 }
+
+/** 공유 묶음에 든 남의 기록 → 카드(사람·묶음·한 시간 안으로 모음) + 쓴 사람 아이디. */
+private fun sharedRecordCards(repo: com.arch.sns.core.domain.graph.GraphRepository): kotlinx.coroutines.flow.Flow<List<SharedRecordCard>> =
+    kotlinx.coroutines.flow.combine(repo.observeShares(), repo.observeShared()) { shares, blocks ->
+        com.arch.sns.core.domain.graph.ShareFeed.cards(shares, blocks, repo.myUid, System.currentTimeMillis())
+    }.map { cards ->
+        val people = runCatching { repo.people(cards.map { it.uid }.toSet()) }.getOrDefault(emptyMap())
+        cards.map { SharedRecordCard(it, people[it.uid]?.handle) }
+    }
 
 @Composable
 fun FeedScreen(
@@ -111,6 +124,7 @@ fun FeedScreen(
     onBookmark: (String) -> Unit,
     onFollow: (String) -> Unit,
     onSaveTemplate: (postId: String, frame: Int) -> Unit = { _, _ -> },
+    onOpenRecord: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     ProvideEditorialImages {
@@ -143,7 +157,9 @@ fun FeedScreen(
                         onCompose = onCompose,
                         onOpenProfile = onOpenProfile,
                     )
-                    if (uiState.cards.isEmpty()) {
+                    // 공유 묶음 기록 카드(2026-11-14): 글 카드 위에, 최근 것 먼저.
+                    uiState.shared.forEach { s -> SharedRecordRow(s) { onOpenRecord(s.card.latestId) } }
+                    if (uiState.cards.isEmpty() && uiState.shared.isEmpty()) {
                         Text(
                             text = "아직 피드에 글이 없습니다",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -170,6 +186,32 @@ fun FeedScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * 공유 묶음 기록 카드(명세 "공유 묶음 · 피드"): `👥 여름휴가 · 2시간` / `@kim님이 3개 기록했어요` / 타이틀 셋까지.
+ * 누르면 연결 화면에서 가장 최근 기록의 원자 보기.
+ */
+@Composable
+private fun SharedRecordRow(s: SharedRecordCard, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceVariant.copy(alpha = 0.45f))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("👥 ${s.card.shareName}", color = colors.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(relativeTime(Instant.ofEpochMilli(s.card.at)), color = colors.onSurfaceVariant, fontSize = 12.sp)
+        }
+        Text(com.arch.sns.core.domain.graph.ShareFeed.headline(s.card, s.handle), color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(com.arch.sns.core.domain.graph.ShareFeed.summary(s.card), color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

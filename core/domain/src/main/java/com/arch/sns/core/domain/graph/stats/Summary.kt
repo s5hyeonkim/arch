@@ -40,8 +40,11 @@ sealed interface GroupBy {
     object Title : GroupBy { override val label = "타이틀별" }
     object Keyword : GroupBy { override val label = "분류별" }
     object Region : GroupBy { override val label = "지역별" }
-    /** 바로 위 상위 기록(2026-11-14, 예: 종로 2박 · 부산 1박 아래 기록들을 상위마다). */
-    object Parent : GroupBy { override val label = "상위 기록별" }
+    /**
+     * 하위 기록끼리 비교(2026-11-15, 예전 "상위 기록별"을 바꿈): 지금 보는 기록 바로 아래 기록 하나마다, 그 아래에 추가한 기록까지 한 묶음.
+     * 예: 여름휴가 → 종로 2박(그 아래 숙박·식사 포함) · 부산 1박. 화면은 줄마다 막대 대신 비교 표([compare]).
+     */
+    object Children : GroupBy { override val label = "하위 기록끼리 비교" }
     data class Field(val field: StatField) : GroupBy { override val label get() = "${field.key}별" }
 }
 
@@ -292,8 +295,9 @@ object Summary {
     // ---------- 묶기 ----------
 
     /** 묶을 수 있는 기준: 타이틀·분류(둘 이상일 때), 지역(있을 때), 세는 값 항목(값이 둘 이상이고 모두 다르지는 않을 때). */
-    fun groupOptions(records: List<GraphBlock>, rows: List<SummaryRow>): List<GroupBy> = buildList {
-        if (records.mapNotNull { it.parentId }.toSet().size > 1) add(GroupBy.Parent)
+    fun groupOptions(records: List<GraphBlock>, rows: List<SummaryRow>, branchOf: ((GraphBlock) -> GraphBlock?)? = null): List<GroupBy> = buildList {
+        // 하위 기록끼리: 기록이 2개 이상인 하위 기록이 둘 이상일 때만(하위 기록 범위에서 [branchOf]를 넘길 때).
+        if (branchOf != null && records.mapNotNull { branchOf(it)?.id }.groupingBy { it }.eachCount().count { it.value >= 2 } >= 2) add(GroupBy.Children)
         if (records.map { ConnectionGraph.normalize(it.title) }.toSet().size > 1) add(GroupBy.Title)
         if (records.map { it.keyword }.toSet().size > 1) add(GroupBy.Keyword)
         if (records.any { StatsPage.regionOf(it) != null }) add(GroupBy.Region)
@@ -312,7 +316,7 @@ object Summary {
     }
 
     /** 묶음들(기록 많은 순, 같으면 이름순, 모름은 맨 아래). 리스트 항목으로 묶으면 한 기록이 여러 묶음에 든다. */
-    fun groups(records: List<GraphBlock>, by: GroupBy, titleOf: (String) -> String? = { null }): List<Pair<String, List<GraphBlock>>> {
+    fun groups(records: List<GraphBlock>, by: GroupBy, branchOf: (GraphBlock) -> GraphBlock? = { null }): List<Pair<String, List<GraphBlock>>> {
         val map = LinkedHashMap<String, MutableList<GraphBlock>>()
         val titles = HashMap<String, String>()
         for (b in records) {
@@ -320,7 +324,7 @@ object Summary {
                 GroupBy.Title -> listOf(ConnectionGraph.normalize(b.title).also { titles[it] = b.title })
                 GroupBy.Keyword -> listOf(b.keyword)
                 GroupBy.Region -> listOf(StatsPage.regionOf(b)?.city ?: UNKNOWN)
-                GroupBy.Parent -> listOf(b.parentId?.let { id -> "\u0000$id".also { titles[it] = titleOf(id) ?: UNKNOWN } } ?: UNKNOWN)
+                GroupBy.Children -> listOf(branchOf(b)?.let { br -> "\u0000${br.id}".also { titles[it] = br.title } } ?: UNKNOWN)
                 is GroupBy.Field -> StatValues.values(b, by.field)?.distinct() ?: listOf(UNKNOWN)
             }
             for (n in names) map.getOrPut(n) { mutableListOf() } += b
@@ -334,6 +338,25 @@ object Summary {
         groups.mapNotNull { (name, list) -> value(list, field, method, zone)?.let { GroupBar(name, it, list.size) } }
             .sortedWith(compareBy<GroupBar> { it.name == UNKNOWN }.thenByDescending { it.value.number }.thenBy { it.name })
             .take(limit)
+
+    /** 하위 기록끼리 비교 표: 열은 하위 기록(기록 많은 순 [max]개), 줄은 숫자 항목(그 줄의 요약 방법으로). */
+    data class CompareTable(val names: List<String>, val counts: List<Int>, val rows: List<Pair<SummaryRow, List<SummaryValue?>>>) {
+        /** 줄마다 가장 큰 값의 열(진하게). 값이 하나뿐이거나 모두 같으면 null. */
+        fun best(row: Int): Int? {
+            val ns = rows[row].second.map { it?.number }
+            val mx = ns.filterNotNull().maxOrNull() ?: return null
+            return if (ns.count { it == mx } == 1 && ns.count { it != null } > 1) ns.indexOf(mx) else null
+        }
+    }
+
+    fun compare(groups: List<Pair<String, List<GraphBlock>>>, rows: List<SummaryRow>, max: Int = 3, zone: ZoneId = ZoneId.systemDefault()): CompareTable? {
+        val gs = groups.filter { it.first != UNKNOWN && it.second.size >= 2 }.sortedByDescending { it.second.size }.take(max)
+        if (gs.size < 2) return null
+        val numRows = rows.filter { it.field.kind in numeric && it.method != Method.GoalProgress }
+            .map { r -> r to gs.map { (_, list) -> value(list, r.field, r.method, zone) } }
+            .filter { (_, vs) -> vs.any { it != null } }
+        return CompareTable(gs.map { it.first }, gs.map { it.second.size }, numRows)
+    }
 
     // ---------- 바뀐 점 ----------
 

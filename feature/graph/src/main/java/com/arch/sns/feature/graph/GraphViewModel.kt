@@ -43,6 +43,8 @@ data class EditRow(
     val pairs: List<Pair<String, String>> = emptyList(),
     /** 장소 칸에서 고른 장소(name, kakaoId, address, area, x, y, category). 이름만 적었으면 null. */
     val place: Map<String, Any?>? = null,
+    /** 흐린 예시 글자(2026-11-15, 같은 기록 추가에서 지난 값). 숫자 칸을 비워 두면 이 값으로 저장한다. */
+    val hint: String = "",
 ) {
     val isLink: Boolean get() = kind == "block" || kind == "parent"
     val editable: Boolean get() = isLink || kind == "money" || isExtraKind(kind) || kind in GraphWire.editableKinds
@@ -76,10 +78,10 @@ data class EditDraft(
     val initial: Pair<String, List<EditRow>>? = null,
     /** 기록 사진(3장까지, 첫 장이 대표, 2026-11-10). */
     val photos: List<PhotoSlot> = emptyList(),
-    /** 종류·타이틀을 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-14). */
-    val renameAsk: Int? = null,
-    /** 물음에 답한 것: true 같은 기록 모두, false 이 기록만. */
-    val renameAll: Boolean? = null,
+    /** 종류·타이틀이나 상위를 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-16 하나로 합침). */
+    val sameAsk: Int? = null,
+    /** 물음에 답한 것: true 다른 시간대의 같은 기록도 함께, false 이 기록만(같은 기록에서 빠진다). */
+    val sameAll: Boolean? = null,
     /** 편집을 열 때의 사진 경로(바꿨을 때만 서버에 보낸다). */
     val initialPhotos: List<String> = emptyList(),
     /** 기록 편집에서 종류 색 줄을 펼쳤는가(2026-11-10). */
@@ -166,7 +168,7 @@ fun tabsOf(
     people: Map<String, SharePerson> = emptyMap(),
 ): List<GraphTab> {
     val raw = graph.galaxies.map { g ->
-        if (g.isField) GraphTab(FIELD_TAB, HOLO, null, g.size)
+        if (g.isField) GraphTab(FIELD_TAB, HOLO, null, graph.records(g).size)
         else {
             // 기본 이름은 최상위 부모(핵)의 타이틀(2026-11-11). 남의 공유 묶음은 주인이 정한 이름(2026-11-13).
             val head = g.core ?: g.blocks.first()
@@ -174,7 +176,7 @@ fun tabsOf(
             val auto = if (!head.mine) share?.name?.takeIf { it.isNotBlank() } ?: head.title else head.title
             val custom = names[head.id]?.trim()?.takeIf { it.isNotEmpty() }
             GraphTab(
-                head.id, custom ?: auto, head.keyword, g.size, auto = auto, custom = custom != null,
+                head.id, custom ?: auto, head.keyword, graph.records(g).size, auto = auto, custom = custom != null,
                 sharedWith = share?.memberCount?.takeIf { it > 1 } ?: 0,
                 owner = if (head.mine) null else people[head.ownerId]?.handle ?: "",
             )
@@ -187,8 +189,9 @@ fun tabsOf(
 
 /** 탭의 기록들. 탭이 가리키던 기록이 사라졌으면 null. */
 internal fun tabBlocks(graph: ConnectionGraph, key: String): List<GraphBlock>? =
-    if (key == FIELD_TAB) graph.galaxies.firstOrNull { it.isField }?.blocks
-    else graph.galaxies.firstOrNull { g -> !g.isField && g.blocks.any { it.id == key } }?.blocks
+    // 같은 기록으로 접힌 기록도 넣는다(2026-11-15). 탭 화면도 그 기록의 하위 선과 ×N을 그려야 해서.
+    if (key == FIELD_TAB) graph.galaxies.firstOrNull { it.isField }?.let { graph.records(it) }
+    else graph.galaxies.firstOrNull { g -> !g.isField && g.blocks.any { it.id == key } }?.let { graph.records(it) }
 
 /** 초대 결과. [ok]면 [text]는 보낸 아이디, 아니면 못 보낸 이유. */
 data class InviteNote(val ok: Boolean, val text: String)
@@ -207,7 +210,15 @@ data class GraphUiState(
     val tab: String? = null,
     /** 고른 탭의 배치(그 묶음만). */
     val tabLayout: GraphLayout? = null,
-    /** 원자 보기의 핵 블록 id. 새 블록이면 [EditDraft.blockId]. */
+    /** 원자 길 찾기(2026-11-16): 가운데 기록 묶음의 대표 id. null이면 처음 화면(내 기록). */
+    val pathCur: String? = null,
+    /** 가운데 묶음에서 고른 회차 id. null이면 가장 최근 회차. */
+    val pathInst: String? = null,
+    /** 길 찾기에서 찾는 말. null이면 찾지 않는 중. */
+    val pathQuery: String? = null,
+    /** 전체 지도(예전 우주 보기)를 열었나. 지도에서 점을 누르면 닫고 길 찾기의 그 기록으로. */
+    val mapOpen: Boolean = false,
+    /** 원자 보기의 핵 블록 id. 새 블록이면 [EditDraft.blockId]. 길 찾기에서는 편집할 때만 쓴다. */
     val focus: String? = null,
     val history: List<String> = emptyList(),
     val search: SearchState? = null,
@@ -215,8 +226,10 @@ data class GraphUiState(
     val sheet: String? = null,
     val rotating: Boolean = true,
     val hideOthers: Boolean = false,
-    /** 전체 화면: 상단 바까지 가린다(2026-11-10). */
-    val immersive: Boolean = false,
+    /** 우주 보기의 전체 화면(상단 바까지 가림). */
+    val universeImmersive: Boolean = false,
+    /** 원자 보기의 전체 화면. 원자 보기는 처음부터 전체 화면이고(2026-11-15), 끄면 앱을 쓰는 동안 꺼진 채로. */
+    val atomImmersive: Boolean = true,
     /** 위치 보기로 이 블록 가까이 확대해 달라는 요청(화면이 처리하고 지운다). */
     val locate: String? = null,
     val toast: String? = null,
@@ -237,9 +250,24 @@ data class GraphUiState(
     /** 연 공유 시트(묶음 핵 id). */
     val shareSheet: String? = null,
     val shareBusy: Boolean = false,
+    /** 관심사 예시를 넣는 중(2026-11-16). */
+    val seeding: Boolean = false,
+    /** 목록 보기(2026-11-16): 우주 그림 대신 최근 고친 순 목록. */
+    val listView: Boolean = false,
+    /** 아래 "기록하거나 찾기" 입력줄을 숨겼는가(2026-11-16). 오른쪽 위 돋보기 버튼으로 켜고 끈다. */
+    val omniHidden: Boolean = false,
+    /** 방금 넣은 예시의 맨 위 기록(처음 고른 관심사). 예시 안내의 "예시 보기"가 연다. */
+    val sampleFirst: String? = null,
     /** 공유 시트 안의 초대 결과(2026-11-14): 보냈으면 초록 칸, 못 보냈으면 빨간 글씨. */
     val inviteNote: InviteNote? = null,
 ) {
+    /** 길 찾기의 고른 회차(없으면 가장 최근). */
+    val pathInstBlock: GraphBlock?
+        get() = pathInst?.let { graph.byId[it] } ?: pathCur?.let { graph.byId[it] }
+
+    /** 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive]. */
+    val immersive: Boolean get() = if (focus != null) atomImmersive else universeImmersive
+
     /** 지금 그리는 배치: 탭을 골랐으면 그 묶음만, 아니면 전체. */
     val shown: GraphLayout get() = tabLayout ?: layout
     val tabs: List<GraphTab> get() = tabsOf(graph, groupNames, shares, people)
@@ -353,14 +381,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     private fun onBlocks(blocks: List<GraphBlock>) {
         _state.update { s ->
             val graph = ConnectionGraph(blocks)
-            val sameIds = !s.loading && s.layout.blocks.keys == blocks.map { it.id }.toSet()
+            // 배치에는 같은 기록의 대표만 있어서(2026-11-15) 배치가 가진 그래프의 기록과 비교한다.
+            val sameIds = !s.loading && s.layout.graph.blocks.map { it.id }.toSet() == blocks.map { it.id }.toSet()
             val layout = if (sameIds) s.layout else GraphLayout(graph)
             val pending = s.pending?.takeIf { p -> blocks.none { it.id == p.id } }
             // 탭(2026-11-11): 고른 묶음이 남아 있으면 그 배치도 다시(기록 수가 같으면 그대로), 사라졌으면 전체로.
             val tabList = s.tab?.let { tabBlocks(graph, it) }
             val tab = s.tab?.takeIf { tabList != null && (it != FIELD_TAB || tabList.isNotEmpty()) }
             val tabLayout = if (tab == null) null else {
-                val same = s.tabLayout != null && s.tabLayout.blocks.keys == tabList!!.map { it.id }.toSet()
+                val same = s.tabLayout != null && s.tabLayout.graph.blocks.map { it.id }.toSet() == tabList!!.map { it.id }.toSet()
                 if (same) s.tabLayout else GraphLayout(ConnectionGraph(tabList!!))
             }
             s.copy(loading = false, graph = graph, layout = layout, pending = pending, tab = tab, tabLayout = tabLayout)
@@ -384,6 +413,20 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
      * 묶음의 기록 모두 지우기(2026-11-12, 묶음 목록에서 밀어 [삭제]). 아래(하위)부터 하나씩 지운다.
      * 하나라도 실패하면 멈추고 알린다. 지운 묶음을 보고 있었으면 전체로, 정한 묶음 이름도 지운다.
      */
+    /** 하위까지 모두 지우기(2026-11-16, 꾹 누르기 휴지통): 이 기록과 그 아래 기록. 서버는 deleteGroup(subtree). */
+    fun deleteTree(id: String) {
+        val s0 = _state.value
+        val b = s0.graph.byId[id] ?: return
+        val list = com.arch.sns.core.domain.graph.RecordPath.subtree(s0.graph, b)
+        _state.update { it.copy(confirmDelete = null, toast = "지우는 중…") }
+        viewModelScope.launch {
+            when (val r = repo.deleteGroup(id, list.map { it.id }, subtree = true)) {
+                is GraphWriteResult.Ok -> _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, toast = "기록 ${list.size}개를 지웠어요") }
+                is GraphWriteResult.Err -> _state.update { it.copy(toast = "다 지우지 못했어요: ${r.message()}. 다시 지우면 남은 것만 지워요") }
+            }
+        }
+    }
+
     fun deleteGroup(coreId: String) {
         val s0 = _state.value
         // 남의 공유 묶음은 지우지 않는다(나가기만, 2026-11-13).
@@ -458,8 +501,72 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
-    fun toggleImmersive() = _state.update { it.copy(immersive = !it.immersive) }
+    /** 관심사 예시 넣기(2026-11-16). 넣고 나면 기록이 흘러 들어오고 예시 안내가 뜬다. */
+    fun seedSamples(sets: List<String>, done: () -> Unit) {
+        if (sets.isEmpty() || _state.value.seeding) return
+        _state.update { it.copy(seeding = true) }
+        viewModelScope.launch {
+            when (val r = repo.seedSamples(sets)) {
+                is GraphWriteResult.Ok -> { _state.update { it.copy(seeding = false, sampleFirst = r.blockId.ifEmpty { null }) }; done() }
+                is GraphWriteResult.Err -> _state.update { it.copy(seeding = false, toast = "예시 기록을 넣지 못했어요") }
+            }
+        }
+    }
+
+    fun toggleList() = _state.update { it.copy(listView = !it.listView) }
+    fun toggleOmni() = _state.update { it.copy(omniHidden = !it.omniHidden) }
+
+    fun toggleImmersive() = _state.update { if (it.focus != null) it.copy(atomImmersive = !it.atomImmersive) else it.copy(universeImmersive = !it.universeImmersive) }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
+
+    // ---- 원자 길 찾기(2026-11-16) ----
+
+    /** 그 기록이 가운데인 화면으로(경로까지). 같은 기록의 다른 회차면 그 회차를 고른다. 지도와 원자 보기는 닫는다. */
+    fun go(id: String) = _state.update { s ->
+        val b = s.graph.byId[id] ?: return@update s
+        val rep = s.graph.repOf(b.id)
+        s.copy(pathCur = rep, pathInst = b.id.takeIf { it != rep }, pathQuery = null, mapOpen = false, focus = null, history = emptyList(), sheet = null, tab = null, tabLayout = null)
+    }
+
+    /** 처음 화면(내 기록). */
+    fun pathHome() = _state.update { it.copy(pathCur = null, pathInst = null, pathQuery = null) }
+
+    /** 한 단계 위: 고른 회차의 상위(그 회차를 고른 채로). 맨 위면 처음 화면. */
+    fun pathUp() {
+        val s = _state.value
+        val inst = s.pathInstBlock ?: return pathHome()
+        val parent = s.graph.parentOf(inst)
+        if (parent != null) go(parent.id) else pathHome()
+    }
+
+    fun pickInstance(id: String) = _state.update { s -> s.copy(pathInst = id.takeIf { it != s.pathCur }) }
+
+    fun pathSearch(text: String) = _state.update { it.copy(pathQuery = text.takeIf { t -> t.isNotBlank() }) }
+
+    /** 안드로이드 뒤로 가기. 처리했으면 true(처음 화면이면 false라 앱이 처리한다). */
+    fun pathBack(): Boolean {
+        val s = _state.value
+        when {
+            s.mapOpen -> _state.update { it.copy(mapOpen = false, focus = null, history = emptyList()) }
+            s.pathQuery != null -> _state.update { it.copy(pathQuery = null) }
+            s.pathCur != null -> pathUp()
+            else -> return false
+        }
+        return true
+    }
+
+    /** 전체 지도: 지금 가운데 기록 자리로 가서 확대해 연다(처음 화면이면 전체). */
+    fun openMap() = _state.update { s ->
+        s.copy(mapOpen = true, tab = null, tabLayout = null, listView = false, search = null, locate = s.pathInstBlock?.id, focus = null, history = emptyList())
+    }
+
+    /** 원자 보기는 편집할 때만(2026-11-16). 편집이 끝났거나 다른 곳에서 열려고 하면 길 찾기의 그 기록으로 옮긴다. */
+    fun focusToPath() {
+        val s = _state.value
+        val f = s.focus ?: return
+        if (s.edit != null || s.mapOpen) return
+        go(f)
+    }
 
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
@@ -539,7 +646,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun dismissAlert() = _state.update { it.copy(alert = null) }
 
     /** 기록 시간 바꾸기(2026-11-11): 같은 기록 시간 줄의 점을 꾹 누르면 창을 연다. */
-    fun askTime(id: String) = _state.update { if (it.edit != null) it else it.copy(editTime = id) }
+    // 편집 중에도 연다(2026-11-16, 기록 시간 바꾸기는 편집 안에 있다).
+    fun askTime(id: String) = _state.update { it.copy(editTime = id) }
     fun cancelTime() = _state.update { it.copy(editTime = null) }
     fun saveTime(id: String, at: Long) {
         _state.update { it.copy(editTime = null) }
@@ -661,21 +769,26 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         // 종류·타이틀 바꾸기(2026-11-14): 같은 기록이 더 있으면 먼저 묻는다.
         val orig = if (d.isNew) null else s.graph.byId[d.blockId]
         val renamed = orig != null && (d.keyword.trim() != orig.keyword || d.title.trim() != orig.title)
-        val sameCount = if (orig == null) 0 else s.graph.blocks.count { it.keyword == orig.keyword && ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(orig.title) }
-        if (renamed && sameCount > 1 && d.renameAll == null) {
-            updateEdit { it.copy(renameAsk = sameCount) }
+        // 같은 기록은 분류·타이틀·상위가 같은 것. 이름이나 상위를 바꿨고 같은 기록이 더 있으면 한 번만 묻는다(2026-11-16).
+        val sameCount = if (orig == null) 0 else s.graph.recordCount(orig)
+        val moved = orig != null && newParent != oldParent
+        if ((renamed || moved) && sameCount > 1 && d.sameAll == null) {
+            updateEdit { it.copy(sameAsk = sameCount) }
             return
         }
-        updateEdit { it.copy(saving = true, error = null, renameAsk = null) }
+        val all = sameCount > 1 && d.sameAll == true
+        val moveAll = moved && all
+        val renameAll = all
+        updateEdit { it.copy(saving = true, error = null, sameAsk = null) }
         viewModelScope.launch {
             val result = if (d.isNew) {
                 repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, photos = d.photoPaths)
-            } else if (renamed && orig != null) {
-                // 칸·사진은 예전 이름으로 먼저 저장하고, 이름은 renameRecord가 같은 기록과 함께 바꾼다.
-                when (val r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })) {
-                    is GraphWriteResult.Ok -> repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = d.renameAll == true)
-                    is GraphWriteResult.Err -> r
-                }
+            } else if ((renamed || moveAll) && orig != null) {
+                // 칸·사진·상위는 예전 이름으로 먼저 저장하고, 같은 기록을 옮긴 뒤(moveSameRecords), 이름은 renameRecord가 함께 바꾼다.
+                var r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })
+                if (r is GraphWriteResult.Ok && moveAll) r = repo.moveSame(d.blockId, oldParent)
+                if (r is GraphWriteResult.Ok && renamed) r = repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = renameAll)
+                r
             } else {
                 repo.republish(d.blockId, d.title.trim(), fields, d.photoPaths.takeIf { it != d.initialPhotos })
             }
@@ -702,14 +815,14 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
-    /** 같은 기록도 바꿀지 답하고 저장을 이어 간다. */
-    fun saveRename(all: Boolean) {
-        updateEdit { it.copy(renameAsk = null, renameAll = all) }
+    /** 다른 시간대의 같은 기록도 함께 바꿀지 답하고 저장을 이어 간다. */
+    fun saveSame(all: Boolean) {
+        updateEdit { it.copy(sameAsk = null, sameAll = all) }
         save()
-        updateEdit { it.copy(renameAll = null) }
+        updateEdit { it.copy(sameAll = null) }
     }
 
-    fun cancelRename() = updateEdit { it.copy(renameAsk = null) }
+    fun cancelSame() = updateEdit { it.copy(sameAsk = null) }
 
     private fun updateEdit(f: (EditDraft) -> EditDraft) = _state.update { s -> s.edit?.let { s.copy(edit = f(it)) } ?: s }
     private fun updateRow(i: Int, f: (EditRow) -> EditRow) = updateEdit { d ->

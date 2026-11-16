@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.ln
@@ -30,6 +31,12 @@ data class FeedCard(
     val post: Post get() = read.asModelPost()
 }
 
+/** 공유 묶음 기록 카드(2026-11-14): 멤버가 쓴 새 기록. [handle]은 쓴 사람 아이디(못 읽으면 null). */
+data class SharedRecordCard(
+    val card: com.arch.sns.core.domain.graph.ShareFeedCard,
+    val handle: String?,
+)
+
 /** 팔로우한 사람 중 새 글이 있는 프로필. [postId]는 그 사람의 가장 최근 글. */
 data class FollowedStory(
     val user: User,
@@ -38,7 +45,7 @@ data class FollowedStory(
 
 sealed interface FeedUiState {
     data object Loading : FeedUiState
-    data class Ready(val cards: List<FeedCard>, val stories: List<FollowedStory>) : FeedUiState
+    data class Ready(val cards: List<FeedCard>, val stories: List<FollowedStory>, val shared: List<SharedRecordCard> = emptyList()) : FeedUiState
     data class Error(val message: String) : FeedUiState
 }
 
@@ -50,18 +57,22 @@ class FeedViewModel(
     private val toggleLike: ToggleLikeUseCase,
     private val toggleBookmark: ToggleBookmarkUseCase,
     private val toggleFollow: ToggleFollowUseCase,
+    /** 공유 묶음 기록 카드(멤버만). 못 읽어도 피드는 뜬다. */
+    sharedCards: kotlinx.coroutines.flow.Flow<List<SharedRecordCard>> = kotlinx.coroutines.flow.flowOf(emptyList()),
 ) : ViewModel() {
     val uiState: StateFlow<FeedUiState> = combine(
         observeFeedRead(),
         observeFollowingIds(),
         observeProfile(meId),
-    ) { reads, followingIds, profile ->
+        sharedCards.onStart { emit(emptyList()) }.catch { emit(emptyList()) },
+    ) { reads, followingIds, profile, shared ->
         FeedUiState.Ready(
             cards = rankFeed(reads).map { read ->
                 FeedCard(read = read, followingAuthor = read.author.id in followingIds)
             },
             // 오늘의 기록(2026-11-06 A안): 팔로우한 사람만. 내 칸은 두지 않는다(글쓰기는 상단 +).
             stories = followedStories(reads, followingIds),
+            shared = shared,
         ) as FeedUiState
     }
         .catch { emit(FeedUiState.Error(it.message ?: "피드를 불러오지 못했어요.")) }

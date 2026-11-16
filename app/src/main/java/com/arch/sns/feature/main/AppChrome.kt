@@ -2,6 +2,7 @@ package com.arch.sns.feature.main
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,8 +63,20 @@ fun AppTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            // 만들기(2026-11-16): 채우지 않고 글자색 테두리 둥근 네모 안에 +(깔끔하게).
             ChromeButton(onClick = onCompose, description = composeLabel) {
-                AssetIcon("ic_add.svg", 12.833.dp, 12.833.dp, contentDescription = null)
+                Box(
+                    Modifier.size(32.dp).border(1.4.dp, colors.onSurface.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ink = colors.onSurface
+                    androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+                        val w = 2.dp.toPx()
+                        val c = size.width / 2
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(c, 0f), androidx.compose.ui.geometry.Offset(c, size.height), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(0f, c), androidx.compose.ui.geometry.Offset(size.width, c), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
             }
             // arch 워드마크(명조 arc + 아치 모양 h, 2026-11-05). 글자색으로 칠해 어두운 테마에서도 보이게.
             Image(

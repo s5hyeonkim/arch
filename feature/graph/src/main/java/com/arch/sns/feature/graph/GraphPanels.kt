@@ -91,6 +91,26 @@ internal fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit, fi
     }
 }
 
+/** 배경 없는 작은 아이콘 버튼(2026-11-15). 누르는 영역은 40dp. */
+@Composable
+internal fun PlainIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(19.dp)) }
+}
+
+/** 원자 보기 나가기(2026-11-15): 나가는 화살표 아이콘만(글자 없음), 하늘색 모깎기 네모로 다른 아이콘과 구분. 카드 왼쪽 맨 앞. */
+@Composable
+internal fun ExitButton(onClick: () -> Unit) {
+    // 완전한 원 대신 모서리를 깎은 네모(2026-11-15): 다른 둥근 버튼과 구분된다.
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Paper.accent).clickable(onClick = onClick)
+            .semantics { contentDescription = "나가기" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(GraphIcons.Exit, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(16.dp)) }
+}
+
 /** 원자 보기 위 카드: 도구 줄(← · 편집 · 위치 보기 · ×), 경로(조부모 › 부모 ›), 키워드·번호·글, 타이틀. 버튼 밖을 누르면 블록 시트. */
 @Composable
 internal fun AtomCard(
@@ -120,15 +140,18 @@ internal fun AtomCard(
             .padding(bottom = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (canBack && !editing) RoundIcon(GraphIcons.Back, "이전 기록", onBack) else Spacer(Modifier.size(32.dp))
+            // 나가기는 왼쪽 맨 앞, 하늘색 원(2026-11-15). 이전 기록 ←은 그 옆.
+            ExitButton(onClose)
+            if (canBack && !editing) RoundIcon(GraphIcons.Back, "이전 기록", onBack)
             Spacer(Modifier.weight(1f))
             if (!editing) {
-                // 2026-11-10: 편집 버튼은 빼고(블록 시트의 편집으로), 위치 오른쪽에 삭제.
-                RoundIcon(GraphIcons.Locate, "위치 보기", onLocate)
-                if (onDelete != null) RoundIcon(GraphIcons.Trash, "기록 삭제", onDelete)
-                Box(Modifier.width(1.dp).height(18.dp).background(Color(0xFFE3E0DB)))
+                // 2026-11-15: 위치·삭제는 배경 없는 작은 아이콘(보조 동작), ×는 글자 버튼 "나가기"로.
+                // 위치·삭제는 붙여서 한 묶음(2026-11-15, 줄 간격 6dp를 빼고 붙임)
+                Row {
+                    PlainIcon(GraphIcons.Locate, "위치 보기", onLocate)
+                    if (onDelete != null) PlainIcon(GraphIcons.Trash, "기록 삭제", onDelete)
+                }
             }
-            RoundIcon(GraphIcons.Close, "닫기", onClose)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
         Column(Modifier.padding(horizontal = 12.dp).padding(top = 10.dp)) {
@@ -291,23 +314,35 @@ internal fun EditorContent(
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
-        // 종류·타이틀을 바꿨는데 같은 기록이 더 있으면 묻는다(2026-11-14).
-        draft.renameAsk?.let { n ->
+        // 이름이나 상위를 바꿨는데 같은 기록이 더 있으면 한 번만 묻는다(2026-11-16).
+        draft.sameAsk?.let { n ->
             androidx.compose.material3.AlertDialog(
-                onDismissRequest = vm::cancelRename,
-                title = { Text("같은 기록도 바꿀까요?", fontSize = 16.sp) },
-                text = {
-                    Text(
-                        "'${graph.byId[draft.blockId]?.let { "@${it.keyword} ${it.title}" }.orEmpty()}'과 같은 기록이 ${n}개 있어요. " +
-                            "'@${draft.keyword.trim()} ${draft.title.trim()}'(으)로 함께 바꿀까요? 이 기록만 바꾸면 같은 기록에서 빠져요.",
-                        fontSize = 13.sp, lineHeight = 19.sp,
-                    )
-                },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = true) }) { Text("같은 기록 모두 (${n}개)") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = false) }) { Text("이 기록만") } },
+                onDismissRequest = vm::cancelSame,
+                title = { Text("다른 시간대의 같은 기록들도 한번에 바꿀까요?", fontSize = 16.sp) },
+                text = { Text("같은 기록이 ${n}개 있어요. 아니오를 고르면 이 기록만 바뀌고 같은 기록에서 빠져요.", fontSize = 13.sp, lineHeight = 19.sp) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveSame(all = true) }) { Text("예") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveSame(all = false) }) { Text("아니오") } },
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            // 기록 시간(2026-11-16, 상세 보기 날짜 메뉴에서 옮김): 고치는 일은 편집에 모은다. 누르면 기록 시간 바꾸기 창.
+            val saved = graph.byId[draft.blockId]
+            if (!draft.isNew && saved != null) {
+                val at = java.time.Instant.ofEpochMilli(saved.createdAt).atZone(java.time.ZoneId.systemDefault())
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(Paper.white)
+                        .border(1.dp, Paper.line, RoundedCornerShape(12.dp))
+                        .clickable { vm.askTime(draft.blockId) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(GraphIcons.Calendar, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("기록 시간", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("%02d.%02d.%02d %02d:%02d".format(at.year % 100, at.monthValue, at.dayOfMonth, at.hour, at.minute), color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = Paper.sub, fontSize = 14.sp)
+                }
+            }
             RecordFormCard(
                 RecordFormState(
                     graph, draft, keywordLocked = true, keywordEditable = true,
@@ -421,15 +456,19 @@ internal fun RecordLine(
     onStats: (() -> Unit)? = null,
 ) {
     val i = records.indexOfFirst { it.id == current }.coerceAtLeast(0)
-    val start = (i - 4).coerceIn(0, (records.size - 8).coerceAtLeast(0))
-    val shown = records.drop(start).take(8)
+    // 시간대 6개(2026-11-15): 지금 기록은 넷째 자리(앞 3 · 뒤 2), 끝이면 끝에 붙여서. 날짜는 짧게 한 줄.
+    val start = (i - 3).coerceIn(0, (records.size - 6).coerceAtLeast(0))
+    val shown = records.drop(start).take(6)
     val col = GraphColors.keyword(records.firstOrNull()?.keyword.orEmpty())
     val n = shown.size
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("같은 기록 ${records.size} · 시간순", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("총 ${records.size}개", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            // "총 N개"와 통계 버튼을 한 줄 양 끝에(2026-11-15): 글자는 첫 점, 버튼은 마지막 점 위
             if (onStats != null) StatsIconButton(onStats, onDark = true)
         }
+        // 통계 버튼과 점 줄 사이(2026-11-15)
+        Spacer(Modifier.height(8.dp))
         // 점마다 날짜 YYYY.MM.DD(넷보다 많으면 두 줄로 번갈아), 지금 보는 기록은 동그라미 두 개(2026-11-10).
         androidx.compose.ui.layout.Layout(
             content = {
@@ -457,7 +496,7 @@ internal fun RecordLine(
                 shown.forEach { b ->
                     val cur = b.id == current
                     Text(
-                        fullDate(b.createdAt),
+                        fullDate(b.createdAt).drop(2),
                         color = if (cur) Color(0xFFF4F6FB) else GraphColors.muted,
                         fontSize = 10.sp,
                         fontWeight = if (cur) FontWeight.SemiBold else FontWeight.Normal,
@@ -477,7 +516,7 @@ internal fun RecordLine(
             fun x(k: Int) = if (n == 1) w / 2 else pad + (w - 2 * pad) * k / (n - 1)
             val dotH = 28.dp.roundToPx()
             val row = labels.maxOfOrNull { it.height } ?: 0
-            val twoRows = n > 4
+            val twoRows = false // 2026-11-15: 6개 + 짧은 날짜(YY.MM.DD)라 한 줄
             val h = dotH + row * (if (twoRows) 2 else 1) + 2.dp.roundToPx()
             layout(w, h) {
                 dots.forEachIndexed { k, p -> p.place(x(k) - p.width / 2, 0) }

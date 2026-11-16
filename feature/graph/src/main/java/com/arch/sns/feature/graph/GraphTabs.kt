@@ -92,7 +92,8 @@ internal fun GraphTabs(
         // 지금 묶음 버튼
         Row(
             Modifier.weight(1f, fill = false).height(42.dp).shadow(12.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(shape).background(Glass).border(1.dp, GlassLine, shape)
+                // 테두리는 없앴다(2026-11-15).
+                .clip(shape).background(Glass)
                 .combinedClickable(
                     onLongClick = { if (cur != null && cur.key != FIELD_TAB) renaming = cur },
                     onClick = { listOpen = true },
@@ -108,19 +109,12 @@ internal fun GraphTabs(
                 Spacer(Modifier.width(6.dp))
                 Text("👥" + if (cur.sharedWith > 0) " ${cur.sharedWith}" else "", color = ArchColors.mist, fontSize = 12.sp)
             }
-            Spacer(Modifier.width(8.dp))
-            CountPill(cur?.count ?: total)
-            Spacer(Modifier.width(4.dp))
+            // 기록 수(2026-11-15): 이름 뒤에 흐린 숫자. 지금 탭의 기록 수, 전체면 모든 기록.
+            Text("  ${cur?.count ?: total}", color = ArchColors.mist, fontSize = 13.sp, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
             Chevron()
         }
-        Spacer(Modifier.width(8.dp))
-        // 기록 찾기
-        Box(
-            Modifier.size(42.dp).shadow(12.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black).clip(CircleShape)
-                .background(Glass).border(1.dp, GlassLine, CircleShape).clickable(onClick = onSearch)
-                .semantics { contentDescription = "기록 찾기" },
-            contentAlignment = Alignment.Center,
-        ) { androidx.compose.material3.Icon(GraphIcons.Search, contentDescription = null, tint = ArchColors.starlight, modifier = Modifier.size(18.dp)) }
+        // 기록 찾기 돋보기는 없앴다(2026-11-15): 찾기는 화면 아래 입력줄에서.
     }
     if (listOpen) {
         var q by remember { mutableStateOf("") }

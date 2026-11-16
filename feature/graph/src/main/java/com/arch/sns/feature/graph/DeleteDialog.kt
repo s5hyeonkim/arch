@@ -43,13 +43,23 @@ private val Danger = Color(0xFFD64545)
  * 일어날 일 목록(하위, 가리키던 링크, 건 링크, 같은 기록) · "지우면 되돌릴 수 없어요" · 취소 / 지우기.
  */
 @Composable
-internal fun DeleteDialog(block: GraphBlock, graph: ConnectionGraph, onCancel: () -> Unit, onDelete: () -> Unit) {
+internal fun DeleteDialog(
+    block: GraphBlock,
+    graph: ConnectionGraph,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+    /** 하위까지 모두 지우기(2026-11-16). 하위가 있고 지울 수 있으면 버튼이 하나 더. */
+    onDeleteAll: (() -> Unit)? = null,
+) {
     val kids = graph.children[block.id].orEmpty().size
+    val below = graph.descendantCount(block)
+    val both = kids > 0 && onDeleteAll != null
     val inbound = graph.blocks.count { o -> o.id != block.id && o.links.any { block.id in it.targetIds } }
     val outbound = block.links.sumOf { it.targetIds.size }
     val same = graph.sameRecords(block).size
     val effects = listOfNotNull(
-        Triple("↳", "하위 기록 ", "${kids}개" to "는 상위 없이 남아요").takeIf { kids > 0 },
+        // 하위까지 지울지 버튼으로 고르면(2026-11-16) 이 줄은 두지 않는다.
+        Triple("↳", "하위 기록 ", "${kids}개" to "는 상위 없이 남아요").takeIf { kids > 0 && !both },
         Triple("⛓", "가리키던 링크 ", "${inbound}개" to "는 글자만 남아요").takeIf { inbound > 0 },
         Triple("→", "이 기록이 건 링크 ", "${outbound}개" to "도 사라져요").takeIf { outbound > 0 },
         Triple("≡", "같은 기록 ", "${same}개" to " 중 이 기록만 지워져요").takeIf { same > 1 },
@@ -103,9 +113,19 @@ internal fun DeleteDialog(block: GraphBlock, graph: ConnectionGraph, onCancel: (
                 }
             }
             Text("지우면 되돌릴 수 없어요", color = Danger, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DialogButton("취소", Paper.chip, Paper.ink, Modifier.weight(1f), onCancel)
-                DialogButton("지우기", Danger, Color.White, Modifier.weight(1f), onDelete)
+            if (both) {
+                // 하위가 있으면 두 갈래(2026-11-16): 하위까지 모두, 또는 이 기록만(하위는 상위 없이 남음).
+                DialogButton("하위까지 모두 지우기 (${below + 1}개)", Danger, Color.White, Modifier.fillMaxWidth(), onDeleteAll!!)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogButton("취소", Paper.chip, Paper.ink, Modifier.weight(1f), onCancel)
+                    DialogButton("이 기록만", Color(0xFFFBE9E7), Danger, Modifier.weight(1f), onDelete)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogButton("취소", Paper.chip, Paper.ink, Modifier.weight(1f), onCancel)
+                    DialogButton("지우기", Danger, Color.White, Modifier.weight(1f), onDelete)
+                }
             }
         }
     }

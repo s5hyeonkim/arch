@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -85,15 +86,22 @@ fun Universe(
     simT: State<Float>,
     flowT: State<Float>,
     motion: Boolean,
-    highlight: String?,
+    highlightId: String?,
     onTap: (String?) -> Unit,
     onCounts: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     /** 정한 묶음 이름(은하 차례 → 이름, 2026-11-11). 없으면 자동 이름. */
     names: Map<Int, String> = emptyMap(),
+    /** 메모 꼬리표를 그릴까. 전체 지도에서는 그리지 않는다(2026-11-16). */
+    memoTags: Boolean = false,
 ) {
+    // 접힌 같은 기록을 가리키면 대표 점을 밝힌다(2026-11-15).
+    val highlight = highlightId?.let { graph.repOf(it) }
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    // 메모 꼬리표 글자(2026-11-16): 타이틀은 매거진 세리프, 위 줄은 작은 산세리프.
+    val tagTitle = TextStyle(color = androidx.compose.ui.graphics.Color(0xFF1B1C1A), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
+    val tagSub = TextStyle(color = androidx.compose.ui.graphics.Color(0xFF6B6862), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     val nameStyle = TextStyle(color = GraphColors.label.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     val tapHandler by rememberUpdatedState(onTap)
     val countsHandler by rememberUpdatedState(onCounts)
@@ -170,26 +178,116 @@ fun Universe(
                 }
             }
         }
+        // 궤도 고리(2026-11-16): 하위가 도는 둘레. 핵 둘레는 조금 진하게.
+        if (level != Level.Far) {
+            val visibleGal = visible.map { it.index }.toSet()
+            for (ring in layout.rings) {
+                if (ring.galaxy !in visibleGal) continue
+                if (ring.depth >= 1 && level != Level.Close) continue
+                val (cx, cy) = layout.position(ring.center, t) ?: continue
+                val rr = ring.radius * s
+                if (rr < 2f) continue
+                drawCircle(GraphColors.edge.copy(alpha = if (ring.depth == 0) 0.16f else 0.10f), rr, camera.toScreen(cx, cy, w, h), style = Stroke(if (ring.depth == 0) 0.8f * density else 0.6f * density))
+            }
+        }
         // 화면 자리
         val pos = HashMap<String, Offset>()
         val visibleIdx = visible.map { it.index }.toSet()
         for ((id, p) in layout.blocks) {
             if (p.galaxy !in visibleIdx) continue
+            // 손자(깊이 2)와 그 곁 먼지는 가까이 확대했을 때만(2026-11-16).
+            if (p.parent != null && (p.depth >= 2 || p.dust) && level != Level.Close) continue
             val (x, y) = layout.position(id, t) ?: continue
             pos[id] = camera.toScreen(x, y, w, h)
         }
-        // 상위·링크 곡선과 흐르는 점(제공한 블록 → 요청한 블록)
+        // 상위·하위 곡선과 흐르는 점(제공한 블록 → 요청한 블록). 기록 링크는 그리지 않는다(2026-11-16, 원자 보기에서만).
         if (level != Level.Far) {
             var i = 0
+            // 같은 기록은 대표 점 하나라(2026-11-15) 접힌 기록의 선도 대표 점끼리 잇고, 겹치는 선은 한 번만.
+            val drawn = HashSet<String>()
             for (b in graph.blocks) {
-                val to = pos[b.id] ?: continue
+                val me = graph.repOf(b.id)
+                val to = pos[me] ?: continue
                 val parent = graph.parentOf(b)
-                if (parent != null) pos[parent.id]?.let { from -> curve(from, to, 0.16f, b.id == highlight || parent.id == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
-                // 다른 묶음으로 가는 링크는 그리지 않는다(2026-11-11, 원자 보기에서만).
-                for ((target, _) in graph.linkTargets(b)) {
-                    if (!graph.sameGalaxy(b.id, target.id)) continue
-                    val from = pos[target.id] ?: continue
-                    curve(from, to, -0.28f, b.id == highlight || target.id == highlight, GraphColors.keyword(target.keyword), ft, i++, motion, 0.13f)
+                if (parent != null) {
+                    val pid = graph.repOf(parent.id)
+                    // 궤도로 이미 보이는 상위·하위는 선을 긋지 않는다(2026-11-16).
+                    if (layout.blocks[me]?.parent == pid) continue
+                    if (drawn.add("p$pid>$me")) pos[pid]?.let { from -> curve(from, to, 0.16f, me == highlight || pid == highlight, GraphColors.keyword(parent.keyword), ft, i++, motion, 0.20f) }
+                }
+            }
+        }
+        // 메모 꼬리표(2026-11-16): 최근 2주 안에 쓰거나 고친 기록(과 고른 기록)은 종이 쪽지로 떠오른다.
+        // 내용은 분류 · 타이틀 · 언제만. 위 줄 분류 색 점 + "분류 · 언제"(작게, 흐리게), 아래 줄 세리프 타이틀.
+        // 오른쪽 위 모서리를 접은 종이, 아래 그림자, 점과는 점선. 최근 것부터 점 오른쪽(넘치면 왼쪽), 겹치면 빼고 화면에 8개까지.
+        val tagRects = ArrayList<androidx.compose.ui.geometry.Rect>()
+        val tagged = HashSet<String>()
+        val tagDraws = ArrayList<() -> Unit>()
+        if (memoTags && level != Level.Far) {
+            val now = System.currentTimeMillis()
+            val touched = { b: com.arch.sns.core.domain.graph.GraphBlock -> maxOf(b.createdAt, b.updatedAt) }
+            val cand = pos.keys.mapNotNull { graph.byId[it] }
+                .filter { b -> val o = pos.getValue(b.id); o.x in 0f..w && o.y in 0f..h && (b.id == highlight || now - touched(b) <= 14L * 86_400_000L) }
+                .sortedWith(compareByDescending<com.arch.sns.core.domain.graph.GraphBlock> { it.id == highlight }.thenByDescending { touched(it) })
+            val gap = 4 * density
+            for (b in cand) {
+                if (tagRects.size >= 8) break
+                val o = pos.getValue(b.id)
+                // ×N은 붙이지 않는다. 위 줄은 `@분류`(왼쪽)와 언제(오른쪽, D·M·Y), 아래 줄은 큰 세리프 타이틀(2026-11-16 세 번째).
+                val title = b.title.let { if (it.length > 12) it.take(11) + "…" else it }
+                val days = ((now - touched(b)) / 86_400_000L).toInt().coerceAtLeast(0)
+                val whenText = when { days < 30 -> "${days}D"; days < 365 -> "${days / 30}M"; else -> "${days / 365}Y" }
+                val m1 = measurer.measure(title, tagTitle)
+                val mk = measurer.measure("@" + b.keyword, tagSub)
+                val mw = measurer.measure(whenText, tagSub)
+                val tw = maxOf(m1.size.width + 24 * density, mk.size.width + mw.size.width + 40 * density, 112 * density)
+                val th = 46 * density
+                fun rect(left: Float) = androidx.compose.ui.geometry.Rect(left, o.y - th / 2, left + tw, o.y + th / 2)
+                fun clash(rc: androidx.compose.ui.geometry.Rect) = tagRects.any { it.inflate(gap).overlaps(rc) }
+                var rc = rect(o.x + 12 * density)
+                if (rc.right > w - 6 * density || clash(rc)) rc = rect(o.x - 12 * density - tw)
+                if (rc.left < 6 * density || rc.top < 56 * density || rc.bottom > h - 80 * density || clash(rc)) continue
+                tagRects += rc
+                tagged += b.id
+                val col = GraphColors.keyword(b.keyword)
+                val box = rc
+                tagDraws += {
+                    val d = density
+                    val edgeX = if (box.left < o.x) box.right else box.left
+                    drawLine(Paper.bg.copy(alpha = 0.7f), o, Offset(edgeX, o.y), strokeWidth = 1.2f * d, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * d, 3 * d)))
+                    drawCircle(Paper.bg, 1.5f * d, o)
+                    // 그림자
+                    drawRoundRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f), topLeft = box.topLeft + Offset(1.5f * d, 3 * d), size = box.size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8 * d))
+                    // 종이: 오른쪽 위 모서리를 접은 모양
+                    val k = 10 * d
+                    val rr = 8 * d
+                    val paper = Path().apply {
+                        moveTo(box.left + rr, box.top)
+                        lineTo(box.right - k, box.top)
+                        lineTo(box.right, box.top + k)
+                        lineTo(box.right, box.bottom - rr)
+                        quadraticTo(box.right, box.bottom, box.right - rr, box.bottom)
+                        lineTo(box.left + rr, box.bottom)
+                        quadraticTo(box.left, box.bottom, box.left, box.bottom - rr)
+                        lineTo(box.left, box.top + rr)
+                        quadraticTo(box.left, box.top, box.left + rr, box.top)
+                        close()
+                    }
+                    drawPath(paper, androidx.compose.ui.graphics.Color(0xFFFFFDF8))
+                    // 위 테두리 분류 색 띠(4dp)
+                    clipPath(paper) { drawRect(col, topLeft = box.topLeft, size = androidx.compose.ui.geometry.Size(box.width, 4 * d)) }
+                    val fold = Path().apply {
+                        moveTo(box.right - k, box.top)
+                        lineTo(box.right - k, box.top + k)
+                        lineTo(box.right, box.top + k)
+                        close()
+                    }
+                    drawPath(fold, androidx.compose.ui.graphics.Color(0xFFE2DBCE))
+                    // 위 줄: @분류 왼쪽, 언제 오른쪽
+                    drawText(mk, topLeft = Offset(box.left + 11 * d, box.top + 8 * d))
+                    drawText(mw, topLeft = Offset(box.right - k - 4 * d - mw.size.width, box.top + 8 * d))
+                    // 아래 줄: 타이틀(세리프)
+                    drawText(m1, topLeft = Offset(box.left + 11 * d, box.top + 22 * d))
                 }
             }
         }
@@ -210,11 +308,16 @@ fun Universe(
                 drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = o, radius = r * 3), r * 3, o)
             }
             drawCircle(col, r, o)
-            if (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core))) {
+            if (id !in tagged && (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core)))) {
+                // ×N은 쓰지 않는다(2026-11-16).
                 val text = measurer.measure(b.title.take(24), labelStyle)
-                drawText(text, topLeft = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density))
+                val tl = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density)
+                // 꼬리표와 겹치는 이름은 숨긴다.
+                val lr = androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(text.size.width.toFloat(), text.size.height.toFloat()))
+                if (tagRects.none { it.overlaps(lr) }) drawText(text, topLeft = tl)
             }
         }
+        tagDraws.forEach { it() }
         // 멀리서는 은하 이름
         if (level == Level.Far) {
             for (g in visible) {
@@ -229,7 +332,7 @@ fun Universe(
             var links = 0
             for (b in graph.blocks) {
                 if (b.id !in pos) continue
-                graph.parentOf(b)?.let { if (it.id in pos) links++ }
+                graph.parentOf(b)?.let { if (graph.repOf(it.id) in pos) links++ }
                 links += graph.linkTargets(b).count { it.first.id in pos && graph.sameGalaxy(b.id, it.first.id) }
             }
             val galaxies = visible.count { g -> !g.isField && layout.blocks.values.any { it.galaxy == g.index && it.id in pos } }

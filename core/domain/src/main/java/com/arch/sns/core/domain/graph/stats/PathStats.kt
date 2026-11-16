@@ -1,0 +1,234 @@
+package com.arch.sns.core.domain.graph.stats
+
+import com.arch.sns.core.domain.graph.ConnectionGraph
+import com.arch.sns.core.domain.graph.GraphBlock
+import com.arch.sns.core.domain.graph.GraphWire
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/**
+ * 길 찾기 통계(2026-11-16, 명세 "통계 화면", "이 기록 탭"). 두 탭:
+ * - 하위 기록: 고른 회차 바로 아래 기록을 분류마다 묶어, 같은 이름 항목마다 하고 싶은 말을 한 문장으로.
+ * - 이 기록: 고른 회차의 항목을 형제(같은 상위 아래 같은 분류)와 지난번 회차에 견준다.
+ * 평균, 비율, "N개 중"은 **그 항목이 있는 기록끼리만** 센다.
+ */
+object PathStats {
+    /** 순위 막대 하나. [rank]는 1부터. */
+    data class Bar(val rank: Int, val title: String, val value: Double, val text: String)
+
+    /**
+     * 하위 기록 카드의 한 줄. [compared]는 그 항목이 있는 기록 수(`4개 비교`), [sentence]는 문장, [note]는 뒤의 괄호 글(없으면 null).
+     * [ratio]가 있으면 가는 비율 막대, [bars]가 있으면 큰 값부터 5개 순위 막대와 [average] 눈금([averageText]).
+     */
+    data class Line(
+        val key: String,
+        val compared: Int,
+        val sentence: String,
+        val note: String? = null,
+        val ratio: Double? = null,
+        val bars: List<Bar> = emptyList(),
+        val max: Double = 0.0,
+        val average: Double? = null,
+        val averageText: String? = null,
+    )
+
+    /** 하위 기록 카드: 분류 하나. [single]이면 기록이 하나뿐이라 줄 대신 "2개부터 통계가 보여요". */
+    data class Card(val keyword: String, val count: Int, val lines: List<Line>, val singleTitle: String?)
+
+    /** 이 기록 탭의 한 줄. [valueText]는 큰 값, [compare]는 형제와 견준 말, [previous]는 지난번과 견준 말. */
+    data class Compare(
+        val key: String,
+        val valueText: String,
+        val unit: String,
+        val compare: String?,
+        /** 위/아래(높음 +1, 낮음 -1, 같음이나 순위는 0): 색을 고른다. */
+        val direction: Int = 0,
+        val range: Range? = null,
+        val checkRatio: Double? = null,
+        val previous: String?,
+    )
+
+    /** 범위 막대: 형제 값들, 평균, 이 기록 값, 양 끝과 평균 글자. */
+    data class Range(val values: List<Double>, val min: Double, val max: Double, val average: Double, val me: Double, val minText: String, val maxText: String, val averageText: String)
+
+    /** 이 기록 탭: 카드 머리 `종로 맛집`([where])과 `3곳과 비교`([siblings], 2 미만이면 머리 없음). */
+    data class CompareCard(val where: String, val siblings: Int, val lines: List<Compare>)
+
+    // ---- 글자 ----
+
+    /** 받침이 있으면 [a], 없으면 [b]를 붙인다(은/는, 이/가). 한글이 아니면 [b]. */
+    fun josa(word: String, a: String, b: String): String {
+        val c = word.trim().lastOrNull() ?: return word + b
+        val has = c in '가'..'힣' && (c - '가') % 28 != 0
+        return word + if (has) a else b
+    }
+
+    private fun pct(r: Double) = "${(r * 100).roundToLong()}%"
+
+    private fun plain(x: Double): String {
+        val r = Math.round(x * 10) / 10.0
+        return if (r == Math.floor(r)) String.format(java.util.Locale.US, "%,d", r.toLong()) else String.format(java.util.Locale.US, "%,.1f", r)
+    }
+
+    /** 숫자 글자: 원은 원 단위 반올림과 `원`, 다른 통화는 코드, 백분율은 `%`, 점수는 `점`. */
+    fun format(x: Double, kind: String, code: String = "KRW"): String = when (kind) {
+        "money" -> if (code == "KRW") String.format(java.util.Locale.US, "%,d원", x.roundToLong()) else "${plain(x)} $code"
+        "percent" -> "${plain(x)}%"
+        "score" -> "${plain(x)}점"
+        else -> plain(x)
+    }
+
+    // ---- 값 꺼내기 ----
+
+    private data class Cell(val block: GraphBlock, val raw: Any?, val kind: String, val code: String)
+
+    private fun cells(blocks: List<GraphBlock>, key: String, kind: String): List<Cell> = blocks.mapNotNull { b ->
+        val f = b.wire.firstOrNull { it["key"] == key && GraphWire.kindOf(it) == kind } ?: return@mapNotNull null
+        val v = f["value"]
+        val empty = v == null || (v is String && v.isBlank()) || (v is List<*> && v.isEmpty())
+        if (empty) null else Cell(b, v, kind, GraphWire.moneyCode(f))
+    }
+
+    private val skip = setOf("parent", "block", "table", "url", "date", "")
+
+    /** 기록들에 나온 항목(이름과 자료형), 처음 나온 순서. */
+    private fun keys(blocks: List<GraphBlock>): List<Pair<String, String>> {
+        val out = LinkedHashSet<Pair<String, String>>()
+        for (b in blocks) for (f in b.wire) {
+            val kind = GraphWire.kindOf(f)
+            val key = f["key"] as? String ?: continue
+            if (kind !in skip) out += key to kind
+        }
+        return out.toList()
+    }
+
+    private fun placeName(v: Any?): String? = ((v as? Map<*, *>)?.get("name") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun <T> top(values: List<T>): Pair<T, Int>? =
+        values.groupingBy { it }.eachCount().entries.maxByOrNull { it.value }?.let { it.key to it.value }
+
+    // ---- 하위 기록 탭 ----
+
+    /** 고른 회차 [instance] 바로 아래 기록을 분류마다 묶은 카드들(기록 많은 분류부터). */
+    fun childCards(graph: ConnectionGraph, instance: GraphBlock): List<Card> =
+        graph.children[instance.id].orEmpty()
+            .groupBy { it.keyword }
+            .entries.sortedByDescending { it.value.size }
+            .map { (kw, list) ->
+                if (list.size < 2) Card(kw, list.size, emptyList(), list.first().title)
+                else Card(kw, list.size, lines(graph, list.sortedBy { it.createdAt }), null)
+            }
+
+    /** 같은 분류 기록들([records], 오래된 것부터)의 항목마다 한 줄. 말할 것이 없는 항목은 뺀다. */
+    fun lines(graph: ConnectionGraph, records: List<GraphBlock>): List<Line> = keys(records).mapNotNull { (key, kind) ->
+        val cs = cells(records, key, kind)
+        if (cs.isEmpty()) return@mapNotNull null
+        val n = cs.size
+        when (kind) {
+            "check" -> {
+                val y = cs.count { it.raw == true }
+                Line(key, n, "네인 기록은 ${n}개 중 ${y}개입니다.", "${y}개 / ${pct(y.toDouble() / n)}", ratio = y.toDouble() / n)
+            }
+            "items" -> {
+                val (t, c) = top(cs.flatMap { (it.raw as? List<*>).orEmpty().mapNotNull { x -> (x as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } } }) ?: return@mapNotNull null
+                Line(key, n, "자주 작성된 건 ${t}입니다.", "${c}회 / ${pct(c.toDouble() / n)}", ratio = c.toDouble() / n)
+            }
+            "place" -> {
+                val (t, c) = top(cs.mapNotNull { placeName(it.raw) }) ?: return@mapNotNull null
+                Line(key, n, "자주 간 곳은 ${t}입니다.", "${c}회 / ${pct(c.toDouble() / n)}", ratio = c.toDouble() / n)
+            }
+            "money", "number", "percent", "score" -> {
+                val nums = cs.mapNotNull { c -> (c.raw as? Number)?.toDouble()?.let { c to it } }
+                if (nums.isEmpty()) return@mapNotNull null
+                val code = nums.first().first.code
+                val sum = nums.sumOf { it.second }
+                val avg = sum / nums.size
+                val f = { x: Double -> format(x, kind, code) }
+                // 같은 기록은 막대 하나(가장 최근 회차). records가 오래된 것부터라 뒤의 것이 남는다.
+                val latest = LinkedHashMap<String, Pair<String, Double>>()
+                for ((c, v) in nums) latest[graph.repOf(c.block.id)] = c.block.title to v
+                val sorted = latest.values.sortedByDescending { it.second }.take(5)
+                val bars = sorted.mapIndexed { i, (t, v) -> Bar(i + 1, t, v, f(v)) }
+                val max = if (kind == "score") maxOf(5.0, sorted.first().second) else sorted.first().second
+                val sentence = if (kind == "score") "평균은 ${f(avg)}입니다." else "총 합계는 ${f(sum)}, 평균은 ${f(avg)}입니다."
+                Line(key, nums.size, sentence, bars = bars, max = max, average = avg, averageText = "평균 ${f(avg)}")
+            }
+            else -> {
+                // 글자: 겹치는 값이 있을 때만(모두 다른 글은 뺀다).
+                val (t, c) = top(cs.mapNotNull { (it.raw as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }) ?: return@mapNotNull null
+                if (c < 2) null else Line(key, n, "자주 작성된 건 ${t}입니다.", "${c}회 / ${pct(c.toDouble() / n)}", ratio = c.toDouble() / n)
+            }
+        }
+    }
+
+    // ---- 이 기록 탭 ----
+
+    /**
+     * 형제: 같은 상위(같은 기록 묶음) 아래 같은 분류 기록. 같은 기록은 한 곳(가장 최근 회차)으로 세고, 지금 기록은 고른 회차 [instance].
+     * 상위가 없으면 형제도 없다.
+     */
+    fun siblings(graph: ConnectionGraph, instance: GraphBlock): List<GraphBlock> {
+        val parent = graph.parentOf(instance) ?: return emptyList()
+        val parentRep = graph.repOf(parent.id)
+        val mine = graph.repOf(instance.id)
+        return graph.blocks.filter { b -> b.keyword == instance.keyword && graph.parentOf(b)?.let { graph.repOf(it.id) } == parentRep }
+            .map { graph.repOf(it.id) }.distinct()
+            .mapNotNull { if (it == mine) instance else graph.byId[it] }
+    }
+
+    fun compare(graph: ConnectionGraph, instance: GraphBlock): CompareCard {
+        val sibs = siblings(graph, instance)
+        val others = sibs.filter { it.id != instance.id }
+        val history = graph.sameRecords(instance).ifEmpty { listOf(instance) }
+        val prev = history.getOrNull(history.indexOfFirst { it.id == instance.id } - 1)
+        val parent = graph.parentOf(instance)
+        val where = if (parent != null) "${parent.title} ${instance.keyword}" else instance.keyword
+        val out = mutableListOf<Compare>()
+        for (f in instance.wire) {
+            val key = f["key"] as? String ?: continue
+            val kind = GraphWire.kindOf(f)
+            val v = f["value"] ?: continue
+            when (kind) {
+                "money", "number", "percent", "score" -> {
+                    val me = (v as? Number)?.toDouble() ?: continue
+                    val code = GraphWire.moneyCode(f)
+                    val fm = { x: Double -> format(x, kind, code) }
+                    val ns = cells(sibs, key, kind).mapNotNull { (it.raw as? Number)?.toDouble() }
+                    var cmp: String? = null
+                    var dir = 0
+                    var range: Range? = null
+                    if (others.isNotEmpty() && ns.size > 1) {
+                        val avg = ns.average()
+                        if (kind == "score") {
+                            val rank = ns.distinct().sortedDescending().indexOf(me) + 1
+                            cmp = "$where ${ns.size}개 중 ${rank}위"
+                        } else {
+                            val d = me - avg
+                            if (abs(d) < 1e-9) cmp = "$where 평균과 같아요"
+                            else { dir = if (d > 0) 1 else -1; cmp = "$where 평균보다 ${fm(abs(d))} ${if (d > 0) "높아요" else "낮아요"}" }
+                        }
+                        range = Range(ns, ns.min(), ns.max(), avg, me, fm(ns.min()), fm(ns.max()), "평균 ${fm(avg)}")
+                    }
+                    val p = prev?.let { cells(listOf(it), key, kind).firstOrNull()?.raw as? Number }?.toDouble()
+                    val previous = p?.let { x ->
+                        val d = me - x
+                        if (abs(d) < 1e-9) "지난번과 같아요" else "지난번 ${fm(x)}에서 ${fm(abs(d))} ${if (d > 0) "올랐어요" else "내렸어요"}"
+                    }
+                    if (cmp == null && previous == null) continue
+                    val big = if (kind == "score") plain(me) else fm(me)
+                    out += Compare(key, big, if (kind == "score") "/ ${GraphWire.typeInt(f, "max") ?: 5}" else "", cmp, dir, range, null, previous)
+                }
+                "check" -> {
+                    val with = cells(sibs, key, kind)
+                    val ys = with.count { it.raw == true }
+                    val cmp = if (others.isNotEmpty() && with.size > 1) "$where ${with.size}개 중 ${ys}개가 네" else null
+                    val pv = prev?.let { cells(listOf(it), key, kind).firstOrNull()?.raw as? Boolean }
+                    val previous = pv?.let { "지난번에는 ${if (it) "네" else "아니요"}" }
+                    if (cmp == null && previous == null) continue
+                    out += Compare(key, if (v == true) "네" else "아니요", "", cmp, 0, null, if (cmp != null) ys.toDouble() / with.size else null, previous)
+                }
+            }
+        }
+        return CompareCard(where, sibs.size, out)
+    }
+}

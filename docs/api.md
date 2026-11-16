@@ -68,17 +68,19 @@
 
 | 함수 | 단계 | 하는 일 | 계약 |
 | --- | --- | --- | --- |
-| `createProfile` | 로그인 | 첫 로그인 때 이름과 아이디. 처음 만들 때만 여행 예시 블록 다섯 개를 비공개로 넣는다(2026-11-10, 실패해도 가입은 됨) | 아래 |
+| `createProfile` | 로그인 | 첫 로그인 때 이름과 아이디. 예시 기록은 넣지 않는다(2026-11-16부터 `seedSamples`) | 아래 |
+| `seedSamples` | 연결 화면 | 관심사 예시 기록 넣기(2026-11-16). 입력 `{ sets: ["travel"|"food"|"baby"|"book"|"run"|"home", …] }`, 모르는 키는 버림, 이미 넣은 묶음은 건너뜀. 비공개. 돌려줌 `{ added, firstId }`(처음 고른 관심사의 맨 위 기록). `users/{uid}/private/meta.sampledSets`에 더함. 1분 5번, 하루 20번 | `sample.ts` |
 | `publishPost` | 2 작성 | 글 발행과 다시 발행 | 아래 |
 | `deletePost` | 3 글 상세 | 글 삭제와 연쇄 | 3단계에서 |
 | `createBlock` | 10 연결 화면 | 글 없이 블록 만들기(블록 만들기, 하위 블록 추가) | 아래 |
 | `importBlocks` | 연결 화면 | CSV 가져오기(2026-11-13, 계층 열). 아래 | 아래 |
 | `inviteToShare` · `respondShare` · `cancelShareInvite` · `setShareRole` · `removeShareMember` · `leaveShare` · `endShare` | 연결 화면 | 공유 묶음(2026-11-13). 아래 | 아래 |
-| `renameRecord` | 연결 화면 | 종류·타이틀 바꾸기(2026-11-14). 입력 `{ blockId, keyword, title, all }`. all이면 같은 기록(쓴 사람·종류·타이틀이 같은 것, 띄어쓰기·대소문자 무시) 모두. 종류가 바뀌면 새 종류 아카이브 번호를 오래된 것부터 다시 매기고, 이름 표는 가장 최근 기록, 링크한 글 요약도 고친다. 권한은 republishBlock과 같다. 500개 넘으면 `too_many`. 1분 20번·하루 300번. 돌려줌 `{ changed, keyword, title }` | |
+| `renameRecord` | 연결 화면 | 종류·타이틀 바꾸기(2026-11-14). 입력 `{ blockId, keyword, title, all }`. all이면 같은 기록(쓴 사람·종류·타이틀·상위가 같은 것, 띄어쓰기·대소문자 무시) 모두. 종류가 바뀌면 새 종류 아카이브 번호를 오래된 것부터 다시 매기고, 이름 표는 가장 최근 기록, 링크한 글 요약도 고친다. 권한은 republishBlock과 같다. 500개 넘으면 `too_many`. 1분 20번·하루 300번. 돌려줌 `{ changed, keyword, title }` | |
+| `moveSameRecords` | 연결 화면 | 같은 기록 모두 옮기기(2026-11-16). 입력 `{ blockId, fromParentId }`: blockId는 republishBlock으로 상위를 이미 바꾼 기록, fromParentId는 바꾸기 전 상위(없었으면 null). 쓴 사람·종류·타이틀이 같고 상위가 fromParentId인 다른 기록의 상위 칸과 `parentId`를 blockId와 같게, 공유 묶음 안팎도 같이(밖으로 나가면 "멤버만"은 비공개). 순환이나 단계 한도에 걸리면 그 기록은 건너뛴다. 500개까지(`too_many`). 돌려줌 `{ moved, skipped }` | 고칠 권한은 republishBlock과 같다 |
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
-| `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
+| `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview?, subtree? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. `subtree`(2026-11-16)면 올라가지 않고 coreId와 그 아래만(공유 묶음 주인이면 멤버 기록까지, 공유 자체는 맨 위를 지울 때만 없앰). 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |

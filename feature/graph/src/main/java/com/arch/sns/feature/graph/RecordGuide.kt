@@ -36,9 +36,9 @@ import androidx.compose.ui.window.Dialog
 
 // 안내 글은 질문 없이 이어지는 문장으로(2026-11-11). 2026-11-11 다시 정리: 세 묶음(칸 · 기록 잇기 · 같은 기록과 날짜), 설명은 한 문장씩.
 private val GUIDE_ROWS = listOf(
-    Triple("분류", "무엇에 대한 기록인지 적어요. 여러 기록이 함께 쓰고, 색과 항목 양식이 따라와요", "맛집"),
-    Triple("타이틀", "그 분류 안에서 어떤 것인지 적어요. 기록마다 달라요", "광장시장 빈대떡"),
-    Triple("상위", "이 기록이 속한 더 큰 기록이에요. 비워 둬도 돼요", "종로 2박"),
+    Triple("분류", "이 정보의 성격을 적어요. 여러 기록이 함께 쓰고, 색과 항목 양식이 따라와요", "맛집"),
+    Triple("타이틀", "이 정보가 무엇에 대한 것인지 적어요. 기록마다 달라요", "광장시장 빈대떡"),
+    Triple("상위", "이 기록이 속한 더 큰 기록이에요. 비워 둬도 돼요", "종로"),
     Triple("장소", "다녀온 곳이에요. 고르면 이름과 주소가 항목에 채워져요", "광장시장"),
     Triple("항목", "남기고 싶은 내용을 이름과 값으로 적어요", "가격 5,000원"),
     Triple("기록 링크", "함께 보고 싶은 다른 기록을 가리켜요", "같이 간 곳 → 경복궁"),
@@ -79,9 +79,9 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChainChip("2025 서울")
+                    ChainChip("서울")
                     Text("  ›  ", color = Paper.sub, fontSize = 13.sp)
-                    ChainChip("종로 2박")
+                    ChainChip("종로")
                     Text("  ›  ", color = Paper.sub, fontSize = 13.sp)
                     ChainChip("빈대떡", strong = true)
                 }
