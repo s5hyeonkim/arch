@@ -55,3 +55,24 @@ test("관심사 예시: 묶음마다 맨 위 → 하위, 같은 기록이 있고
     assert.ok(keys.some((k, i) => keys.indexOf(k) !== i), set.key);
   }
 });
+
+test("관심사 예시는 통계가 나오게: 같은 상위 아래 같은 분류에 서로 다른 타이틀이 둘 이상이고 같은 숫자 항목을 쓴다", () => {
+  for (const set of SAMPLE_SETS) {
+    const blocks = set.blocks("u1");
+    const groups = new Map<string, typeof blocks>();
+    for (const b of blocks) {
+      const p = parentIdOf(b.fields);
+      if (!p) continue;
+      const k = `${p}|${b.keyword}`;
+      groups.set(k, [...(groups.get(k) ?? []), b]);
+    }
+    const good = [...groups.values()].some((list) => {
+      if (new Set(list.map((b) => b.title)).size < 2) return false;
+      const numericKeys = (b: (typeof blocks)[number]) =>
+        new Set(b.fields.filter((f) => ["money", "number", "score"].includes((f.type as { kind: string }).kind)).map((f) => f.key));
+      const first = numericKeys(list[0]);
+      return [...first].some((k) => list.every((b) => numericKeys(b).has(k)));
+    });
+    assert.ok(good, set.key);
+  }
+});
