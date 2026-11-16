@@ -11,7 +11,7 @@ object RecordPath {
         val id: String get() = latest.id
     }
 
-    /** 궤도 한 칸: 기록 묶음, 또는 +(기록이 하나도 없을 때만). */
+    /** 궤도 한 칸: 기록 묶음, 또는 끝의 +. */
     sealed interface Slot {
         data class Item(val group: Group) : Slot
         data object Add : Slot
@@ -103,20 +103,16 @@ object RecordPath {
             .map { it.first }
     }
 
-    /**
-     * 궤도 칸: 기록 묶음만 돈다. +는 궤도 가운데 칸 아래 작은 버튼으로 늘 같은 자리에 있고(2026-11-16, 돌면 자리가 바뀌어 찾기 어려웠다),
-     * 하위가 하나도 없을 때만 궤도 가운데에 + 하나.
-     */
-    fun slots(groups: List<Group>): List<Slot> = if (groups.isEmpty()) listOf(Slot.Add) else groups.map { Slot.Item(it) }
+    /** 궤도 칸: 묶음들 뒤 끝에 늘 +(2026-11-16, 돌지 않는 줄). 하위가 없으면 + 하나. */
+    fun slots(groups: List<Group>): List<Slot> = groups.map { Slot.Item(it) } + Slot.Add
 
     /**
-     * 화면에 보일 궤도 칸(가운데 [center]에서 앞뒤 [size]/2칸). 칸이 [size]개 이상이면 끝과 처음이 이어져 돈다.
-     * 돌려줌: (가운데에서 떨어진 칸 수, 칸 순서 번호).
+     * 화면에 보일 궤도 칸(가운데 [center]에서 앞뒤 [size]/2칸). 줄은 돌지 않는다(2026-11-16): 처음과 끝에서 멈춘다.
+     * [loop]면 끝과 처음이 이어진다(지금은 쓰지 않음). 돌려줌: (가운데에서 떨어진 칸 수, 칸 순서 번호).
      */
-    fun visible(count: Int, center: Int, size: Int = 5): List<Pair<Int, Int>> {
+    fun visible(count: Int, center: Int, size: Int = 5, loop: Boolean = false): List<Pair<Int, Int>> {
         if (count <= 0) return emptyList()
         val half = size / 2
-        val loop = count >= size
         return (-half..half).mapNotNull { off ->
             val i = center + off
             when {
