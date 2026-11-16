@@ -160,8 +160,8 @@ class FirestoreGraphRepository(
     override suspend fun delete(blockId: String): GraphWriteResult = call("deleteBlock", mapOf("blockId" to blockId), blockId)
 
     /** 묶음 지우기(2026-11-12): 서버 deleteGroup이 나무 전체를 한 번에. 오래 걸릴 수 있어 5분까지 기다린다. */
-    override suspend fun deleteGroup(coreId: String, ids: List<String>): GraphWriteResult =
-        call("deleteGroup", mapOf("coreId" to coreId), coreId, timeoutMinutes = 5)
+    override suspend fun deleteGroup(coreId: String, ids: List<String>, subtree: Boolean): GraphWriteResult =
+        call("deleteGroup", mapOf("coreId" to coreId, "subtree" to subtree), coreId, timeoutMinutes = 5)
 
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)

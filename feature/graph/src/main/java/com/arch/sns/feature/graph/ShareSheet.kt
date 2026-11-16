@@ -83,7 +83,6 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, vm: GraphViewModel)
 
             // 초대(주인만, 2026-11-14 맨 위로): 닉네임 · 권한 드롭박스 · [초대 보내기] · 결과
             if (isOwner) {
-                SectionTitle("초대")
                 InviteForm(busy = state.shareBusy, note = state.inviteNote, onTyping = vm::clearInviteNote) { handle, role, sent -> vm.invite(rootId, handle, role, sent) }
                 Spacer(Modifier.height(20.dp))
             }
@@ -226,8 +225,11 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
     val ok = ShareRules.handle(handle).isNotEmpty() && !busy
     val typed = handle.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 초대: 왼쪽 이름표, 오른쪽 닉네임 칸(2026-11-16, 권한 줄과 같은 모양으로 한 줄에)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("초대", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(48.dp))
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SheetGlass)
+            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(SheetGlass)
                 .border(1.dp, if (typed) ArchColors.accent.copy(alpha = 0.7f) else SheetLine, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -245,6 +247,7 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
         }
         // 권한: 왼쪽 이름표, 오른쪽 드롭박스
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -210,7 +210,15 @@ data class GraphUiState(
     val tab: String? = null,
     /** 고른 탭의 배치(그 묶음만). */
     val tabLayout: GraphLayout? = null,
-    /** 원자 보기의 핵 블록 id. 새 블록이면 [EditDraft.blockId]. */
+    /** 원자 길 찾기(2026-11-16): 가운데 기록 묶음의 대표 id. null이면 처음 화면(내 기록). */
+    val pathCur: String? = null,
+    /** 가운데 묶음에서 고른 회차 id. null이면 가장 최근 회차. */
+    val pathInst: String? = null,
+    /** 길 찾기에서 찾는 말. null이면 찾지 않는 중. */
+    val pathQuery: String? = null,
+    /** 전체 지도(예전 우주 보기)를 열었나. 지도에서 점을 누르면 닫고 길 찾기의 그 기록으로. */
+    val mapOpen: Boolean = false,
+    /** 원자 보기의 핵 블록 id. 새 블록이면 [EditDraft.blockId]. 길 찾기에서는 편집할 때만 쓴다. */
     val focus: String? = null,
     val history: List<String> = emptyList(),
     val search: SearchState? = null,
@@ -253,6 +261,10 @@ data class GraphUiState(
     /** 공유 시트 안의 초대 결과(2026-11-14): 보냈으면 초록 칸, 못 보냈으면 빨간 글씨. */
     val inviteNote: InviteNote? = null,
 ) {
+    /** 길 찾기의 고른 회차(없으면 가장 최근). */
+    val pathInstBlock: GraphBlock?
+        get() = pathInst?.let { graph.byId[it] } ?: pathCur?.let { graph.byId[it] }
+
     /** 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive]. */
     val immersive: Boolean get() = if (focus != null) atomImmersive else universeImmersive
 
@@ -401,6 +413,20 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
      * 묶음의 기록 모두 지우기(2026-11-12, 묶음 목록에서 밀어 [삭제]). 아래(하위)부터 하나씩 지운다.
      * 하나라도 실패하면 멈추고 알린다. 지운 묶음을 보고 있었으면 전체로, 정한 묶음 이름도 지운다.
      */
+    /** 하위까지 모두 지우기(2026-11-16, 꾹 누르기 휴지통): 이 기록과 그 아래 기록. 서버는 deleteGroup(subtree). */
+    fun deleteTree(id: String) {
+        val s0 = _state.value
+        val b = s0.graph.byId[id] ?: return
+        val list = com.arch.sns.core.domain.graph.RecordPath.subtree(s0.graph, b)
+        _state.update { it.copy(confirmDelete = null, toast = "지우는 중…") }
+        viewModelScope.launch {
+            when (val r = repo.deleteGroup(id, list.map { it.id }, subtree = true)) {
+                is GraphWriteResult.Ok -> _state.update { it.copy(focus = null, history = emptyList(), sheet = null, edit = null, toast = "기록 ${list.size}개를 지웠어요") }
+                is GraphWriteResult.Err -> _state.update { it.copy(toast = "다 지우지 못했어요: ${r.message()}. 다시 지우면 남은 것만 지워요") }
+            }
+        }
+    }
+
     fun deleteGroup(coreId: String) {
         val s0 = _state.value
         // 남의 공유 묶음은 지우지 않는다(나가기만, 2026-11-13).
@@ -493,6 +519,55 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun toggleImmersive() = _state.update { if (it.focus != null) it.copy(atomImmersive = !it.atomImmersive) else it.copy(universeImmersive = !it.universeImmersive) }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
+    // ---- 원자 길 찾기(2026-11-16) ----
+
+    /** 그 기록이 가운데인 화면으로(경로까지). 같은 기록의 다른 회차면 그 회차를 고른다. 지도와 원자 보기는 닫는다. */
+    fun go(id: String) = _state.update { s ->
+        val b = s.graph.byId[id] ?: return@update s
+        val rep = s.graph.repOf(b.id)
+        s.copy(pathCur = rep, pathInst = b.id.takeIf { it != rep }, pathQuery = null, mapOpen = false, focus = null, history = emptyList(), sheet = null, tab = null, tabLayout = null)
+    }
+
+    /** 처음 화면(내 기록). */
+    fun pathHome() = _state.update { it.copy(pathCur = null, pathInst = null, pathQuery = null) }
+
+    /** 한 단계 위: 고른 회차의 상위(그 회차를 고른 채로). 맨 위면 처음 화면. */
+    fun pathUp() {
+        val s = _state.value
+        val inst = s.pathInstBlock ?: return pathHome()
+        val parent = s.graph.parentOf(inst)
+        if (parent != null) go(parent.id) else pathHome()
+    }
+
+    fun pickInstance(id: String) = _state.update { s -> s.copy(pathInst = id.takeIf { it != s.pathCur }) }
+
+    fun pathSearch(text: String) = _state.update { it.copy(pathQuery = text.takeIf { t -> t.isNotBlank() }) }
+
+    /** 안드로이드 뒤로 가기. 처리했으면 true(처음 화면이면 false라 앱이 처리한다). */
+    fun pathBack(): Boolean {
+        val s = _state.value
+        when {
+            s.mapOpen -> _state.update { it.copy(mapOpen = false, focus = null, history = emptyList()) }
+            s.pathQuery != null -> _state.update { it.copy(pathQuery = null) }
+            s.pathCur != null -> pathUp()
+            else -> return false
+        }
+        return true
+    }
+
+    /** 전체 지도: 지금 가운데 기록 자리로 가서 확대해 연다(처음 화면이면 전체). */
+    fun openMap() = _state.update { s ->
+        s.copy(mapOpen = true, tab = null, tabLayout = null, listView = false, search = null, locate = s.pathInstBlock?.id, focus = null, history = emptyList())
+    }
+
+    /** 원자 보기는 편집할 때만(2026-11-16). 편집이 끝났거나 다른 곳에서 열려고 하면 길 찾기의 그 기록으로 옮긴다. */
+    fun focusToPath() {
+        val s = _state.value
+        val f = s.focus ?: return
+        if (s.edit != null || s.mapOpen) return
+        go(f)
+    }
+
     fun openSheet(id: String) = _state.update { if (it.edit != null) it else it.copy(sheet = id) }
     fun closeSheet() = _state.update { it.copy(sheet = null) }
 
@@ -571,7 +646,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun dismissAlert() = _state.update { it.copy(alert = null) }
 
     /** 기록 시간 바꾸기(2026-11-11): 같은 기록 시간 줄의 점을 꾹 누르면 창을 연다. */
-    fun askTime(id: String) = _state.update { if (it.edit != null) it else it.copy(editTime = id) }
+    // 편집 중에도 연다(2026-11-16, 기록 시간 바꾸기는 편집 안에 있다).
+    fun askTime(id: String) = _state.update { it.copy(editTime = id) }
     fun cancelTime() = _state.update { it.copy(editTime = null) }
     fun saveTime(id: String, at: Long) {
         _state.update { it.copy(editTime = null) }

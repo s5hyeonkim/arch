@@ -43,12 +43,13 @@ import com.arch.sns.feature.search.SearchRoute
 
 private object Destinations {
     /** 새 블록 만들기(연결 화면 +, 하위 블록 추가, 내 블록 +). parent가 있으면 하위 블록. */
-    const val NewBlock = "block/new?parent={parent}&same={same}&title={title}"
+    const val NewBlock = "block/new?parent={parent}&same={same}&title={title}&keyword={keyword}"
     fun newBlock(parent: String? = null) = if (parent == null) "block/new" else "block/new?parent=$parent"
     /** 입력줄에서(2026-11-15): [same]이면 그 기록의 같은 기록 추가, [title]이면 타이틀을 적어 둔 새 기록. */
-    fun newRecord(same: String?, title: String?) = buildList {
+    fun newRecord(same: String?, title: String?, keyword: String? = null) = buildList {
         same?.let { add("same=" + android.net.Uri.encode(it)) }
         title?.let { add("title=" + android.net.Uri.encode(it)) }
+        keyword?.let { add("keyword=" + android.net.Uri.encode(it)) }
     }.let { if (it.isEmpty()) "block/new" else "block/new?" + it.joinToString("&") }
     /** 연결 화면. 앱의 첫 화면(2026-11-09). 하단 바 없음, 상단 바는 화면이 직접(블록 만들기 · 워드마크 · 피드). */
     const val Graph = "graph"
@@ -185,6 +186,7 @@ fun MainScreen(
                         author = me?.user?.handle.orEmpty(),
                         onNewBlock = { parent -> navController.navigate(Destinations.newBlock(parent)) },
                         onNewRecord = { same, title -> navController.navigate(Destinations.newRecord(same, title)) },
+                        onNewKeyword = { kw -> navController.navigate(Destinations.newRecord(null, null, kw)) },
                         focusRequest = focusBlock,
                         onFocusConsumed = { entry.savedStateHandle["focusBlock"] = null },
                         onImportCsv = { navController.navigate(Destinations.CsvImport) },
@@ -218,6 +220,11 @@ fun MainScreen(
                             nullable = true
                             defaultValue = null
                         },
+                        androidx.navigation.navArgument("keyword") {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
                     ),
                 ) { entry ->
                     com.arch.sns.feature.graph.NewBlockRoute(
@@ -226,6 +233,7 @@ fun MainScreen(
                         parentId = entry.arguments?.getString("parent"),
                         sameAs = entry.arguments?.getString("same"),
                         title = entry.arguments?.getString("title"),
+                        keyword = entry.arguments?.getString("keyword"),
                         onBack = { navController.popBackStack() },
                         onCreated = { id ->
                             // 연결 화면에서 열었으면 돌아가 그 블록을 원자 보기로.

@@ -120,6 +120,8 @@ internal data class RecordFormState(
     val titleOpen: Boolean = false,
     /** 같은 기록으로 추가하는 중이라 상위 칸을 바꿀 수 없는가(2026-11-15). 타이틀을 고치면 풀린다. */
     val parentLocked: Boolean = false,
+    /** 잠긴 상위 칸 오른쪽 작은 글: 같은 기록으로 추가면 "같은 기록", 하위 기록 추가면 "하위 기록"(2026-11-16). */
+    val parentNote: String = "같은 기록",
 )
 
 /** 기록 양식의 동작. 새 기록 뷰모델과 연결 화면 뷰모델(편집)이 각자 구현한다. */
@@ -174,8 +176,17 @@ data class NewBlockState(
     val titleOpen: Boolean = false,
     /** 추천에서 이미 있는 타이틀을 골랐는가(그러면 같은 기록으로 추가, 타이틀을 고치면 풀린다). */
     val titlePicked: Boolean = false,
+    /** 하위 기록 추가로 열었으면 상위를 고정한다(2026-11-16, 길 찾기 하위 줄에서 연 새 기록). */
+    val parentFixed: Boolean = false,
+    /** 기록 시간(2026-11-16). null이면 지금(저장하는 때). 고르면 저장 뒤 setRecordedAt으로 적는다. */
+    val recordedAt: Long? = null,
+    /** 기록 시간 바꾸기 창을 열었나. */
+    val timeOpen: Boolean = false,
 ) {
-    internal fun form() = RecordFormState(graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen), titleOpen = titleOpen, parentLocked = titlePicked)
+    internal fun form() = RecordFormState(
+        graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen), titleOpen = titleOpen,
+        parentLocked = titlePicked || parentFixed, parentNote = if (titlePicked) "같은 기록" else "하위 기록",
+    )
 
     /** 내 기록에 아직 없는 종류인가(그러면 색을 고른다). */
     val isNewKeyword: Boolean get() = draft.keyword.isNotBlank() && graph.blocks.none { it.keyword == draft.keyword.trim() }
@@ -191,7 +202,7 @@ data class NewBlockState(
  * [sameAs]가 있으면 그 기록의 같은 기록 추가(2026-11-15, 입력줄 +): 분류·타이틀·상위를 채우고 상위는 고정,
  * 항목은 같은 구성에 값은 비우고 지난 값을 흐린 예시로. [title]이 있으면 타이틀을 미리 적는다(입력줄 "+ 새 기록 'ㅁㅁ' 추가하기").
  */
-class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?, private val sameAs: String? = null, private val title: String? = null) : ViewModel(), RecordForm {
+class NewBlockViewModel(private val repo: GraphRepository, private val parentId: String?, private val sameAs: String? = null, private val title: String? = null, private val keyword: String? = null) : ViewModel(), RecordForm {
     // 상위 칸은 늘 맨 위에 하나(2026-11-10). 비워 두면 저장하지 않는다.
     private val _state = MutableStateFlow(NewBlockState(draft = EditDraft(repo.newBlockId(), true, "", "", listOf(EditRow("", "parent"), placeSlot(), EditRow("", "text")))))
     val state: StateFlow<NewBlockState> = _state.asStateFlow()
@@ -213,7 +224,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                     if (parent != null && !parentApplied) {
                         parentApplied = true
                         val kw = graph.children[parent.id]?.firstOrNull()?.keyword ?: parent.keyword
-                        next = withKeyword(next.copy(draft = next.draft.copy(rows = listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id)), placeSlot(), EditRow("", "text")))), kw)
+                        next = withKeyword(next.copy(parentFixed = true, draft = next.draft.copy(rows = listOf(EditRow(parent.keyword, "parent", targets = listOf(parent.id)), placeSlot(), EditRow("", "text")))), kw)
                     }
                     val same = sameAs?.let { graph.byId[it] }
                     if (same != null && !parentApplied) {
@@ -223,6 +234,11 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                     if (sameAs == null && parentId == null && !title.isNullOrBlank() && !parentApplied) {
                         parentApplied = true
                         next = next.copy(draft = next.draft.copy(title = title.trim()))
+                    }
+                    // 바로 쓰기 칩(2026-11-16, 길 찾기 첫 화면): 그 분류를 채운 새 기록.
+                    if (sameAs == null && parentId == null && title.isNullOrBlank() && !keyword.isNullOrBlank() && !parentApplied) {
+                        parentApplied = true
+                        next = withKeyword(next, keyword.trim())
                     }
                     next
                 }
@@ -244,6 +260,8 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     override fun setTitleOpen(open: Boolean) = _state.update { it.copy(titleOpen = open, keywordOpen = if (open) false else it.keywordOpen) }
     // 같은 기록은 상위도 같아야 해서(2026-11-15) 그 기록의 상위를 상위 칸에 넣고 고정한다(상위가 없으면 비운다).
     override fun pickTitle(v: String, parentId: String?) = _state.update { s ->
+        // 하위 기록 추가면 상위는 그대로(2026-11-16): 타이틀만 채운다.
+        if (s.parentFixed) return@update s.copy(draft = s.draft.copy(title = v, error = null, errorKey = null), titleOpen = false)
         val t = parentId?.let { s.graph.byId[it] }
         val rows = s.draft.rows.map { r -> if (r.kind == "parent") r.copy(targets = listOfNotNull(t?.id), text = "", key = if (t == null) "" else r.key.ifBlank { t.keyword }) else r }
         s.copy(draft = s.draft.copy(title = v, rows = rows, error = null, errorKey = null), titleOpen = false, titlePicked = true)
@@ -337,6 +355,8 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     fun changeTitle() = _state.update { it.copy(duplicateOf = null, draft = it.draft.copy(error = "같은 이름의 기록이 있어요. 타이틀을 바꿔 주세요", errorKey = "title")) }
     fun dismissDuplicate() = _state.update { it.copy(duplicateOf = null) }
     fun dismissAlert() = _state.update { it.copy(alert = null) }
+    fun openTime(open: Boolean) = _state.update { it.copy(timeOpen = open) }
+    fun setRecordedAt(at: Long) = _state.update { it.copy(recordedAt = at, timeOpen = false) }
 
     /** 발행 흐름 확인용 로그(Logcat 태그 ArchNewBlock). */
     private fun log(msg: String) { android.util.Log.d("ArchNewBlock", msg) }
@@ -394,7 +414,11 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                 launch { repo.setKeywordColor(d.keyword.trim(), color) }
             }
             log("서버에 보냄: createBlock ${d.blockId} 칸 ${fields.size}개")
-            val result = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, record, d.photoPaths)
+            val created = repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, record, d.photoPaths)
+            // 기록 시간을 골랐으면 만든 뒤 적는다(2026-11-16). 못 적어도 기록은 만들어졌으니 그대로 연다.
+            val at = _state.value.recordedAt
+            if (created is GraphWriteResult.Ok && at != null) repo.setRecordedAt(created.blockId, at)
+            val result = created
             log("서버 답: $result")
             when (val r = result) {
                 is GraphWriteResult.Ok -> _state.update { it.copy(created = r.blockId) }
@@ -435,11 +459,12 @@ fun NewBlockRoute(
     parentId: String?,
     sameAs: String? = null,
     title: String? = null,
+    keyword: String? = null,
     onBack: () -> Unit,
     onCreated: (String) -> Unit,
     placeSearch: com.arch.sns.core.domain.composer.PlaceSearch = com.arch.sns.core.domain.composer.NoPlaceSearch,
 ) {
-    val vm = viewModel<NewBlockViewModel>(key = "new-block-$parentId-$sameAs-$title", factory = viewModelFactory { initializer { NewBlockViewModel(repository, parentId, sameAs, title) } })
+    val vm = viewModel<NewBlockViewModel>(key = "new-block-$parentId-$sameAs-$title-$keyword", factory = viewModelFactory { initializer { NewBlockViewModel(repository, parentId, sameAs, title, keyword) } })
     val state by vm.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(state.created) { state.created?.let(onCreated) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGraphPlaceSearch provides placeSearch) {
@@ -569,8 +594,35 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
                     confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
                 )
             }
+            // 기록 시간(2026-11-16): 편집과 같은 줄. 처음은 `지금`, 누르면 기록 시간 바꾸기 창.
+            NewRecordTime(state.recordedAt) { vm.openTime(true) }
+            if (state.timeOpen) {
+                val temp = com.arch.sns.core.domain.graph.GraphBlock(d.blockId, d.keyword, d.title, createdAt = state.recordedAt ?: System.currentTimeMillis())
+                RecordTimeDialog(temp, state.graph, onCancel = { vm.openTime(false) }, onSave = vm::setRecordedAt)
+            }
             RecordFormCard(state.form(), vm)
         }
+    }
+}
+
+@Composable
+private fun NewRecordTime(at: Long?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(Paper.white)
+            .border(1.dp, Paper.line, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(GraphIcons.Calendar, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("기록 시간", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        val text = at?.let {
+            val z = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+            "%02d.%02d.%02d %02d:%02d".format(z.year % 100, z.monthValue, z.dayOfMonth, z.hour, z.minute)
+        } ?: "지금"
+        Text(text, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("  ›", color = Paper.sub, fontSize = 14.sp)
     }
 }
 
@@ -842,7 +894,7 @@ private fun ParentLine(i: Int, r: EditRow, state: RecordFormState, vm: RecordFor
     val bad = d.errorKey != null && (d.errorKey == PARENT_SLOT || (r.key.isNotBlank() && d.errorKey == r.key.trim()))
     // 같은 기록으로 추가하는 중이면 상위를 고정(2026-11-15): 칩만, × 없이. 타이틀을 고치면 풀린다.
     if (state.parentLocked) {
-        LabeledLine("상위", trailing = "같은 기록") {
+        LabeledLine("상위", trailing = state.parentNote) {
             Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 val t = r.targets.firstOrNull()?.let { state.graph.byId[it] }
                 if (t == null) Text("없음", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp))
@@ -904,12 +956,29 @@ private fun Picker(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm, b
 /** 찾는 글자에 맞는 내 블록 후보(5개), 고르지 않았으면 "확인 안 됨". */
 @Composable
 private fun Suggestions(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
+    // 상위 추천(2026-11-16): 분류에 따라 같은 분류 기록들이 상위로 둔 기록을 먼저.
+    val hints = if (r.kind == "parent" && state.draft.active == i)
+        com.arch.sns.core.domain.graph.RecordPath.parentHints(state.graph, state.draft.keyword, exclude = setOf(state.draft.blockId) + r.targets)
+    else emptyList()
+    if (r.kind == "parent" && state.draft.active == i && r.text.isBlank() && r.targets.isEmpty() && hints.isNotEmpty()) {
+        Text("@${state.draft.keyword.trim()} 기록이 자주 두는 상위", color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        hints.forEach { c ->
+            Row(Modifier.fillMaxWidth().clickable { vm.pick(i, c.id) }.padding(vertical = 7.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(c.keyword)))
+                Text(" ${c.keyword} ${state.graph.pickLabel(c)}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(no(c), color = Paper.sub, fontSize = 11.sp)
+            }
+        }
+        return
+    }
     if (state.draft.active == i && r.text.isNotBlank()) {
         val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
+        val rank = hints.withIndex().associate { (n, b) -> b.id to n }
         val found = state.graph.blocks.asSequence()
             // 같은 기록은 가장 최근 것 하나만(2026-11-16).
             .filter { it.id !in r.targets && it.id != state.draft.blockId && !state.graph.isFolded(it) }
             .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
+            .sortedBy { rank[it.id] ?: Int.MAX_VALUE }
             .take(5)
             .toList()
         // 맞는 기록이 없으면 빨간 글씨(2026-11-10).

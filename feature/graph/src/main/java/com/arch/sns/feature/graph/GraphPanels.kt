@@ -325,6 +325,24 @@ internal fun EditorContent(
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            // 기록 시간(2026-11-16, 상세 보기 날짜 메뉴에서 옮김): 고치는 일은 편집에 모은다. 누르면 기록 시간 바꾸기 창.
+            val saved = graph.byId[draft.blockId]
+            if (!draft.isNew && saved != null) {
+                val at = java.time.Instant.ofEpochMilli(saved.createdAt).atZone(java.time.ZoneId.systemDefault())
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(Paper.white)
+                        .border(1.dp, Paper.line, RoundedCornerShape(12.dp))
+                        .clickable { vm.askTime(draft.blockId) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(GraphIcons.Calendar, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("기록 시간", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("%02d.%02d.%02d %02d:%02d".format(at.year % 100, at.monthValue, at.dayOfMonth, at.hour, at.minute), color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("  ›", color = Paper.sub, fontSize = 14.sp)
+                }
+            }
             RecordFormCard(
                 RecordFormState(
                     graph, draft, keywordLocked = true, keywordEditable = true,

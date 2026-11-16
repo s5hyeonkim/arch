@@ -1,5 +1,7 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,19 +77,21 @@ internal fun isExtraKind(kind: String) = kind == "score" || kind == "place" || k
 @Composable
 private fun CheckEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {
     val on = com.arch.sns.core.domain.graph.GraphWire.checkOf(row.text)
-    Row(
-        Modifier.clip(RoundedCornerShape(8.dp))
-            .clickable { onFocus(); onRow(row.copy(text = if (on) "아니요" else "네")) }
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // 체크 칸(2026-11-16): 네/아니요 글자 없이 체크 상자만, 값 칸 가운데.
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
-                .then(if (on) Modifier.background(Paper.accentInk) else Modifier.border(1.5.dp, Color(0xFFB9B4AC), RoundedCornerShape(6.dp))),
+            Modifier.clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = if (on) "아니요로" else "네로") { onFocus(); onRow(row.copy(text = if (on) "아니요" else "네")) }
+                .semantics { contentDescription = if (on) "체크됨" else "체크 안 됨" }
+                .padding(6.dp),
             contentAlignment = Alignment.Center,
-        ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.width(8.dp))
-        Text(if (on) "네" else "아니요", color = if (on) Paper.ink else Paper.sub, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+        ) {
+            Box(
+                Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                    .then(if (on) Modifier.background(Paper.accentInk) else Modifier.border(1.5.dp, Color(0xFFB9B4AC), RoundedCornerShape(6.dp))),
+                contentAlignment = Alignment.Center,
+            ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }
 

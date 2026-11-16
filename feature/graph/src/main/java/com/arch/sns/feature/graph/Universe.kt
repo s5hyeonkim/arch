@@ -92,6 +92,8 @@ fun Universe(
     modifier: Modifier = Modifier,
     /** 정한 묶음 이름(은하 차례 → 이름, 2026-11-11). 없으면 자동 이름. */
     names: Map<Int, String> = emptyMap(),
+    /** 메모 꼬리표를 그릴까. 전체 지도에서는 그리지 않는다(2026-11-16). */
+    memoTags: Boolean = false,
 ) {
     // 접힌 같은 기록을 가리키면 대표 점을 밝힌다(2026-11-15).
     val highlight = highlightId?.let { graph.repOf(it) }
@@ -221,7 +223,7 @@ fun Universe(
         val tagRects = ArrayList<androidx.compose.ui.geometry.Rect>()
         val tagged = HashSet<String>()
         val tagDraws = ArrayList<() -> Unit>()
-        if (level != Level.Far) {
+        if (memoTags && level != Level.Far) {
             val now = System.currentTimeMillis()
             val touched = { b: com.arch.sns.core.domain.graph.GraphBlock -> maxOf(b.createdAt, b.updatedAt) }
             val cand = pos.keys.mapNotNull { graph.byId[it] }

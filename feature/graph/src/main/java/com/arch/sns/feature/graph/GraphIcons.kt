@@ -37,4 +37,11 @@ object GraphIcons {
     /** 통계(2026-11-11): 막대 그래프. */
     val Chart = icon("chart", "M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z")
     val Plus = icon("plus", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
+    /** 같은 기록 바로 추가(2026-11-16, 길 찾기 오른쪽 위 통계 왼쪽). Material "bolt". */
+    val Bolt = icon("bolt", "M11 21h-1l1-7H7.5c-.88 0-.33-.75-.31-.78C8.48 10.94 10.42 7.54 13.01 3h1l-1 7h3.51c.4 0 .62.19.4.66C12.97 17.55 11 21 11 21z")
+    /** CSV 가져오기와 내보내기(2026-11-16, + 메뉴). Material "file_upload", "file_download". */
+    val Upload = icon("upload", "M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z")
+    val Download = icon("download", "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z")
+    /** 전체 지도(2026-11-16, 길 찾기 오른쪽 위). Material "map". */
+    val Map = icon("map", "M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z")
 }
