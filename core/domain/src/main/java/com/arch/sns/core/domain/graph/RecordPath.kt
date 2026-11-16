@@ -9,7 +9,12 @@ object RecordPath {
     data class Group(val instances: List<GraphBlock>, val touchedAt: Long) {
         val latest: GraphBlock get() = instances.last()
         val id: String get() = latest.id
+        /** 순서를 저장할 때 쓰는 열쇠: 가장 오래된 회차 id(새 회차가 생겨도 바뀌지 않는다). */
+        val key: String get() = instances.first().id
     }
+
+    /** 맨 위 기록 줄의 순서 열쇠. */
+    const val ROOT_ORDER = "__root"
 
     /** 궤도 한 칸: 기록 묶음, 또는 +(하위가 하나도 없을 때만). */
     sealed interface Slot {
@@ -40,15 +45,36 @@ object RecordPath {
             .map { groupOf(graph, it) }
             .sortedWith(compareByDescending<Group> { it.touchedAt }.thenBy { it.id })
 
-    /** 맨 위 기록 줄: 상위가 없는 기록 묶음, 최근 고친 순. */
-    fun roots(graph: ConnectionGraph): List<Group> = groups(graph, graph.blocks.filter { graph.parentOf(it) == null })
+    /** 맨 위 기록 줄: 상위가 없는 기록 묶음, 최근 고친 순. [order]가 있으면 그 순서([arrange]). */
+    fun roots(graph: ConnectionGraph, order: List<String> = emptyList()): List<Group> =
+        arrange(groups(graph, graph.blocks.filter { graph.parentOf(it) == null }), order)
 
     /** 최근 기록: 최근 고친 같은 기록 묶음 [n]개. */
     fun recent(graph: ConnectionGraph, n: Int = 3): List<Group> = groups(graph, graph.blocks).take(n)
 
-    /** 고른 회차 [instance] 바로 아래 기록 묶음들, 최근 고친 순. */
-    fun children(graph: ConnectionGraph, instance: GraphBlock): List<Group> =
-        groups(graph, graph.children[instance.id].orEmpty())
+    /** 고른 회차 [instance] 바로 아래 기록 묶음들, 최근 고친 순. [order]가 있으면 그 순서([arrange]). */
+    fun children(graph: ConnectionGraph, instance: GraphBlock, order: List<String> = emptyList()): List<Group> =
+        arrange(groups(graph, graph.children[instance.id].orEmpty()), order)
+
+    /**
+     * 사용자가 옮긴 순서(2026-11-16, 꾹 눌러 끌기). [order]는 [Group.key]의 차례. 차례에 있는 것을 먼저 그 순서로,
+     * 없는 것(새로 생긴 기록)은 그 뒤에 원래 순서(최근 고친 순)로.
+     */
+    fun arrange(list: List<Group>, order: List<String>): List<Group> {
+        if (order.isEmpty()) return list
+        val at = order.withIndex().associate { (i, k) -> k to i }
+        val (known, rest) = list.partition { it.key in at }
+        return known.sortedBy { at.getValue(it.key) } + rest
+    }
+
+    /** [list]에서 [from]번째를 [to]번째로 옮긴 새 차례(열쇠). */
+    fun moved(list: List<Group>, from: Int, to: Int): List<String> {
+        val keys = list.map { it.key }.toMutableList()
+        if (from !in keys.indices) return keys
+        val k = keys.removeAt(from)
+        keys.add(to.coerceIn(0, keys.size), k)
+        return keys
+    }
 
     /** 경로: 맨 위부터 [b]까지. */
     fun path(graph: ConnectionGraph, b: GraphBlock): List<GraphBlock> = graph.ancestors(b).reversed() + b

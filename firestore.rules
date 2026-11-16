@@ -156,6 +156,16 @@ service cloud.firestore {
           && nowStamp('updatedAt');
       }
 
+      // 길 찾기 줄 순서(2026-11-16): 회차 id → 하위 묶음 열쇠 차례. 앱이 직접 쓴다(보기 순서일 뿐).
+      match /settings/childOrder {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['orders', 'updatedAt'])
+          && request.resource.data.orders is map
+          && request.resource.data.orders.size() <= 1000
+          && nowStamp('updatedAt');
+      }
+
       // 통계 설정(2026-11-14): 항목 역할·요약 방법·숨긴 자세히 줄. 앱이 직접 쓴다(보기 설정일 뿐 다른 데이터에 영향 없음).
       match /settings/statsPrefs {
         allow read: if isMe(uid);

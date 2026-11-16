@@ -57,6 +57,18 @@ class RecordPathTest {
     }
 
     @Test
+    fun movedOrderStaysAndNewOnesGoLast() {
+        val kids = RecordPath.children(g, id("jongno"))
+        assertEquals(listOf("bin2", "palace", "stay", "seol", "sam"), kids.map { it.id })
+        // 빈대떡의 열쇠는 첫 회차(bin1): 새 회차가 생겨도 자리가 그대로
+        assertEquals("bin1", kids.first().key)
+        val order = RecordPath.moved(kids, 0, 3) // 빈대떡을 넷째로
+        assertEquals(listOf("palace", "stay", "seol", "bin2", "sam"), RecordPath.children(g, id("jongno"), order).map { it.id })
+        // 차례에 없는 것은 뒤로
+        assertEquals(listOf("seol", "bin2", "palace", "stay", "sam"), RecordPath.children(g, id("jongno"), listOf("seol")).map { it.id })
+    }
+
+    @Test
     fun subtreeIsDeepestFirst() {
         val ids = RecordPath.subtree(g, id("seoul")).map { it.id }
         assertEquals("seoul", ids.last())

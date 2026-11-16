@@ -50,6 +50,12 @@ interface GraphRepository {
         return GraphWriteResult.Ok(coreId)
     }
 
+    /** 길 찾기 줄의 순서(2026-11-16, 꾹 눌러 끌기): 회차 id(맨 위 줄은 [RecordPath.ROOT_ORDER]) → 하위 묶음 열쇠의 차례. */
+    fun observeChildOrders(): Flow<Map<String, List<String>>> = flowOf(emptyMap())
+
+    /** 순서 저장. [keys]가 비면 지워서 최근 고친 순으로. */
+    suspend fun setChildOrder(parentKey: String, keys: List<String>) {}
+
     /** 묶음 이름(2026-11-11): 묶음 핵(최상위 부모) 기록 id → 이름. 정하지 않은 묶음은 없다(핵의 타이틀을 쓴다). */
     fun observeGroupNames(): Flow<Map<String, String>> = flowOf(emptyMap())
 
