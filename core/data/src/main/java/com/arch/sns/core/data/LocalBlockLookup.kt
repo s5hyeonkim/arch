@@ -126,20 +126,16 @@ class FirestoreBlockLookup(
     override suspend fun findMine(keyword: String, title: String): List<BlockSummary> {
         if (keyword.isBlank() && title.isBlank()) return listMine()
         if (keyword.isNotBlank() && title.isNotBlank()) {
-            val nameKey = "${uid}_${keyword}_$title"
-            val snap = db.collection("blockNames").document(nameKey).get().await()
-            val blockId = snap.getString("blockId") ?: return emptyList()
-            // 예약만 남고 블록이 지워진 경우 규칙이 읽기를 거부한다.
-            val block = runCatching { db.collection("blocks").document(blockId).get().await() }.getOrNull()
-            if (block == null || !block.exists()) return emptyList()
-            return listOf(
-                BlockSummary(
-                    id = BlockId(blockId),
-                    keyword = block.getString("keyword").orEmpty(),
-                    title = block.getString("title").orEmpty(),
-                    mine = true,
-                ),
-            )
+            // 같은 이름이 여러 상위에 있을 수 있다(2026-11-16). 그 분류의 내 기록에서 이름이 같은 것을 모아
+            // 같은 기록은 하나로 접고, 상위 타이틀을 붙여 고르게 한다.
+            val norm = com.arch.sns.core.domain.graph.ConnectionGraph.normalize(title)
+            val snap = runCatching {
+                db.collection("blocks").whereEqualTo("ownerId", uid).whereEqualTo("keyword", keyword).get().await()
+            }.getOrNull() ?: return emptyList()
+            val hits = snap.documents
+                .filter { com.arch.sns.core.domain.graph.ConnectionGraph.normalize(it.getString("title").orEmpty()) == norm }
+                .map { it.toMineSummary() }
+            return withParentTitles(com.arch.sns.core.domain.composer.LinkChoices.fold(hits))
         }
         return listMine().filter {
             (keyword.isBlank() || it.keyword == keyword) && (title.isBlank() || it.title == title)
@@ -168,15 +164,26 @@ class FirestoreBlockLookup(
             .limit(50)
             .get()
             .await()
-        return snap.documents.map { doc ->
-            BlockSummary(
-                id = BlockId(doc.id),
-                keyword = doc.getString("keyword").orEmpty(),
-                title = doc.getString("title").orEmpty(),
-                mine = true,
-                archiveNo = doc.getLong("archiveNo")?.toInt(),
-            )
+        return withParentTitles(snap.documents.map { it.toMineSummary() })
+    }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.toMineSummary() = BlockSummary(
+        id = BlockId(id),
+        keyword = getString("keyword").orEmpty(),
+        title = getString("title").orEmpty(),
+        mine = true,
+        archiveNo = getLong("archiveNo")?.toInt(),
+        parentId = getString("parentId"),
+    )
+
+    /** 상위 타이틀 채우기: 목록 안에 있으면 그대로, 없으면 읽는다(같은 이름을 경로로 가를 때 쓴다). */
+    private suspend fun withParentTitles(list: List<BlockSummary>): List<BlockSummary> {
+        val known = list.associate { it.id.value to it.title }.toMutableMap()
+        for (pid in list.mapNotNull { it.parentId }.distinct().filter { it !in known }) {
+            val doc = runCatching { db.collection("blocks").document(pid).get().await() }.getOrNull()
+            if (doc != null && doc.exists()) known[pid] = doc.getString("title").orEmpty()
         }
+        return list.map { b -> b.parentId?.let { known[it] }?.let { b.copy(parentTitle = it) } ?: b }
     }
 
     override suspend fun getForCopy(blockId: BlockId): BlockDetail? {

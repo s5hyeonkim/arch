@@ -251,6 +251,9 @@ class FirestoreGraphRepository(
     override suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult =
         call("renameRecord", mapOf("blockId" to blockId, "keyword" to keyword, "title" to title, "all" to all), blockId, timeoutMinutes = 2)
 
+    override suspend fun moveSame(blockId: String, fromParentId: String?): GraphWriteResult =
+        call("moveSameRecords", mapOf("blockId" to blockId, "fromParentId" to fromParentId), blockId, timeoutMinutes = 2)
+
     /** CSV 가져오기(2026-11-13): 200줄을 서버가 계층부터 차례로 만든다. 2분까지 기다린다. */
     override suspend fun importRows(body: Map<String, Any?>): com.arch.sns.core.domain.graph.GraphImportResult {
         val fns = functions ?: return com.arch.sns.core.domain.graph.GraphImportResult.Err("functions_missing")
@@ -307,6 +310,19 @@ class FirestoreGraphRepository(
         },
         blockId,
     )
+
+    override suspend fun seedSamples(sets: List<String>): GraphWriteResult {
+        val fns = functions ?: return GraphWriteResult.Err("functions_missing")
+        return try {
+            val res = fns.getHttpsCallable("seedSamples").call(mapOf("sets" to sets)).await()
+            GraphWriteResult.Ok(((res.getData() as? Map<*, *>)?.get("firstId") as? String).orEmpty())
+        } catch (e: FirebaseFunctionsException) {
+            GraphWriteResult.Err(e.reason() ?: "block_ops_failed")
+        } catch (e: Exception) {
+            android.util.Log.w("ArchGraph", "seedSamples 실패(서버에 닿기 전)", e)
+            GraphWriteResult.Err(if (e.isAuthProblem()) "unauthenticated" else "block_ops_failed")
+        }
+    }
 
     private suspend fun call(name: String, payload: Map<String, Any?>, blockId: String, timeoutMinutes: Long? = null): GraphWriteResult {
         val fns = functions ?: return GraphWriteResult.Err("functions_missing")

@@ -96,7 +96,8 @@ fun LinkPickDialog(
                         text = if (candidate.title.isBlank()) {
                             "@${candidate.keyword}"
                         } else {
-                            "@${candidate.keyword} ${candidate.title}"
+                            // 같은 이름이 여러 상위에 있으면 경로로 가른다(2026-11-16).
+                            "@${candidate.keyword} ${com.arch.sns.core.domain.composer.LinkChoices.label(candidate, candidates)}"
                         },
                         modifier = Modifier
                             .fillMaxWidth()

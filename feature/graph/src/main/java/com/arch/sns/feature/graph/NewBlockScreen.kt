@@ -907,7 +907,8 @@ private fun Suggestions(i: Int, r: EditRow, state: RecordFormState, vm: RecordFo
     if (state.draft.active == i && r.text.isNotBlank()) {
         val q = ConnectionGraph.normalize(r.text.removePrefix("@"))
         val found = state.graph.blocks.asSequence()
-            .filter { it.id !in r.targets && it.id != state.draft.blockId }
+            // 같은 기록은 가장 최근 것 하나만(2026-11-16).
+            .filter { it.id !in r.targets && it.id != state.draft.blockId && !state.graph.isFolded(it) }
             .filter { ConnectionGraph.normalize(it.keyword + it.title).contains(q) || ConnectionGraph.normalize(it.title).contains(q) }
             .take(5)
             .toList()
@@ -916,7 +917,8 @@ private fun Suggestions(i: Int, r: EditRow, state: RecordFormState, vm: RecordFo
         found.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { vm.pick(i, c.id) }.padding(vertical = 7.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(c.keyword)))
-                    Text(" ${c.keyword} ${c.title}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    // 같은 이름이 다른 상위에도 있으면 경로로 가른다(2026-11-16).
+                    Text(" ${c.keyword} ${state.graph.pickLabel(c)}", color = Paper.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Text(no(c), color = Paper.sub, fontSize = 11.sp)
                 }
             }

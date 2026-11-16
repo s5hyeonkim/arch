@@ -503,7 +503,7 @@ class ComposePostViewModel(
 
     private suspend fun refreshExistingBlocks() {
         val mine = blocks.listMine()
-        val owned = mine.map { OwnedBlock(it.id.value, it.keyword, it.title) }
+        val owned = mine.map { OwnedBlock(it.id.value, it.keyword, it.title, it.parentId) }
         state.update { it.copy(existingBlocks = mine) }
         if (state.value.phase == ComposePhase.Ready) {
             dispatch(ComposerEvent.SyncOwnedBlocks(owned))

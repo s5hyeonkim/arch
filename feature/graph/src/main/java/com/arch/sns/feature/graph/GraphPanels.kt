@@ -314,20 +314,14 @@ internal fun EditorContent(
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
-        // 종류·타이틀을 바꿨는데 같은 기록이 더 있으면 묻는다(2026-11-14).
-        draft.renameAsk?.let { n ->
+        // 이름이나 상위를 바꿨는데 같은 기록이 더 있으면 한 번만 묻는다(2026-11-16).
+        draft.sameAsk?.let { n ->
             androidx.compose.material3.AlertDialog(
-                onDismissRequest = vm::cancelRename,
-                title = { Text("같은 기록도 바꿀까요?", fontSize = 16.sp) },
-                text = {
-                    Text(
-                        "'${graph.byId[draft.blockId]?.let { "@${it.keyword} ${it.title}" }.orEmpty()}'과 같은 기록이 ${n}개 있어요. " +
-                            "'@${draft.keyword.trim()} ${draft.title.trim()}'(으)로 함께 바꿀까요? 이 기록만 바꾸면 같은 기록에서 빠져요.",
-                        fontSize = 13.sp, lineHeight = 19.sp,
-                    )
-                },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = true) }) { Text("같은 기록 모두 (${n}개)") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveRename(all = false) }) { Text("이 기록만") } },
+                onDismissRequest = vm::cancelSame,
+                title = { Text("다른 시간대의 같은 기록들도 한번에 바꿀까요?", fontSize = 16.sp) },
+                text = { Text("같은 기록이 ${n}개 있어요. 아니오를 고르면 이 기록만 바뀌고 같은 기록에서 빠져요.", fontSize = 13.sp, lineHeight = 19.sp) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.saveSame(all = true) }) { Text("예") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.saveSame(all = false) }) { Text("아니오") } },
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {

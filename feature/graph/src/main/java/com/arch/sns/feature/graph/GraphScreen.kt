@@ -162,8 +162,9 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 if (last != 0L && motion) {
                     val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
                     val s = current
-                    val paused = !s.rotating || s.focus != null || s.search != null || levelOf(s.shown, camera) == Level.Close
-                    if (!paused) simT.floatValue += dt
+                    // 가까이 확대해도 멈추지 않고 반 속도로(2026-11-16, 궤도 배치에서 손자를 보려고 확대하므로).
+                    val paused = !s.rotating || s.focus != null || s.search != null
+                    if (!paused) simT.floatValue += if (levelOf(s.shown, camera) == Level.Close) dt * 0.5f else dt
                     if (s.rotating) flowT.floatValue += dt
                     if (s.focus != null && s.rotating && s.edit == null) atomT.floatValue += dt
                 }
@@ -237,7 +238,9 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
         val (w, h) = size
         val p = state.shown.position(id, simT.floatValue)
         if (p != null && w > 0f) {
-            val target = scaleFor(state.shown, id, simT.floatValue, w, h)
+            // 손자는 가까이 확대해야 보이므로(2026-11-16) 그 기록이 손자 이하면 적어도 가까이 단계까지.
+            val deep = state.shown.blocks[state.graph.repOf(id)]?.let { it.parent != null && (it.depth >= 2 || it.dust) } == true
+            val target = scaleFor(state.shown, id, simT.floatValue, w, h).let { if (deep) maxOf(it, 21f / state.shown.shellGap) else it }
             val ax = Animatable(camera.x); val ay = Animatable(camera.y); val asc = Animatable(camera.s)
             launch { ax.animateTo(p.first, tween(400)) { camera.x = value } }
             launch { ay.animateTo(p.second, tween(400)) { camera.y = value } }
@@ -309,6 +312,16 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
             }
             state.loading -> Unit
             state.graph.blocks.isEmpty() -> EmptyState({ onNewBlock(null) }, Modifier.align(Alignment.Center))
+            state.listView -> {
+                // 목록 보기(2026-11-16): 지금 탭의 기록을 최근 고친 순으로. 위 기록 모음 버튼과 아래 입력줄은 그대로.
+                val ids = remember(state.graph, state.tab) { state.tab?.let { tabBlocks(state.graph, it) }?.map { it.id }?.toSet() }
+                MemoListView(state.graph, ids, vm::open, Modifier.fillMaxSize())
+                if (state.tabs.isNotEmpty()) {
+                    GraphTabs(state.tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onDeleteGroup = vm::deleteGroup, onShare = vm::openShare, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
+                }
+                // 숨기기(2026-11-16): 오른쪽 위 돋보기 버튼으로 숨기고 다시 꺼낸다.
+                if (state.sheet == null && !state.omniHidden) OmniFor(state, vm, onNewRecord, { typing = it }, Modifier.align(Alignment.BottomCenter))
+            }
             else -> {
                 Universe(
                     graph = state.shown.graph,
@@ -329,25 +342,8 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                     GraphTabs(tabs, state.tab, state.graph.blocks.size, vm::selectTab, onRename = vm::renameGroup, onSearch = vm::startSearch, onDeleteGroup = vm::deleteGroup, onShare = vm::openShare, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
                 }
                 // 아래 입력줄(2026-11-15 시안): 찾기와 새 기록을 한 곳에서. 기록 시트가 열려 있으면 숨긴다.
-                if (state.sheet == null) {
-                    val tabIds = remember(state.graph, state.tab) { state.tab?.let { tabBlocks(state.graph, it) }?.map { it.id }?.toSet() }
-                    val tabName = state.tabs.firstOrNull { it.key == state.tab }?.name
-                    Omnibox(
-                        graph = state.graph,
-                        tab = tabIds,
-                        tabName = tabName,
-                        groupName = { id ->
-                            val g = state.graph.galaxyOf[id]?.let { state.graph.galaxies.getOrNull(it) }
-                            val key = when { g == null -> null; g.isField -> FIELD_TAB; else -> (g.core ?: g.blocks.firstOrNull())?.id }
-                            state.tabs.firstOrNull { it.key == key }?.name.orEmpty()
-                        },
-                        onOpen = vm::open,
-                        onAddSame = { id -> onNewRecord(id, null) },
-                        onNew = { t -> onNewRecord(null, t.ifBlank { null }) },
-                        onTyping = { typing = it },
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    )
-                }
+                // 숨기기(2026-11-16): 오른쪽 위 돋보기 버튼으로 숨기고 다시 꺼낸다.
+                if (state.sheet == null && !state.omniHidden) OmniFor(state, vm, onNewRecord, { typing = it }, Modifier.align(Alignment.BottomCenter))
             }
         }
         // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
@@ -371,7 +367,11 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
                 Modifier.align(Alignment.TopEnd).padding(top = topPad, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate)
+                // 목록 보기(2026-11-16): 우주 보기에서만. 켜면 회전 버튼은 숨긴다.
+                // 입력줄 숨기기(2026-11-16): 우주 보기에서만. 숨긴 동안 켜진 표시.
+                if (atom == null) ViewButton(GraphIcons.Search, if (state.omniHidden) "기록하거나 찾기 보이기" else "기록하거나 찾기 숨기기", state.omniHidden, vm::toggleOmni)
+                if (atom == null) ViewButton(GraphIcons.List, if (state.listView) "목록 끄기" else "목록 보기", state.listView, vm::toggleList)
+                if (atom != null || !state.listView) ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate)
                 if (atom != null) {
                     ViewButton(GraphIcons.Eye, if (state.hideOthers) "연관 기록 켜기" else "연관 기록 끄기", state.hideOthers, vm::toggleHide)
                 }
@@ -384,7 +384,17 @@ fun GraphScreen(state: GraphUiState, vm: GraphViewModel, author: String, onNewBl
         }
         // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
         // 계정마다 한 번(2026-11-12): 예시 맨 위 기록 id로 기억한다.
-        val root = if (!state.loading) sampleRoot(state.graph) else null
+        // 관심사 묻기(2026-11-16): 기록이 하나도 없는 새 계정에 한 번. 고르면 그 예시를 넣고, 아래 예시 안내가 뜬다.
+        val uid = state.myUid
+        var asked by remember(uid) { mutableStateOf(uid.isEmpty() || interestAsked(context, uid)) }
+        if (!asked && !state.loading && state.graph.blocks.isEmpty()) {
+            InterestPicker(
+                busy = state.seeding,
+                onPick = { sets -> vm.seedSamples(sets) { markInterestAsked(context, uid); asked = true } },
+                onSkip = { markInterestAsked(context, uid); asked = true },
+            )
+        }
+        val root = if (!state.loading) sampleRoot(state.graph, state.sampleFirst) else null
         var introSeen by remember(root?.id) { mutableStateOf(root?.let { sampleIntroSeen(context, it.id) } ?: true) }
         val sample = root?.takeIf { !introSeen && state.focus == null && state.edit == null }
         if (sample != null) {
@@ -493,5 +503,27 @@ private fun Hud(text: String, modifier: Modifier) {
         color = GraphColors.muted,
         fontSize = 11.sp,
         modifier = modifier.padding(12.dp).navigationBarsPadding().clip(RoundedCornerShape(999.dp)).background(GraphColors.canvas.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+/** 아래 입력줄(2026-11-15). 우주 보기와 목록 보기가 함께 쓴다. */
+@Composable
+private fun OmniFor(state: GraphUiState, vm: GraphViewModel, onNewRecord: (String?, String?) -> Unit, onTyping: (Boolean) -> Unit, modifier: Modifier) {
+    val tabIds = remember(state.graph, state.tab) { state.tab?.let { tabBlocks(state.graph, it) }?.map { it.id }?.toSet() }
+    Omnibox(
+        graph = state.graph,
+        tab = tabIds,
+        tabName = state.tabs.firstOrNull { it.key == state.tab }?.name,
+        groupName = { id ->
+            val g = state.graph.galaxyOf[id]?.let { state.graph.galaxies.getOrNull(it) }
+            val key = when { g == null -> null; g.isField -> FIELD_TAB; else -> (g.core ?: g.blocks.firstOrNull())?.id }
+            state.tabs.firstOrNull { it.key == key }?.name.orEmpty()
+        },
+        onOpen = vm::open,
+        onAddSame = { id -> onNewRecord(id, null) },
+        onLocate = vm::locate,
+        onNew = { t -> onNewRecord(null, t.ifBlank { null }) },
+        onTyping = onTyping,
+        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
     )
 }

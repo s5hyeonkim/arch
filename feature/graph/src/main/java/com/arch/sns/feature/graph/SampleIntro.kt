@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,9 +58,62 @@ internal fun markSampleIntroSeen(context: Context, rootId: String) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(seenKey(rootId), true).apply()
 }
 
-/** 예시 기록의 맨 위(상위 없는 것). 없으면 null. */
-internal fun sampleRoot(graph: ConnectionGraph): GraphBlock? =
-    graph.blocks.filter { it.id.startsWith("sample_") }.firstOrNull { graph.parentOf(it) == null }
+/** 예시 기록의 맨 위(상위 없는 것). [prefer](방금 고른 관심사의 맨 위)가 있으면 그것. 없으면 null. */
+internal fun sampleRoot(graph: ConnectionGraph, prefer: String? = null): GraphBlock? =
+    prefer?.let { graph.byId[it] } ?: graph.blocks.filter { it.id.startsWith("sample_") }.firstOrNull { graph.parentOf(it) == null }
+
+/** 관심사를 물었는지(계정마다, 2026-11-16). */
+private fun askedKey(uid: String) = "interest_asked:$uid"
+internal fun interestAsked(context: Context, uid: String): Boolean =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(askedKey(uid), false)
+internal fun markInterestAsked(context: Context, uid: String) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(askedKey(uid), true).apply()
+}
+
+/** 관심사 칩(서버 seedSamples의 키와 같은 차례). */
+internal val INTERESTS = listOf("travel" to "여행", "food" to "맛집·카페", "baby" to "육아", "book" to "독서", "run" to "운동", "home" to "살림")
+
+/**
+ * 가입 뒤 처음 연결 화면(기록이 하나도 없을 때)에 묻는 카드(2026-11-16): "주로 무엇을 기록하나요?"
+ * 관심사 칩을 여러 개 고르고 [예시 넣기]면 그 관심사의 예시 기록을 넣는다. [건너뛰기]면 아무것도 넣지 않는다.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun BoxScope.InterestPicker(busy: Boolean, onPick: (List<String>) -> Unit, onSkip: () -> Unit) {
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    Box(
+        Modifier.matchParentSize().background(Color(0xB30A0E1C))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(20.dp).widthIn(max = 380.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Paper.bg)
+                .padding(horizontal = 20.dp).padding(top = 22.dp, bottom = 16.dp),
+        ) {
+            Text("주로 무엇을 기록하나요?", color = Paper.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("고른 것으로 예시 기록을 넣어 드릴게요. 보통 기록이라 고치거나 지워도 돼요.", color = Paper.sub, fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                INTERESTS.forEach { (key, label) ->
+                    val on = key in picked
+                    Text(
+                        label, color = if (on) Paper.accentInk else Paper.ink, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(if (on) Paper.accent else Paper.chip)
+                            .clickable { picked = if (on) picked - key else picked + key }.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IntroButton("건너뛰기", Paper.chip, Paper.ink, Modifier.weight(1f), onSkip)
+                IntroButton(if (busy) "넣는 중…" else "예시 넣기", if (picked.isEmpty()) Paper.chip else Paper.accent, if (picked.isEmpty()) Paper.sub else Paper.accentInk, Modifier.weight(1f)) {
+                    if (picked.isNotEmpty() && !busy) onPick(INTERESTS.map { it.first }.filter { it in picked })
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: () -> Unit) {
@@ -73,7 +129,7 @@ internal fun BoxScope.SampleIntro(root: GraphBlock, onShow: () -> Unit, onSkip: 
             Text("예시 기록을 넣어 두었어요", color = Paper.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "서울 여행 기록으로 기록이 어떻게 이어지는지 보여드릴게요.",
+                "고른 관심사로 넣었어요. 기록이 어떻게 이어지는지는 서울 여행 예로 설명할게요.",
                 color = Paper.sub,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,

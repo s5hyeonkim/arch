@@ -98,6 +98,8 @@ fun Omnibox(
     groupName: (String) -> String,
     onOpen: (String) -> Unit,
     onAddSame: (String) -> Unit,
+    /** 위치 보기(2026-11-16): 그 기록이 든 기록 모음으로 가서 가까이 확대. */
+    onLocate: (String) -> Unit,
     onNew: (String) -> Unit,
     onTyping: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -147,15 +149,15 @@ fun Omnibox(
                 } else {
                     if (result.here.isNotEmpty()) {
                         Label(if (tab != null) tabName ?: "" else "타이틀·분류가 맞는 기록")
-                        result.here.forEach { r -> ResultLine(r, far = false, groupName, { go(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
+                        result.here.forEach { r -> ResultLine(r, far = false, groupName, { go(r.block.id) }, { keep(q); close(); onLocate(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
                     }
                     if (result.far.isNotEmpty()) {
                         Label("다른 기록 모음")
-                        result.far.forEach { r -> ResultLine(r, far = true, groupName, { go(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
+                        result.far.forEach { r -> ResultLine(r, far = true, groupName, { go(r.block.id) }, { keep(q); close(); onLocate(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
                     }
                     if (result.values.isNotEmpty()) {
                         Label("항목에 들어 있는 기록")
-                        result.values.forEach { r -> ResultLine(r, far = !r.here, groupName, { go(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
+                        result.values.forEach { r -> ResultLine(r, far = !r.here, groupName, { go(r.block.id) }, { keep(q); close(); onLocate(r.block.id) }) { keep(q); close(); onAddSame(r.block.id) } }
                     }
                     if (result.isEmpty) Text("'${q.trim()}'이 들어간 기록이 없어요", color = GraphColors.muted, fontSize = 13.sp, modifier = Modifier.padding(6.dp))
                     val t = q.trim()
@@ -210,9 +212,9 @@ private fun AddButton(text: String, onClick: () -> Unit) {
     )
 }
 
-/** 결과 한 줄: 분류 색 점 · 타이틀 ×N / @분류 꼬리표 · (다른 모음이면 모음 이름) · 언제 · 오른쪽 + (같은 기록 추가). */
+/** 결과 한 줄: 분류 색 점, 타이틀 / @분류 꼬리표, (다른 모음이면 모음 이름), 오른쪽 위치 보기와 +(같은 기록 추가). */
 @Composable
-private fun ResultLine(r: Omni.Row, far: Boolean, groupName: (String) -> String, onClick: () -> Unit, onAdd: () -> Unit) {
+private fun ResultLine(r: Omni.Row, far: Boolean, groupName: (String) -> String, onClick: () -> Unit, onLocate: () -> Unit, onAdd: () -> Unit) {
     val b = r.block
     val color = GraphColors.keyword(b.keyword)
     Row(
@@ -225,17 +227,23 @@ private fun ResultLine(r: Omni.Row, far: Boolean, groupName: (String) -> String,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(b.title, color = GraphColors.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (r.count > 1) Text("  ×${r.count}", color = GraphColors.muted, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "@${b.keyword}", color = Color(0xFF0E1426), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(color).padding(horizontal = 7.dp, vertical = 2.dp),
                 )
-                val tail = listOfNotNull(groupName(b.id).takeIf { far && it.isNotBlank() }, agoText(b.createdAt).takeIf { it.isNotEmpty() }).joinToString(" · ")
+                // ×N과 가운데 점(·)은 쓰지 않는다(2026-11-16). 다른 모음이면 모음 이름만 띄어서.
+                val tail = groupName(b.id).takeIf { far && it.isNotBlank() }.orEmpty()
                 if (tail.isNotEmpty()) Text("  $tail", color = GraphColors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        // 위치 보기(2026-11-16): + 왼쪽, 배경 없는 조준 아이콘.
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onLocate).semantics { contentDescription = "위치 보기" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(GraphIcons.Locate, contentDescription = null, tint = GraphColors.muted, modifier = Modifier.size(18.dp)) }
+        Spacer(Modifier.width(4.dp))
         Box(
             Modifier.size(34.dp).clip(CircleShape).border(1.dp, Paper.accent.copy(alpha = 0.45f), CircleShape).clickable(onClick = onAdd)
                 .semantics { contentDescription = "같은 기록 추가" },

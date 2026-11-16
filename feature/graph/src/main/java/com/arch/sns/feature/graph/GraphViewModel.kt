@@ -78,10 +78,10 @@ data class EditDraft(
     val initial: Pair<String, List<EditRow>>? = null,
     /** 기록 사진(3장까지, 첫 장이 대표, 2026-11-10). */
     val photos: List<PhotoSlot> = emptyList(),
-    /** 종류·타이틀을 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-14). */
-    val renameAsk: Int? = null,
-    /** 물음에 답한 것: true 같은 기록 모두, false 이 기록만. */
-    val renameAll: Boolean? = null,
+    /** 종류·타이틀이나 상위를 바꿨고 같은 기록이 더 있으면 그 수(묻는 창, 2026-11-16 하나로 합침). */
+    val sameAsk: Int? = null,
+    /** 물음에 답한 것: true 다른 시간대의 같은 기록도 함께, false 이 기록만(같은 기록에서 빠진다). */
+    val sameAll: Boolean? = null,
     /** 편집을 열 때의 사진 경로(바꿨을 때만 서버에 보낸다). */
     val initialPhotos: List<String> = emptyList(),
     /** 기록 편집에서 종류 색 줄을 펼쳤는가(2026-11-10). */
@@ -242,6 +242,14 @@ data class GraphUiState(
     /** 연 공유 시트(묶음 핵 id). */
     val shareSheet: String? = null,
     val shareBusy: Boolean = false,
+    /** 관심사 예시를 넣는 중(2026-11-16). */
+    val seeding: Boolean = false,
+    /** 목록 보기(2026-11-16): 우주 그림 대신 최근 고친 순 목록. */
+    val listView: Boolean = false,
+    /** 아래 "기록하거나 찾기" 입력줄을 숨겼는가(2026-11-16). 오른쪽 위 돋보기 버튼으로 켜고 끈다. */
+    val omniHidden: Boolean = false,
+    /** 방금 넣은 예시의 맨 위 기록(처음 고른 관심사). 예시 안내의 "예시 보기"가 연다. */
+    val sampleFirst: String? = null,
     /** 공유 시트 안의 초대 결과(2026-11-14): 보냈으면 초록 칸, 못 보냈으면 빨간 글씨. */
     val inviteNote: InviteNote? = null,
 ) {
@@ -467,6 +475,21 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun toggleRotate() = _state.update { it.copy(rotating = !it.rotating, toast = if (it.rotating) "회전 중지!" else "회전 시작!") }
 
+    /** 관심사 예시 넣기(2026-11-16). 넣고 나면 기록이 흘러 들어오고 예시 안내가 뜬다. */
+    fun seedSamples(sets: List<String>, done: () -> Unit) {
+        if (sets.isEmpty() || _state.value.seeding) return
+        _state.update { it.copy(seeding = true) }
+        viewModelScope.launch {
+            when (val r = repo.seedSamples(sets)) {
+                is GraphWriteResult.Ok -> { _state.update { it.copy(seeding = false, sampleFirst = r.blockId.ifEmpty { null }) }; done() }
+                is GraphWriteResult.Err -> _state.update { it.copy(seeding = false, toast = "예시 기록을 넣지 못했어요") }
+            }
+        }
+    }
+
+    fun toggleList() = _state.update { it.copy(listView = !it.listView) }
+    fun toggleOmni() = _state.update { it.copy(omniHidden = !it.omniHidden) }
+
     fun toggleImmersive() = _state.update { if (it.focus != null) it.copy(atomImmersive = !it.atomImmersive) else it.copy(universeImmersive = !it.universeImmersive) }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
@@ -670,21 +693,26 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         // 종류·타이틀 바꾸기(2026-11-14): 같은 기록이 더 있으면 먼저 묻는다.
         val orig = if (d.isNew) null else s.graph.byId[d.blockId]
         val renamed = orig != null && (d.keyword.trim() != orig.keyword || d.title.trim() != orig.title)
-        val sameCount = if (orig == null) 0 else s.graph.blocks.count { it.keyword == orig.keyword && ConnectionGraph.normalize(it.title) == ConnectionGraph.normalize(orig.title) }
-        if (renamed && sameCount > 1 && d.renameAll == null) {
-            updateEdit { it.copy(renameAsk = sameCount) }
+        // 같은 기록은 분류·타이틀·상위가 같은 것. 이름이나 상위를 바꿨고 같은 기록이 더 있으면 한 번만 묻는다(2026-11-16).
+        val sameCount = if (orig == null) 0 else s.graph.recordCount(orig)
+        val moved = orig != null && newParent != oldParent
+        if ((renamed || moved) && sameCount > 1 && d.sameAll == null) {
+            updateEdit { it.copy(sameAsk = sameCount) }
             return
         }
-        updateEdit { it.copy(saving = true, error = null, renameAsk = null) }
+        val all = sameCount > 1 && d.sameAll == true
+        val moveAll = moved && all
+        val renameAll = all
+        updateEdit { it.copy(saving = true, error = null, sameAsk = null) }
         viewModelScope.launch {
             val result = if (d.isNew) {
                 repo.create(d.blockId, d.keyword.trim(), d.title.trim(), fields, photos = d.photoPaths)
-            } else if (renamed && orig != null) {
-                // 칸·사진은 예전 이름으로 먼저 저장하고, 이름은 renameRecord가 같은 기록과 함께 바꾼다.
-                when (val r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })) {
-                    is GraphWriteResult.Ok -> repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = d.renameAll == true)
-                    is GraphWriteResult.Err -> r
-                }
+            } else if ((renamed || moveAll) && orig != null) {
+                // 칸·사진·상위는 예전 이름으로 먼저 저장하고, 같은 기록을 옮긴 뒤(moveSameRecords), 이름은 renameRecord가 함께 바꾼다.
+                var r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })
+                if (r is GraphWriteResult.Ok && moveAll) r = repo.moveSame(d.blockId, oldParent)
+                if (r is GraphWriteResult.Ok && renamed) r = repo.rename(d.blockId, d.keyword.trim(), d.title.trim(), all = renameAll)
+                r
             } else {
                 repo.republish(d.blockId, d.title.trim(), fields, d.photoPaths.takeIf { it != d.initialPhotos })
             }
@@ -711,14 +739,14 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
-    /** 같은 기록도 바꿀지 답하고 저장을 이어 간다. */
-    fun saveRename(all: Boolean) {
-        updateEdit { it.copy(renameAsk = null, renameAll = all) }
+    /** 다른 시간대의 같은 기록도 함께 바꿀지 답하고 저장을 이어 간다. */
+    fun saveSame(all: Boolean) {
+        updateEdit { it.copy(sameAsk = null, sameAll = all) }
         save()
-        updateEdit { it.copy(renameAll = null) }
+        updateEdit { it.copy(sameAll = null) }
     }
 
-    fun cancelRename() = updateEdit { it.copy(renameAsk = null) }
+    fun cancelSame() = updateEdit { it.copy(sameAsk = null) }
 
     private fun updateEdit(f: (EditDraft) -> EditDraft) = _state.update { s -> s.edit?.let { s.copy(edit = f(it)) } ?: s }
     private fun updateRow(i: Int, f: (EditRow) -> EditRow) = updateEdit { d ->
