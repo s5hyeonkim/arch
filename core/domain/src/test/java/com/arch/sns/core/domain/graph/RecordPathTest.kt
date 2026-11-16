@@ -63,6 +63,15 @@ class RecordPathTest {
         // 지역은 서울 아래: 서울, 그다음 같은 분류(국내여행)의 부산
         assertEquals(listOf("seoul", "busan"), RecordPath.parentHints(g, "지역").map { it.id })
         assertEquals(emptyList<String>(), RecordPath.parentHints(g, "처음보는분류").map { it.id })
+        // 많이 둔 상위보다 최근에 둔 상위가 먼저
+        val g2 = ConnectionGraph(
+            listOf(
+                b("a", "지역", "종로", at = 1), b("bb", "지역", "성수", at = 2),
+                b("m1", "맛집", "가", parent = "a", at = 3), b("m2", "맛집", "나", parent = "a", at = 4),
+                b("m3", "맛집", "다", parent = "bb", at = 9),
+            ),
+        )
+        assertEquals(listOf("bb", "a"), RecordPath.parentHints(g2, "맛집").map { it.id })
     }
 
     @Test
