@@ -69,6 +69,22 @@ object RecordPath {
         }.take(max)
     }
 
+    /**
+     * 상위 추천(2026-11-16): 새 기록의 분류가 [keyword]면, 같은 분류 기록들이 상위로 둔 기록(자주 쓴 순, 같으면 최근 순)을 먼저,
+     * 그다음 그 상위들과 같은 분류의 다른 기록(최근 순). 같은 기록은 하나로(가장 최근 회차). [exclude]는 뺄 기록 id.
+     */
+    fun parentHints(graph: ConnectionGraph, keyword: String, exclude: Set<String> = emptySet(), n: Int = 5): List<GraphBlock> {
+        val k = ConnectionGraph.normalize(keyword)
+        if (k.isEmpty()) return emptyList()
+        val parents = graph.blocks.filter { ConnectionGraph.normalize(it.keyword) == k }.mapNotNull { graph.parentOf(it) }
+        val used = parents.groupBy { graph.repOf(it.id) }
+            .entries.sortedWith(compareByDescending<Map.Entry<String, List<GraphBlock>>> { it.value.size }.thenByDescending { e -> e.value.maxOf(::touched) })
+            .mapNotNull { graph.byId[it.key] }
+        val kinds = used.map { it.keyword }.toSet()
+        val alike = groups(graph, graph.blocks.filter { it.keyword in kinds }).map { it.latest }
+        return (used + alike).distinctBy { it.id }.filter { it.id !in exclude && graph.repOf(it.id) !in exclude }.take(n)
+    }
+
     /** 바로 쓰기 칩: 자주 쓴 분류 [n]개(기록 수가 많은 순, 같으면 최근 고친 순). */
     fun quickKeywords(graph: ConnectionGraph, n: Int = 4): List<String> =
         graph.blocks.groupBy { it.keyword }

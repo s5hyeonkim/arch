@@ -57,6 +57,15 @@ class RecordPathTest {
     }
 
     @Test
+    fun parentHintsFollowTheKeyword() {
+        // 맛집은 늘 종로 아래: 종로가 먼저. 숙박도 종로 아래.
+        assertEquals(listOf("jongno"), RecordPath.parentHints(g, "맛집").map { it.id })
+        // 지역은 서울 아래: 서울, 그다음 같은 분류(국내여행)의 부산
+        assertEquals(listOf("seoul", "busan"), RecordPath.parentHints(g, "지역").map { it.id })
+        assertEquals(emptyList<String>(), RecordPath.parentHints(g, "처음보는분류").map { it.id })
+    }
+
+    @Test
     fun orbitIsAStraightListAndAddOnlyWhenEmpty() {
         assertEquals(listOf(0 to 0, 1 to 1, 2 to 2), RecordPath.visible(3, 0))
         assertEquals(listOf(0 to 0, 1 to 1, 2 to 2), RecordPath.visible(6, 0))
