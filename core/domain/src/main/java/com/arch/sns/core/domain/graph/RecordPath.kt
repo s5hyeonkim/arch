@@ -1,0 +1,126 @@
+package com.arch.sns.core.domain.graph
+
+/**
+ * 원자 길 찾기(2026-11-16, 명세 "원자 길 찾기"). 연결 화면 첫 화면을 한 계층씩 들어가는 길로 보일 때 쓰는 계산.
+ * 화면은 그리기만 한다. 같은 기록(분류·타이틀·상위가 같음)은 한 묶음([Group])으로 다룬다.
+ */
+object RecordPath {
+    /** 같은 기록 묶음. [instances]는 오래된 회차부터, [latest]는 가장 최근 회차, [touchedAt]은 묶음에서 가장 늦게 고친 시각. */
+    data class Group(val instances: List<GraphBlock>, val touchedAt: Long) {
+        val latest: GraphBlock get() = instances.last()
+        val id: String get() = latest.id
+    }
+
+    /** 궤도 한 칸: 기록 묶음, 또는 끝의 +(하위 기록 추가). */
+    sealed interface Slot {
+        data class Item(val group: Group) : Slot
+        data object Add : Slot
+    }
+
+    /** 첫 화면 머리: 기록 수와 이번 주(7일 안에 만든) 기록 수. */
+    data class Head(val records: Int, val thisWeek: Int)
+
+    /** 가운데 원자 둘레의 링크 쪽지. 나가는 것과 들어오는 것을 함께, 방향은 없다. */
+    data class Note(val key: String, val block: GraphBlock)
+
+    private const val DAY = 86_400_000L
+
+    fun touched(b: GraphBlock): Long = maxOf(b.updatedAt, b.createdAt)
+
+    /** [b]가 속한 같은 기록 묶음. */
+    fun groupOf(graph: ConnectionGraph, b: GraphBlock): Group {
+        val list = graph.sameRecords(b).ifEmpty { listOf(b) }
+        return Group(list, list.maxOf(::touched))
+    }
+
+    /** 기록들을 같은 기록 묶음으로 접는다. 최근 고친 순. */
+    fun groups(graph: ConnectionGraph, blocks: Collection<GraphBlock>): List<Group> =
+        blocks.map { graph.repOf(it.id) }.distinct()
+            .mapNotNull { graph.byId[it] }
+            .map { groupOf(graph, it) }
+            .sortedWith(compareByDescending<Group> { it.touchedAt }.thenBy { it.id })
+
+    /** 맨 위 기록 줄: 상위가 없는 기록 묶음, 최근 고친 순. */
+    fun roots(graph: ConnectionGraph): List<Group> = groups(graph, graph.blocks.filter { graph.parentOf(it) == null })
+
+    /** 최근 기록: 최근 고친 같은 기록 묶음 [n]개. */
+    fun recent(graph: ConnectionGraph, n: Int = 3): List<Group> = groups(graph, graph.blocks).take(n)
+
+    /** 고른 회차 [instance] 바로 아래 기록 묶음들, 최근 고친 순. */
+    fun children(graph: ConnectionGraph, instance: GraphBlock): List<Group> =
+        groups(graph, graph.children[instance.id].orEmpty())
+
+    /** 경로: 맨 위부터 [b]까지. */
+    fun path(graph: ConnectionGraph, b: GraphBlock): List<GraphBlock> = graph.ancestors(b).reversed() + b
+
+    /**
+     * 링크 쪽지(4개까지): 고른 회차가 링크한 기록과, 같은 기록 어느 회차든 링크해 온 기록. 자기 묶음은 빼고,
+     * 같은 기록은 하나로(가장 최근 회차).
+     */
+    fun notes(graph: ConnectionGraph, instance: GraphBlock, max: Int = 4): List<Note> {
+        val mine = groupOf(graph, instance).instances.map { it.id }.toSet()
+        val raw = graph.linkTargets(instance).map { (b, k) -> Note(k, b) } +
+            mine.flatMap { id -> graph.linkedFrom[id].orEmpty().map { (b, k) -> Note(k, b) } }
+        val own = mine.map { graph.repOf(it) }.toSet()
+        val seen = HashSet<String>()
+        return raw.mapNotNull { n ->
+            val rep = graph.repOf(n.block.id)
+            if (rep in own || !seen.add(rep)) null else Note(n.key, graph.byId[rep] ?: n.block)
+        }.take(max)
+    }
+
+    /** 바로 쓰기 칩: 자주 쓴 분류 [n]개(기록 수가 많은 순, 같으면 최근 고친 순). */
+    fun quickKeywords(graph: ConnectionGraph, n: Int = 4): List<String> =
+        graph.blocks.groupBy { it.keyword }
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, List<GraphBlock>>> { it.value.size }.thenByDescending { e -> e.value.maxOf(::touched) })
+            .take(n)
+            .map { it.key }
+
+    fun head(graph: ConnectionGraph, now: Long): Head =
+        Head(graph.blocks.size, graph.blocks.count { now - it.createdAt in 0 until 7 * DAY })
+
+    /**
+     * 찾기: 타이틀이나 분류에 [word]가 들어간 묶음, 또는 항목 값에 들어간 묶음.
+     * 순서: 똑같음, 앞부분이 같음, 들어 있음, 항목 값에만 있음. 같으면 최근 고친 순.
+     */
+    fun search(graph: ConnectionGraph, word: String): List<Group> {
+        val n = ConnectionGraph.normalize(word)
+        if (n.isEmpty()) return emptyList()
+        fun score(g: Group): Int {
+            val t = ConnectionGraph.normalize(g.latest.title)
+            val k = ConnectionGraph.normalize(g.latest.keyword)
+            return when {
+                t == n || k == n -> 3
+                t.startsWith(n) || k.startsWith(n) -> 2
+                t.contains(n) || k.contains(n) -> 1
+                g.instances.any { b -> b.fields.any { ConnectionGraph.normalize(it.text).contains(n) } } -> 0
+                else -> -1
+            }
+        }
+        return groups(graph, graph.blocks).map { it to score(it) }.filter { it.second >= 0 }
+            .sortedWith(compareByDescending<Pair<Group, Int>> { it.second }.thenByDescending { it.first.touchedAt })
+            .map { it.first }
+    }
+
+    /** 궤도 칸: 묶음들 뒤에 늘 +. 하위가 없으면 + 하나. */
+    fun slots(groups: List<Group>): List<Slot> = groups.map { Slot.Item(it) } + Slot.Add
+
+    /**
+     * 화면에 보일 궤도 칸(가운데 [center]에서 앞뒤 [size]/2칸). 칸이 [size]개 이상이면 끝과 처음이 이어져 돈다.
+     * 돌려줌: (가운데에서 떨어진 칸 수, 칸 순서 번호).
+     */
+    fun visible(count: Int, center: Int, size: Int = 5): List<Pair<Int, Int>> {
+        if (count <= 0) return emptyList()
+        val half = size / 2
+        val loop = count >= size
+        return (-half..half).mapNotNull { off ->
+            val i = center + off
+            when {
+                loop -> off to Math.floorMod(i, count)
+                i in 0 until count -> off to i
+                else -> null
+            }
+        }
+    }
+}
