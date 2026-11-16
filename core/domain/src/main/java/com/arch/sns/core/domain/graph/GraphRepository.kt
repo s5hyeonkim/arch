@@ -84,10 +84,16 @@ interface GraphRepository {
     suspend fun share(function: String, payload: Map<String, Any?>): GraphWriteResult = GraphWriteResult.Err("share_unavailable")
 
     /**
-     * 종류·타이틀 바꾸기(renameRecord, 2026-11-14). [all]이면 같은 기록(같은 종류·타이틀) 모두.
+     * 종류·타이틀 바꾸기(renameRecord, 2026-11-14). [all]이면 같은 기록(같은 종류·타이틀·상위) 모두.
      * 기기 모드는 못 한다.
      */
     suspend fun rename(blockId: String, keyword: String, title: String, all: Boolean): GraphWriteResult = GraphWriteResult.Err("rename_unavailable")
+
+    /**
+     * 같은 기록 모두 옮기기(moveSameRecords, 2026-11-16). [blockId]는 상위를 이미 바꾼 기록, [fromParentId]는 바꾸기 전 상위.
+     * 그 상위 아래 있던 같은 기록들을 [blockId]와 같은 상위로 옮긴다. 기기 모드는 못 한다.
+     */
+    suspend fun moveSame(blockId: String, fromParentId: String?): GraphWriteResult = GraphWriteResult.Err("move_unavailable")
 
     /** CSV 가져오기 한 번(importBlocks, 2026-11-13). [body]는 [CsvImport.requests]의 요청 하나(200줄까지). 기기 모드는 못 한다. */
     suspend fun importRows(body: Map<String, Any?>): GraphImportResult = GraphImportResult.Err("import_unavailable")
@@ -141,6 +147,7 @@ fun GraphWriteResult.Err.message(): String = when (reason) {
     "too_many" -> "기록이 너무 많아 한 번에 지울 수 없어요(500개까지)"
     "rate_limited" -> "너무 자주 했어요. 잠시 뒤에 다시 해 주세요"
     "rename_unavailable" -> "예시 모드에서는 분류·타이틀을 바꿀 수 없어요"
+    "move_unavailable" -> "예시 모드에서는 같은 기록을 함께 옮길 수 없어요"
     "share_viewer" -> "보기 권한이라 기록을 쓸 수 없어요"
     "share_unavailable" -> "예시 모드에서는 공유할 수 없어요. 로그인해 주세요"
     "user_missing" -> "그 닉네임을 찾지 못했어요"

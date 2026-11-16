@@ -75,7 +75,8 @@
 | `createBlock` | 10 연결 화면 | 글 없이 블록 만들기(블록 만들기, 하위 블록 추가) | 아래 |
 | `importBlocks` | 연결 화면 | CSV 가져오기(2026-11-13, 계층 열). 아래 | 아래 |
 | `inviteToShare` · `respondShare` · `cancelShareInvite` · `setShareRole` · `removeShareMember` · `leaveShare` · `endShare` | 연결 화면 | 공유 묶음(2026-11-13). 아래 | 아래 |
-| `renameRecord` | 연결 화면 | 종류·타이틀 바꾸기(2026-11-14). 입력 `{ blockId, keyword, title, all }`. all이면 같은 기록(쓴 사람·종류·타이틀이 같은 것, 띄어쓰기·대소문자 무시) 모두. 종류가 바뀌면 새 종류 아카이브 번호를 오래된 것부터 다시 매기고, 이름 표는 가장 최근 기록, 링크한 글 요약도 고친다. 권한은 republishBlock과 같다. 500개 넘으면 `too_many`. 1분 20번·하루 300번. 돌려줌 `{ changed, keyword, title }` | |
+| `renameRecord` | 연결 화면 | 종류·타이틀 바꾸기(2026-11-14). 입력 `{ blockId, keyword, title, all }`. all이면 같은 기록(쓴 사람·종류·타이틀·상위가 같은 것, 띄어쓰기·대소문자 무시) 모두. 종류가 바뀌면 새 종류 아카이브 번호를 오래된 것부터 다시 매기고, 이름 표는 가장 최근 기록, 링크한 글 요약도 고친다. 권한은 republishBlock과 같다. 500개 넘으면 `too_many`. 1분 20번·하루 300번. 돌려줌 `{ changed, keyword, title }` | |
+| `moveSameRecords` | 연결 화면 | 같은 기록 모두 옮기기(2026-11-16). 입력 `{ blockId, fromParentId }`: blockId는 republishBlock으로 상위를 이미 바꾼 기록, fromParentId는 바꾸기 전 상위(없었으면 null). 쓴 사람·종류·타이틀이 같고 상위가 fromParentId인 다른 기록의 상위 칸과 `parentId`를 blockId와 같게, 공유 묶음 안팎도 같이(밖으로 나가면 "멤버만"은 비공개). 순환이나 단계 한도에 걸리면 그 기록은 건너뛴다. 500개까지(`too_many`). 돌려줌 `{ moved, skipped }` | 고칠 권한은 republishBlock과 같다 |
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |

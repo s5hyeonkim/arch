@@ -34,6 +34,9 @@ data class BlockSummary(
     val mine: Boolean,
     /** 아카이브 번호. 모르면 null. */
     val archiveNo: Int? = null,
+    /** 상위 기록 id와 타이틀(2026-11-16). 같은 이름이 여러 상위에 있을 때 경로로 가려 보인다. 없거나 모르면 null. */
+    val parentId: String? = null,
+    val parentTitle: String? = null,
 )
 
 /** 마이 프로필 블록 편집용 상세. */

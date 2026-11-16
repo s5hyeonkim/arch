@@ -238,6 +238,23 @@ class ComposerStateTest {
     }
 
     @Test
+    fun sameNameUnderAnotherParentIsANewRecordWithoutAsking() {
+        // 같은 기록은 분류·타이틀·상위가 같은 것(2026-11-16). 상위가 다르면 묻지 않고 새 기록, 서버 이름 검사는 asRecord로 넘는다.
+        val body = "@시음 글렌그란트\n#바틀명:텍스트 글렌그란트\n#지역:상위 @지역 종로\n\n다음\n"
+        fun open(parent: String) = ComposerState(
+            templates = listOf(tasting),
+            ownedBlocks = listOf(OwnedBlock("blk_mine_1", "시음", "글렌그란트", parentId = "p1")),
+            blockRefs = mapOf("@지역 종로" to com.arch.sns.core.domain.model.FieldValue.BlockRef("@지역 종로", blockId = parent)),
+        )
+        val other = Composer.reduce(open("p2"), ComposerEvent.EditBody(body))
+        assertTrue(other.state.pending !is Pending.DuplicateName)
+        assertTrue(other.effects.none { it is ComposerEffect.AskDuplicateName })
+        assertTrue(other.state.frames.filterIsInstance<DraftFrame.PublishedBlock>().single().asRecord)
+        val same = Composer.reduce(open("p1"), ComposerEvent.EditBody(body))
+        assertTrue(same.state.pending is Pending.DuplicateName)
+    }
+
+    @Test
     fun scenario8_duplicateNameAddsAsSameRecord() {
         val open = ComposerState(
             templates = listOf(tasting),

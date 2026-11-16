@@ -563,9 +563,29 @@ export function sameRecordTitle(title: string): string {
   return title.normalize("NFC").replace(/\s+/g, "").toLowerCase();
 }
 
+/** 같은 기록인가(2026-11-16): 분류, 타이틀(띄어쓰기·대소문자 무시), 상위가 모두 같다. 상위가 없으면 없는 것끼리. */
+export function isSameRecord(
+  a: { keyword: string; title: string; parentId: string | null | undefined },
+  b: { keyword: string; title: string; parentId: string | null | undefined },
+): boolean {
+  return a.keyword === b.keyword && sameRecordTitle(a.title) === sameRecordTitle(b.title) && (a.parentId ?? null) === (b.parentId ?? null);
+}
+
+/** 상위 칸 값만 바꾼다. [parent]가 null이면 상위 칸을 비운다. 상위 칸이 없고 [parent]가 있으면 [template]의 상위 칸을 붙인다. */
+export function withParentValue(fields: PublishField[], parent: Record<string, unknown> | null, template?: PublishField): PublishField[] {
+  let found = false;
+  const out = fields.map((f) => {
+    if ((f.type as { kind?: string } | undefined)?.kind !== "parent") return f;
+    found = true;
+    return { ...f, value: parent };
+  });
+  if (!found && parent && template) out.push({ ...template, value: parent });
+  return out;
+}
+
 /**
  * 종류·타이틀 바꾸기(2026-11-14). 기록 편집에서 종류나 타이틀을 바꾸면 앱이 "같은 기록도 바꿀까요?"를 묻고 부른다.
- * 입력 { blockId, keyword, title, all }. all이면 이 기록과 같은 기록(쓴 사람·종류·타이틀이 같은 것) 모두.
+ * 입력 { blockId, keyword, title, all }. all이면 이 기록과 같은 기록(쓴 사람·종류·타이틀·상위가 같은 것) 모두.
  * 종류가 바뀌면 새 종류의 아카이브 번호를 다시 매긴다. 바꾼 이름이 이미 있으면 같은 기록으로 합쳐진다(이름 표는 가장 최근).
  * 링크한 글의 요약도 고친다. 돌려줌 { changed, keyword, title }.
  */
@@ -587,7 +607,9 @@ export const renameRecord = callable({ timeoutSeconds: 120 }, async (request) =>
   let targets = [snap];
   if (data.all === true) {
     const same = await db.collection("blocks").where("ownerId", "==", author).where("keyword", "==", oldKeyword).get();
-    targets = same.docs.filter((d) => sameRecordTitle(d.get("title") as string) === sameRecordTitle(oldTitle));
+    // 같은 기록은 상위까지 같아야 한다(2026-11-16). 이름만 같고 상위가 다른 기록은 바꾸지 않는다.
+    const me = { keyword: oldKeyword, title: oldTitle, parentId: snap.get("parentId") as string | null };
+    targets = same.docs.filter((d) => isSameRecord(me, { keyword: d.get("keyword") as string, title: d.get("title") as string, parentId: d.get("parentId") as string | null }));
     if (!targets.some((d) => d.id === snap.id)) targets.push(snap);
   }
   if (targets.length > 500) throw fail("failed-precondition", "too_many");
@@ -625,6 +647,68 @@ export const renameRecord = callable({ timeoutSeconds: 120 }, async (request) =>
     });
   }
   return { changed: ordered.length, keyword, title };
+});
+
+/**
+ * 같은 기록 모두 옮기기(2026-11-16). 같은 기록 중 하나의 상위를 republishBlock으로 바꾼 뒤, 앱이 "같은 기록 N개를 모두 옮길까요?"에
+ * [모두 옮기기]를 고르면 부른다. 입력 { blockId, fromParentId }: blockId는 이미 옮긴 기록, fromParentId는 옮기기 전 상위(없었으면 null).
+ * 쓴 사람·분류·타이틀이 같고 상위가 fromParentId인 다른 기록들의 상위 칸을 blockId의 상위 칸과 같게 바꾼다.
+ * 순환이나 단계 한도에 걸리는 기록은 건너뛴다. 돌려줌 { moved, skipped }.
+ */
+export const moveSameRecords = callable({ timeoutSeconds: 120 }, async (request) => {
+  if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
+  const uid = request.auth.uid;
+  await rateLimit(uid, "moveSameRecords", [perMinute(20), perDay(300)]);
+  const data = (request.data ?? {}) as { blockId?: string; fromParentId?: unknown };
+  const { db, snap, author } = await requireEditableBlock(uid, data.blockId ?? "");
+  const fromParentId = typeof data.fromParentId === "string" && data.fromParentId ? data.fromParentId : null;
+  const keyword = snap.get("keyword") as string;
+  const title = snap.get("title") as string;
+  const fields = (snap.get("fields") as PublishField[]) ?? [];
+  const newParentId = (snap.get("parentId") as string | null | undefined) ?? null;
+  if (newParentId === fromParentId) return { moved: 0, skipped: 0 };
+  const parentField = fields.find((f) => (f.type as { kind?: string } | undefined)?.kind === "parent");
+  const parentValue = (parentField?.value ?? null) as Record<string, unknown> | null;
+  const from = { keyword, title, parentId: fromParentId };
+  const same = (await db.collection("blocks").where("ownerId", "==", author).where("keyword", "==", keyword).get())
+    .docs.filter((d) => d.id !== snap.id && isSameRecord(from, { keyword, title: d.get("title") as string, parentId: d.get("parentId") as string | null }));
+  if (same.length > 500) throw fail("failed-precondition", "too_many");
+  const parentOf = async (id: string) => {
+    const s = await db.collection("blocks").doc(id).get();
+    return s.exists ? parentIdOf((s.get("fields") as never) ?? []) : null;
+  };
+  const childrenOf = async (id: string) => (await db.collection("blocks").where("parentId", "==", id).select().get()).docs.map((d) => d.id);
+  const shareId = (snap.get("shareId") as string | undefined) ?? null;
+  let moved = 0;
+  let skipped = 0;
+  for (let i = 0; i < same.length; i += 200) {
+    const batch = db.batch();
+    for (const d of same.slice(i, i + 200)) {
+      if (newParentId && (await hasParentCycle(d.id, newParentId, parentOf)
+        || await depthUnder(newParentId, parentOf) + await heightOf(d.id, childrenOf) - 1 > MAX_DEPTH)) {
+        skipped++;
+        continue;
+      }
+      const next = withParentValue((d.get("fields") as PublishField[]) ?? [], newParentId ? parentValue : null, parentField);
+      const oldShare = (d.get("shareId") as string | undefined) ?? null;
+      const shareChange: Record<string, unknown> = {};
+      if (shareId !== oldShare) {
+        shareChange.shareId = shareId ?? FieldValue.delete();
+        if (shareId) shareChange.visibility = "members";
+        else if (d.get("visibility") === "members") shareChange.visibility = "private";
+      }
+      batch.set(d.ref, {
+        fields: next,
+        parentId: newParentId,
+        ...shareChange,
+        version: ((d.get("version") as number) ?? 1) + 1,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      moved++;
+    }
+    await batch.commit();
+  }
+  return { moved, skipped };
 });
 
 /** 기록 사진은 3장까지(2026-11-10). 첫 장이 대표 사진. */

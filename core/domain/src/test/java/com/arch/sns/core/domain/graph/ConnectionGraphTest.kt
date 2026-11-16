@@ -194,6 +194,10 @@ class ConnectionGraphTest {
         assertEquals(null, g.sameRecordOf("맛집", "빈대떡", null))
         val titles = g.keywordTitles("맛집").single().second
         assertEquals(listOf("2025 서울" to 2, "2026 부산" to 1), titles.map { it.parentTitle to it.count })
+        // 같은 이름이 다른 상위에도 있으면 고를 때 경로로 가른다(2026-11-16).
+        assertEquals("2025 서울 > 빈 대떡", g.pickLabel(g.byId.getValue("m2")))
+        assertEquals("2026 부산 > 빈대떡", g.pickLabel(g.byId.getValue("m3")))
+        assertEquals("줄", g.pickLabel(g.byId.getValue("c1")))
     }
 
     @Test

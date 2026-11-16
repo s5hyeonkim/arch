@@ -188,6 +188,21 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
     /** 같은 기록 묶음의 기록 수(하나면 1). */
     fun recordCount(b: GraphBlock): Int = sameRecords(b).size.coerceAtLeast(1)
 
+    /** 분류·타이틀이 같은 같은 기록 묶음의 수(상위가 다른 것까지). 둘 이상이면 이름만으로는 가를 수 없다. */
+    private val nameGroups: Map<String, Int> by lazy {
+        flows.keys.groupingBy { it.substringBefore('\u0001') }.eachCount()
+    }
+
+    /**
+     * `@분류 타이틀`로 고를 때 보일 이름(2026-11-16). 같은 이름이 다른 상위에도 있으면 `종로 > 광장시장 빈대떡`처럼
+     * 상위 타이틀을 앞에 붙인다(상위가 없으면 `상위 없음 > …`). 아니면 타이틀 그대로.
+     */
+    fun pickLabel(b: GraphBlock): String {
+        val name = normalize(b.keyword) + "\u0000" + normalize(b.title)
+        if ((nameGroups[name] ?: 0) < 2) return b.title
+        return "${parentOf(b)?.title ?: "상위 없음"} > ${b.title}"
+    }
+
     /** 새로 만들 기록(분류·타이틀·상위)과 같은 기록이 이미 있으면 그 가장 최근 기록(2026-11-15). */
     fun sameRecordOf(keyword: String, title: String, parentId: String?): GraphBlock? {
         if (normalize(title).isEmpty()) return null
