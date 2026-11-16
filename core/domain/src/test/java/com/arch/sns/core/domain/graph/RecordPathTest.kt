@@ -57,12 +57,12 @@ class RecordPathTest {
     }
 
     @Test
-    fun orbitIsAStraightListEndingWithAdd() {
+    fun orbitIsAStraightListAndAddOnlyWhenEmpty() {
         assertEquals(listOf(0 to 0, 1 to 1, 2 to 2), RecordPath.visible(3, 0))
         assertEquals(listOf(0 to 0, 1 to 1, 2 to 2), RecordPath.visible(6, 0))
         assertEquals(listOf(-2 to 3, -1 to 4, 0 to 5), RecordPath.visible(6, 5))
         val slots = RecordPath.slots(RecordPath.children(g, id("jongno")))
-        assertEquals(RecordPath.Slot.Add, slots.last())
+        assertTrue(slots.none { it == RecordPath.Slot.Add })
         assertEquals(listOf(RecordPath.Slot.Add), RecordPath.slots(emptyList()))
     }
 

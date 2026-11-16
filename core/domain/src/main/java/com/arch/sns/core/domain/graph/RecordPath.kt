@@ -11,7 +11,7 @@ object RecordPath {
         val id: String get() = latest.id
     }
 
-    /** 궤도 한 칸: 기록 묶음, 또는 끝의 +. */
+    /** 궤도 한 칸: 기록 묶음, 또는 +(하위가 하나도 없을 때만). */
     sealed interface Slot {
         data class Item(val group: Group) : Slot
         data object Add : Slot
@@ -103,8 +103,11 @@ object RecordPath {
             .map { it.first }
     }
 
-    /** 궤도 칸: 묶음들 뒤 끝에 늘 +(2026-11-16, 돌지 않는 줄). 하위가 없으면 + 하나. */
-    fun slots(groups: List<Group>): List<Slot> = groups.map { Slot.Item(it) } + Slot.Add
+    /**
+     * 궤도 칸: 기록 묶음만(2026-11-16). 새 기록은 줄을 처음이나 끝보다 더 밀어서 연다.
+     * 하위가 하나도 없을 때만 + 하나.
+     */
+    fun slots(groups: List<Group>): List<Slot> = if (groups.isEmpty()) listOf(Slot.Add) else groups.map { Slot.Item(it) }
 
     /**
      * 화면에 보일 궤도 칸(가운데 [center]에서 앞뒤 [size]/2칸). 줄은 돌지 않는다(2026-11-16): 처음과 끝에서 멈춘다.
