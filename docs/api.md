@@ -80,7 +80,7 @@
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
-| `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
+| `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview?, subtree? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. `subtree`(2026-11-16)면 올라가지 않고 coreId와 그 아래만(공유 묶음 주인이면 멤버 기록까지, 공유 자체는 맨 위를 지울 때만 없앰). 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |

@@ -57,6 +57,14 @@ class RecordPathTest {
     }
 
     @Test
+    fun subtreeIsDeepestFirst() {
+        val ids = RecordPath.subtree(g, id("seoul")).map { it.id }
+        assertEquals("seoul", ids.last())
+        assertEquals(9 - 1, ids.size) // 부산만 빠진다
+        assertEquals(listOf("bin1", "bin2"), RecordPath.subtree(g, id("bin2"), allInstances = true).map { it.id }.sorted())
+    }
+
+    @Test
     fun parentHintsFollowTheKeyword() {
         // 맛집은 늘 종로 아래: 종로가 먼저. 숙박도 종로 아래.
         assertEquals(listOf("jongno"), RecordPath.parentHints(g, "맛집").map { it.id })

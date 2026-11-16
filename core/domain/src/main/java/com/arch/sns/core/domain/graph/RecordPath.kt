@@ -87,6 +87,22 @@ object RecordPath {
         return (used + alike).distinctBy { it.id }.filter { it.id !in exclude && graph.repOf(it.id) !in exclude }.take(n)
     }
 
+    /**
+     * [b]와 그 아래 기록 모두, 깊은 것부터(2026-11-16). 꾹 누르기의 하위까지 지우기와 내보내기에 쓴다.
+     * [allInstances]면 같은 기록의 모든 회차와 그 아래까지.
+     */
+    fun subtree(graph: ConnectionGraph, b: GraphBlock, allInstances: Boolean = false): List<GraphBlock> {
+        val out = mutableListOf<Pair<GraphBlock, Int>>()
+        val seen = hashSetOf<String>()
+        fun walk(x: GraphBlock, depth: Int) {
+            if (!seen.add(x.id)) return
+            out += x to depth
+            graph.children[x.id].orEmpty().forEach { walk(it, depth + 1) }
+        }
+        (if (allInstances) groupOf(graph, b).instances else listOf(b)).forEach { walk(it, 0) }
+        return out.sortedByDescending { it.second }.map { it.first }
+    }
+
     /** 바로 쓰기 칩: 자주 쓴 분류 [n]개(기록 수가 많은 순, 같으면 최근 고친 순). */
     fun quickKeywords(graph: ConnectionGraph, n: Int = 4): List<String> =
         graph.blocks.groupBy { it.keyword }

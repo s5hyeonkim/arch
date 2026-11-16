@@ -40,9 +40,9 @@ interface GraphRepository {
 
     /**
      * 묶음(상위·하위 나무)의 기록 모두 지우기(2026-11-12). [ids]는 앱이 본 묶음의 기록(아래부터). 서버는 [coreId]의 나무를 직접 찾아 한 번에 지운다.
-     * 기본 구현(기기 모드)은 하나씩 지운다.
+     * [subtree]면 맨 위로 올라가지 않고 [coreId]와 그 아래만(2026-11-16). 기본 구현(기기 모드)은 [ids]를 하나씩 지운다.
      */
-    suspend fun deleteGroup(coreId: String, ids: List<String>): GraphWriteResult {
+    suspend fun deleteGroup(coreId: String, ids: List<String>, subtree: Boolean = false): GraphWriteResult {
         for (id in ids) {
             val r = delete(id)
             if (r is GraphWriteResult.Err) return r

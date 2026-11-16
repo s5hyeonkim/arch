@@ -425,11 +425,13 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
   if (!request.auth?.uid) throw fail("unauthenticated", "unauthenticated");
   const uid = request.auth.uid;
   await rateLimit(uid, "deleteGroup", [perMinute(3), perDay(20)]);
-  const data = (request.data ?? {}) as { coreId?: string; preview?: boolean };
+  const data = (request.data ?? {}) as { coreId?: string; preview?: boolean; subtree?: boolean };
   const { db, snap } = await requireOwnedBlock(uid, data.coreId ?? "");
+  // subtree(2026-11-16, 길 찾기 꾹 누르기 휴지통의 "하위까지 모두"): 맨 위로 올라가지 않고 이 기록과 그 아래만.
+  const subtree = data.subtree === true;
   // 맨 위로(순환 방지 50단계)
   let rootId = snap.id;
-  let parentId = snap.get("parentId") as string | null | undefined;
+  let parentId = subtree ? null : snap.get("parentId") as string | null | undefined;
   for (let i = 0; parentId && i < 50; i++) {
     const p = await db.collection("blocks").doc(parentId).get();
     if (!p.exists || p.get("ownerId") !== uid) break;
@@ -438,11 +440,14 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
   }
   const mine = await db.collection("blocks").where("ownerId", "==", uid).select("parentId").get();
   // 공유 묶음의 주인이면 멤버가 쓴 기록까지 모두 지우고 공유도 없앤다(2026-11-13).
-  const share = await readShare(db, rootId);
+  // 공유 묶음은 맨 위 기록이 열쇠. 아래 일부만 지울 때도 그 묶음 주인이면 멤버가 쓴 기록까지(공유 자체는 맨 위를 지울 때만 없앤다).
+  const shareRoot = subtree ? ((snap.get("shareId") as string | undefined) ?? rootId) : rootId;
+  const share = await readShare(db, shareRoot);
   const ownsShare = share?.ownerUid === uid;
   const others = ownsShare
-    ? (await db.collection("blocks").where("shareId", "==", rootId).select("parentId", "ownerId").get()).docs.filter((d) => d.get("ownerId") !== uid)
+    ? (await db.collection("blocks").where("shareId", "==", shareRoot).select("parentId", "ownerId").get()).docs.filter((d) => d.get("ownerId") !== uid)
     : [];
+  const endsShare = ownsShare && rootId === shareRoot;
   const ids = groupOrder(rootId, [...mine.docs, ...others].map((d) => ({ id: d.id, parentId: d.get("parentId") as string | null })));
   if (ids.length > MAX_GROUP_DELETE) throw fail("failed-precondition", "too_many");
   let foreign = 0;
@@ -458,7 +463,7 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
       const ref = db.collection("blocks").doc(id);
       const doc = await ref.get();
       const author = doc.get("ownerId") as string | undefined;
-      if (!doc.exists || !author || (author !== uid && !(ownsShare && doc.get("shareId") === rootId))) continue;
+      if (!doc.exists || !author || (author !== uid && !(ownsShare && doc.get("shareId") === shareRoot))) continue;
       await stripBlockFromPosts(db, id);
       const keyword = doc.get("keyword") as string | undefined;
       const title = doc.get("title") as string | undefined;
@@ -474,7 +479,7 @@ export const deleteGroup = callable({ timeoutSeconds: 300 }, async (request) => 
     await batch.commit();
     await Promise.all(chunk.map((id) => getStorage().bucket().deleteFiles({ prefix: `users/${authorOf.get(id) ?? uid}/blocks/${id}/` }).catch(() => undefined)));
   }
-  if (ownsShare && share) {
+  if (endsShare && share) {
     const batch = db.batch();
     for (const invitee of Object.keys(share.pending ?? {})) batch.delete(db.doc(`users/${invitee}/shareInvites/${rootId}`));
     batch.delete(db.collection("shares").doc(rootId));
