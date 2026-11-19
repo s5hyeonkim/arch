@@ -32,6 +32,10 @@ data class GraphBlock(
     val ownerId: String = "",
     /** 공유 묶음 id(맨 위 기록 id). 공유가 아니면 null. */
     val shareId: String? = null,
+    /** 계획 상태(2026-11-16). null이면 [PlanStatus.of]가 언제로 짐작. */
+    val planStatus: PlanStatus? = null,
+    /** 요약(화면 말, 2026-11-17). 타이틀 아래 짧은 정보. 저장 칸 `subtitle`. 상태와 무관. */
+    val subtitle: String? = null,
 ) {
     /** 대표 사진(첫 장). */
     val cover: String? get() = photos.firstOrNull()
@@ -84,12 +88,6 @@ object Bohr {
         return shells to items.drop(start)
     }
 }
-
-/** 찾기 결과 한 블록과 단어가 나온 곳들(`타이틀` 또는 `#키`). */
-data class SearchHit(val block: GraphBlock, val places: List<String>)
-
-/** 찾기 묶음 한 개(키워드 묶음이나 키 묶음). */
-data class SearchGroup(val name: String, val blocks: List<GraphBlock>)
 
 class ConnectionGraph(blocks: List<GraphBlock>) {
 
@@ -286,25 +284,6 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
             }
             .sortedWith(compareByDescending<Cloud> { it.ordered.size }.thenBy { it.keyword })
 
-    /**
-     * 찾기(보기 전용, 단어만). 타이틀이나 링크가 아닌 칸 값, 링크 칸의 글자에 단어가 들어 있는 블록.
-     * 띄어쓰기와 영문 대소문자는 무시한다. 조건(`#키=값`)은 받지 않는다.
-     */
-    fun search(word: String): List<SearchHit> {
-        val w = normalize(word)
-        if (w.isEmpty()) return emptyList()
-        return blocks.mapNotNull { b ->
-            val places = mutableListOf<String>()
-            if (normalize(b.title).contains(w)) places += TITLE
-            for (f in b.fields) if (normalize(f.text).contains(w)) places += "#" + f.key
-            for (l in b.links) {
-                val text = l.label + " " + l.targetIds.mapNotNull { byId[it] }.joinToString(" ") { it.keyword + " " + it.title }
-                if (normalize(text).contains(w)) places += "#" + l.key
-            }
-            places.distinct().takeIf { it.isNotEmpty() }?.let { SearchHit(b, it) }
-        }
-    }
-
     /** 분류로 찾기: 그 분류 기록의 타이틀(같은 기록은 하나로, 횟수와 가장 최근 기록, 2026-11-15부터 상위와 그 타이틀). */
     data class TitleCount(
         val title: String,
@@ -336,22 +315,6 @@ class ConnectionGraph(blocks: List<GraphBlock>) {
     }
 
     companion object {
-        const val TITLE = "타이틀"
-
         fun normalize(s: String): String = s.filterNot { it.isWhitespace() }.lowercase()
-
-        /** 1단계 묶음: 블록 키워드별(블록 수 많은 순, 같으면 이름순). */
-        fun groupByKeyword(hits: List<SearchHit>): List<SearchGroup> =
-            hits.groupBy { it.block.keyword }
-                .map { (k, v) -> SearchGroup("@$k", v.map { it.block }) }
-                .sortedWith(compareByDescending<SearchGroup> { it.blocks.size }.thenBy { it.name })
-
-        /** 2단계 묶음: 한 키워드 안에서 단어가 나온 곳(`#키` 또는 타이틀)별. 한 블록이 여러 묶음에 들 수 있다. */
-        fun groupByPlace(hits: List<SearchHit>, keyword: String): List<SearchGroup> =
-            hits.filter { it.block.keyword == keyword }
-                .flatMap { h -> h.places.map { it to h.block } }
-                .groupBy({ it.first }, { it.second })
-                .map { (k, v) -> SearchGroup(k, v.sortedByDescending { it.updatedAt }) }
-                .sortedWith(compareByDescending<SearchGroup> { it.blocks.size }.thenBy { it.name })
     }
 }

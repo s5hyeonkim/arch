@@ -26,10 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.arch.sns.core.designsystem.Powder
-import com.arch.sns.core.designsystem.keywordTint
+import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
 
 /**
  * 발행된 글의 장 줄(피드·글 상세 공용). 사진은 작은 썸네일, 블록은 타이틀만 적은 옅은 알.
@@ -37,7 +35,7 @@ import com.arch.sns.core.model.Post
  */
 @Composable
 fun PostFrameRow(
-    post: Post,
+    blocks: List<NoteBlock>,
     frames: List<NoteFrame>,
     selected: Int,
     onSelect: (Int) -> Unit,
@@ -56,7 +54,7 @@ fun PostFrameRow(
             val shape = RoundedCornerShape(14.dp)
             val photo = frame.photoKey
             val block = if (photo.isNullOrBlank()) {
-                frame.blockId?.let { id -> post.blocks.find { it.id == id } } ?: post.blocks.find { it.id == frame.id }
+                frame.blockId?.let { id -> blocks.find { it.id == id } } ?: blocks.find { it.id == frame.id }
             } else {
                 null
             }

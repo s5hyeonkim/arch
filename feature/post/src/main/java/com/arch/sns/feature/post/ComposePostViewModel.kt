@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.arch.sns.core.data.ClearDraftUseCase
 import com.arch.sns.core.data.CuratorFormStore
 import com.arch.sns.core.data.ObserveDraftUseCase
-import com.arch.sns.core.data.ObservePostUseCase
+import com.arch.sns.core.data.ObservePostReadUseCase
 import com.arch.sns.core.data.SaveNoteDraftUseCase
 import com.arch.sns.core.data.toFieldForm
 import com.arch.sns.core.domain.composer.BlockLookup
@@ -79,7 +79,7 @@ class ComposePostViewModel(
     observeDraft: ObserveDraftUseCase,
     saveNote: SaveNoteDraftUseCase,
     clearDraft: ClearDraftUseCase,
-    private val observePost: ObservePostUseCase,
+    private val observePost: ObservePostReadUseCase,
     private val savedStateHandle: SavedStateHandle,
     postPublisher: PostPublisher,
     private val photos: PhotoUploader,

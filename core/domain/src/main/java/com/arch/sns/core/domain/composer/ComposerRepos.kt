@@ -137,6 +137,12 @@ sealed interface PublishResult {
  */
 interface PlaceSearch {
     suspend fun search(query: String, x: Double? = null, y: Double? = null, page: Int = 1): PlaceSearchResult
+
+    /**
+     * 정적 지도 PNG(2026-11-18, 장소 보기 동네 카드 썸네일). [markers]는 (경도 x, 위도 y) 5개까지, 크기는 카카오 기준(배율 2로 받음).
+     * 서버 함수 staticMap이 카카오 정적 지도를 받아 저장해 두고 돌려준다. 없거나 실패하면 null.
+     */
+    suspend fun staticMap(markers: List<Pair<Double, Double>>, width: Int = 640, height: Int = 240): ByteArray? = null
 }
 
 sealed interface PlaceSearchResult {

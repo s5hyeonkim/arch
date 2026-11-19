@@ -69,18 +69,12 @@ class PostViewMappingTest {
         assertEquals("p1", view.post.id.value)
         assertFalse(view.underReview)
 
-        val model = view.toModelPost(author = me, blocks = snap.blocksForPost(stored), tags = listOf("방문"))
-        assertEquals("me", model.author.id)
-        assertEquals(1, model.likeCount)
-        assertTrue(model.likedByMe)
-        assertEquals(listOf("방문"), model.tags)
-        assertEquals("b", model.frames.single().blockId)
-        assertEquals("방문", model.blocks.single().keyword)
-
         val read = snap.toPostRead(stored)!!
         assertEquals(view.post.id, read.view.post.id)
         assertEquals(me.id, read.author.id)
         assertEquals("방문", read.blocks.single().keyword)
-        assertEquals(model.id, read.asModelPost().id)
+        assertEquals(1, read.view.likeCount)
+        assertTrue(read.view.likedByMe)
+        assertEquals(BlockId("b"), (read.view.post.frames.single() as Frame.BlockRef).blockId)
     }
 }

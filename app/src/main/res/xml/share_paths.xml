@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 기록 이미지 카드 공유(2026-11-18): 캐시의 share/ 폴더만 다른 앱에 연다. -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

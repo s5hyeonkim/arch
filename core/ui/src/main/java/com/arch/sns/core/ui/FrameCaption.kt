@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
 
 /**
  * 장 바로 아래 캡션 한 줄(명세, 2026-11-05). 매거진 사진 캡션처럼 지금 장을 알려 준다.
@@ -31,7 +31,8 @@ import com.arch.sns.core.model.Post
  */
 @Composable
 fun FrameCaption(
-    post: Post,
+    postId: String,
+    blocks: List<NoteBlock>,
     frames: List<NoteFrame>,
     selected: Int,
     onSelect: (Int) -> Unit,
@@ -41,7 +42,7 @@ fun FrameCaption(
     val colors = MaterialTheme.colorScheme
     val index = selected.coerceIn(0, frames.lastIndex)
     val many = frames.size > 1
-    var open by rememberSaveable(post.id) { mutableStateOf(false) }
+    var open by rememberSaveable(postId) { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier
@@ -61,7 +62,7 @@ fun FrameCaption(
                 Text("·", color = colors.outline, fontSize = 11.sp)
             }
             Text(
-                text = captionOf(post, frames[index]),
+                text = captionOf(blocks, frames[index]),
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -75,7 +76,7 @@ fun FrameCaption(
         if (many) {
             AnimatedVisibility(visible = open) {
                 PostFrameRow(
-                    post = post,
+                    blocks = blocks,
                     frames = frames,
                     selected = index,
                     onSelect = { onSelect(it); open = false },
@@ -87,9 +88,9 @@ fun FrameCaption(
 }
 
 /** 장의 캡션 글. 블록은 타이틀 — 키워드, 사진은 글쓴이 캡션. */
-fun captionOf(post: Post, frame: NoteFrame): String {
+fun captionOf(blocks: List<NoteBlock>, frame: NoteFrame): String {
     if (!frame.photoKey.isNullOrBlank()) return frame.caption?.ifBlank { null } ?: "사진"
-    val block = frame.blockId?.let { id -> post.blocks.find { it.id == id } } ?: post.blocks.find { it.id == frame.id }
+    val block = frame.blockId?.let { id -> blocks.find { it.id == id } } ?: blocks.find { it.id == frame.id }
     return when {
         block == null -> "기록"
         block.unavailable -> "볼 수 없는 기록"

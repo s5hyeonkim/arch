@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -44,10 +46,22 @@ import com.arch.sns.core.domain.graph.ShareInvite
 import com.arch.sns.core.domain.graph.ShareRole
 import com.arch.sns.core.domain.graph.ShareRules
 
-private val SheetGlass = Color(0x14FFFFFF)
-private val SheetLine = Color(0x33E7ECF7)
-private val Danger = Color(0xFFFF9B8F)
-private val Ok = Color(0xFF8BE3B0)
+private val SheetGlass = ArchColors.glass
+private val SheetLine = ArchColors.starFaint
+private val Danger get() = StatusColors.dangerOnDark
+private val Ok = ArchColors.ok
+
+/** ShareSheet가 GraphViewModel 타입에 묶이지 않도록 넘기는 동작. */
+internal data class ShareActions(
+    val close: () -> Unit,
+    val clearInviteNote: () -> Unit,
+    val invite: (rootId: String, handle: String, role: String, onSent: () -> Unit) -> Unit,
+    val setRole: (rootId: String, uid: String, role: String) -> Unit,
+    val cancelInvite: (rootId: String, uid: String) -> Unit,
+    val endShare: (rootId: String) -> Unit,
+    val leaveShare: (rootId: String) -> Unit,
+    val removeMember: (rootId: String, uid: String) -> Unit,
+)
 
 /**
  * 공유 시트(명세 "공유 묶음", 2026-11-13). 묶음 목록 줄을 밀어 [공유]로 연다.
@@ -55,65 +69,91 @@ private val Ok = Color(0xFF8BE3B0)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareSheet(rootId: String, state: GraphUiState, vm: GraphViewModel) {
+internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActions) {
     val me = state.myUid
     val root = state.graph.byId[rootId]
     val share = state.shares[rootId]?.takeIf { !it.ended }
     val isOwner = share?.isOwner(me) ?: (root?.mine == true)
     val name = state.tabs.firstOrNull { it.key == rootId }?.name ?: share?.name ?: root?.title.orEmpty()
     var confirm by remember { mutableStateOf<String?>(null) }
+    /** 이 시트에서 방금 보낸 초대(닉네임, 권한). 서버 목록에 뜨면 숨긴다. */
+    var sentLocal by remember(rootId) { mutableStateOf(listOf<Pair<String, String>>()) }
 
     ModalBottomSheet(
-        onDismissRequest = vm::closeShare,
+        onDismissRequest = actions.close,
         containerColor = ArchColors.sky,
-        scrimColor = Color(0x99050812),
+        scrimColor = ArchColors.scrim,
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(SheetLine)) },
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
-            Text("함께 기록하기", color = ArchColors.mist, fontSize = 12.sp)
-            Text(name, color = ArchColors.starlight, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = com.arch.sns.core.designsystem.SerifFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (share == null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "닉네임으로 초대하면, 받은 사람이 수락한 뒤 이 기록 모음에 같이 기록을 추가할 수 있어요. 함께 쓴 기록은 멤버만 봐요.",
-                    color = ArchColors.mist, fontSize = 13.sp, lineHeight = 19.sp,
-                )
-            }
+            // 머리(2026-11-19 사용자 문구): 멤버 초대하기 · 최상위 @분류 타이틀 · 설명 한 줄.
+            Text("멤버 초대하기", color = ArchColors.mist, fontSize = 12.sp)
+            val headKw = root?.keyword?.trim().orEmpty()
+            val headTitle = root?.title?.trim().orEmpty().ifEmpty { name }
+            Text(
+                if (headKw.isNotEmpty()) "@$headKw $headTitle" else headTitle,
+                color = ArchColors.starlight,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = com.arch.sns.core.designsystem.SerifFamily,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "초대를 받은 멤버가 수락하면, 권한이 부여됩니다.",
+                color = ArchColors.mist,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
             Spacer(Modifier.height(16.dp))
 
-            // 초대(주인만, 2026-11-14 맨 위로): 닉네임 · 권한 드롭박스 · [초대 보내기] · 결과
-            if (isOwner) {
-                InviteForm(busy = state.shareBusy, note = state.inviteNote, onTyping = vm::clearInviteNote) { handle, role, sent -> vm.invite(rootId, handle, role, sent) }
-                Spacer(Modifier.height(20.dp))
+            // 초대 칸과 멤버 목록을 한 카드에(2026-11-19). 보내면 곧바로 목록에 `수락 대기 중`으로 뜬다.
+            // ×: 대기 중이면 초대 취소, 멤버면 삭제(묻고). ×와 권한 바꾸기는 소유자만.
+            val handleOf = { uid: String -> state.people[uid]?.handle }
+            val known = (share?.members?.keys.orEmpty() + share?.pending?.keys.orEmpty()).mapNotNull(handleOf).toSet()
+            val waitingLocal = sentLocal.filter { (h, _) -> h !in known }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SheetGlass).border(1.dp, SheetLine, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+            ) {
+                if (isOwner) {
+                    InviteForm(busy = state.shareBusy, note = state.inviteNote?.takeIf { !it.ok }, onTyping = actions.clearInviteNote) { handle, role, sent ->
+                        actions.invite(rootId, handle, role) {
+                            sentLocal = sentLocal + (ShareRules.handle(handle) to role)
+                            sent()
+                        }
+                    }
+                    Box(Modifier.padding(vertical = 14.dp).fillMaxWidth().height(1.dp).background(SheetLine))
+                }
+                val pendingCount = (share?.pending?.size ?: 0) + waitingLocal.size
+                SectionTitle("멤버 ${share?.memberCount ?: 1}" + if (pendingCount > 0) "   수락 대기 중 $pendingCount" else "")
+                if (share == null) {
+                    // 아직 공유 전: 소유자(나)만.
+                    MemberRow(handle = handleOf(me) ?: "나", name = state.people[me]?.name.orEmpty(), role = ShareRole.OWNER, me = true, manage = false, busy = false, onRole = {}, onRemove = {})
+                } else {
+                    val ordered = share.members.entries.sortedWith(compareBy({ it.value != ShareRole.OWNER }, { state.people[it.key]?.handle.orEmpty() }))
+                    ordered.forEach { (uid, role) ->
+                        MemberRow(
+                            handle = handleOf(uid) ?: "…",
+                            name = state.people[uid]?.name.orEmpty(),
+                            role = role,
+                            me = uid == me,
+                            manage = isOwner && uid != me && role != ShareRole.OWNER,
+                            busy = state.shareBusy,
+                            onRole = { actions.setRole(rootId, uid, it) },
+                            onRemove = { confirm = "remove:$uid" },
+                        )
+                    }
+                    share.pending.forEach { (uid, role) ->
+                        WaitingRow(handleOf(uid) ?: "…", role, canCancel = isOwner, busy = state.shareBusy) { actions.cancelInvite(rootId, uid) }
+                    }
+                }
+                // 방금 보내서 아직 서버 목록에 없는 초대(취소는 목록에 뜬 뒤에).
+                waitingLocal.forEach { (h, role) -> WaitingRow(h, role, canCancel = false, busy = true) {} }
             }
 
             if (share != null) {
-                SectionTitle("멤버 ${share.memberCount}" + if (share.pending.isNotEmpty()) " · 수락 기다리는 중 ${share.pending.size}" else "")
-                val ordered = share.members.entries.sortedWith(compareBy({ it.value != ShareRole.OWNER }, { state.people[it.key]?.handle.orEmpty() }))
-                ordered.forEach { (uid, role) ->
-                    MemberRow(
-                        handle = state.people[uid]?.handle ?: "…",
-                        name = state.people[uid]?.name.orEmpty(),
-                        role = role,
-                        me = uid == me,
-                        manage = isOwner && uid != me,
-                        busy = state.shareBusy,
-                        onRole = { vm.setShareRole(rootId, uid, it) },
-                        onRemove = { confirm = "remove:$uid" },
-                    )
-                }
-                share.pending.forEach { (uid, role) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(state.people[uid]?.handle ?: "?", dim = true)
-                        Spacer(Modifier.width(10.dp))
-                        Text("@${state.people[uid]?.handle ?: "…"} · 기다리는 중", color = ArchColors.mist, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RoleChip(role, enabled = false) {}
-                        if (isOwner) {
-                            Spacer(Modifier.width(8.dp))
-                            SmallButton("취소", enabled = !state.shareBusy) { vm.cancelInvite(rootId, uid) }
-                        }
-                    }
-                }
                 Spacer(Modifier.height(20.dp))
                 val label = if (isOwner) "공유 끝내기" else "기록 모음에서 나가기"
                 Box(
@@ -129,7 +169,7 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, vm: GraphViewModel)
         val (title, body, action) = when {
             c == "end" -> Triple("공유를 끝낼까요?", "멤버들의 화면에서 이 기록 모음이 사라져요. 멤버가 쓴 기록은 내 기록 모음에 남고, 멤버만 보던 기록은 비공개가 돼요.", "끝내기")
             c == "leave" -> Triple("기록 모음에서 나갈까요?", "내가 쓴 기록은 그대로 남고, 멤버만 보던 기록은 비공개가 돼요. 다시 들어오려면 초대를 받아야 해요.", "나가기")
-            else -> Triple("내보낼까요?", "@${state.people[c.removePrefix("remove:")]?.handle ?: ""} 님이 쓴 기록은 그대로 남아요.", "내보내기")
+            else -> Triple("@${state.people[c.removePrefix("remove:")]?.handle ?: ""} 님을 멤버에서 삭제할까요?", "그동안 쓴 기록은 그대로 남아요.", "삭제")
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirm = null },
@@ -139,11 +179,11 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, vm: GraphViewModel)
                 androidx.compose.material3.TextButton(onClick = {
                     confirm = null
                     when {
-                        c == "end" -> vm.endShare(rootId)
-                        c == "leave" -> vm.leaveShare(rootId)
-                        else -> vm.removeMember(rootId, c.removePrefix("remove:"))
+                        c == "end" -> actions.endShare(rootId)
+                        c == "leave" -> actions.leaveShare(rootId)
+                        else -> actions.removeMember(rootId, c.removePrefix("remove:"))
                     }
-                }) { Text(action, color = Color(0xFFD64545)) }
+                }) { Text(action, color = Paper.error) }
             },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("취소") } },
         )
@@ -170,7 +210,7 @@ private fun MemberRow(handle: String, name: String, role: String, me: Boolean, m
         Avatar(handle)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("@$handle" + if (me) " (나)" else "", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (handle == "나") "나" else "@$handle" + if (me) " (나)" else "", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (name.isNotBlank()) Text(name, color = ArchColors.mist, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
@@ -178,10 +218,34 @@ private fun MemberRow(handle: String, name: String, role: String, me: Boolean, m
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("편집 — 추가·자기 기록 고치기") }, onClick = { menu = false; if (role != ShareRole.EDITOR) onRole(ShareRole.EDITOR) })
                 DropdownMenuItem(text = { Text("보기 — 보기만") }, onClick = { menu = false; if (role != ShareRole.VIEWER) onRole(ShareRole.VIEWER) })
-                DropdownMenuItem(text = { Text("내보내기", color = Color(0xFFD64545)) }, onClick = { menu = false; onRemove() })
             }
         }
+        if (manage) XButton("멤버 삭제", enabled = !busy, onClick = onRemove)
     }
+}
+
+/** 수락 기다리는 초대 한 줄: 흐린 동그라미 · @아이디 / 수락 대기 중 · 권한 · ×(소유자만, 초대 취소). */
+@Composable
+private fun WaitingRow(handle: String, role: String, canCancel: Boolean, busy: Boolean, onCancel: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(handle, dim = true)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("@$handle", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("수락 대기 중", color = StatusColors.planned, fontSize = 12.sp)
+        }
+        RoleChip(role, enabled = false) {}
+        if (canCancel) XButton("초대 취소", enabled = !busy, onClick = onCancel)
+    }
+}
+
+@Composable
+private fun XButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(start = 4.dp).size(36.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text("×", color = ArchColors.mist, fontSize = 20.sp) }
 }
 
 @Composable
@@ -207,15 +271,14 @@ private fun SmallButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 권한 하나의 이름과 설명. */
+/** 권한 하나의 이름과 설명. 초대 줄에는 짧은 이름(편집/읽기)만. */
 private fun roleText(role: String): Pair<String, String> = when (role) {
     ShareRole.EDITOR -> "편집" to "기록을 추가하고, 자기 기록을 고쳐요"
-    else -> "보기" to "보기만 해요"
+    else -> "읽기" to "보기만 해요"
 }
 
 /**
- * 초대 칸(2026-11-14): 닉네임 칸(쓰면 하늘색 테두리) · 왼쪽 "권한" + 드롭박스(편집/보기와 설명) · [초대 보내기] ·
- * 결과(보냈으면 초록 칸 "✓ @아이디 님에게 초대를 보냈어요", 못 보냈으면 빨간 글씨). 보내면 닉네임 칸을 비운다.
+ * 초대 칸(2026-11-17, 11-19 `초대` 이름표 뺌): 한 줄 `[닉네임] · 권한 [편집/읽기]` · [초대 보내기] · 결과.
  */
 @Composable
 private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, onInvite: (String, String, () -> Unit) -> Unit) {
@@ -225,18 +288,17 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
     val ok = ShareRules.handle(handle).isNotEmpty() && !busy
     val typed = handle.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // 초대: 왼쪽 이름표, 오른쪽 닉네임 칸(2026-11-16, 권한 줄과 같은 모양으로 한 줄에)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("초대", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(48.dp))
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(SheetGlass)
-                .border(1.dp, if (typed) ArchColors.accent.copy(alpha = 0.7f) else SheetLine, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("@", color = ArchColors.mist, fontSize = 15.sp)
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.weight(1f)) {
+            // 닉네임 왼쪽 `초대` 이름표 없앰(2026-11-19).
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(SheetGlass)
+                    .border(1.dp, if (typed) ArchColors.accent.copy(alpha = 0.7f) else SheetLine, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            ) {
                 if (!typed) Text("닉네임", color = ArchColors.mist.copy(alpha = 0.7f), fontSize = 15.sp)
                 BasicTextField(
                     value = handle,
@@ -247,21 +309,16 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        }
-        }
-        // 권한: 왼쪽 이름표, 오른쪽 드롭박스
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("권한", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(48.dp))
-            Box(Modifier.weight(1f)) {
-                val (label, desc) = roleText(role)
+            Text("권한", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Box {
+                val (label, _) = roleText(role)
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(SheetGlass).border(1.dp, SheetLine, RoundedCornerShape(14.dp))
-                        .clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(SheetGlass).border(1.dp, SheetLine, RoundedCornerShape(14.dp))
+                        .clickable { open = true }.padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(label, color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(10.dp))
-                    Text(desc, color = ArchColors.mist, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(4.dp))
                     Text("▾", color = ArchColors.mist, fontSize = 13.sp)
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -271,7 +328,7 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
                             text = {
                                 Column {
                                     Text(l + if (r == role) "  ✓" else "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(d, fontSize = 12.sp, color = Color(0xFF6B6862))
+                                    Text(d, fontSize = 12.sp, color = ArchColors.mist)
                                 }
                             },
                             onClick = { open = false; role = r; onTyping() },
@@ -310,7 +367,7 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
 @Composable
 internal fun InviteBanner(invite: ShareInvite, more: Int, busy: Boolean, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF2131B33)).border(1.dp, ArchColors.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+        modifier.clip(RoundedCornerShape(16.dp)).background(ArchColors.panelSolid).border(1.dp, ArchColors.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

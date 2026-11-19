@@ -1,4 +1,4 @@
-import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { fail, REGION, callable } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
@@ -502,31 +502,46 @@ export const createBlock = callable({}, async (request) => {
   if (!request.auth?.uid) {
     throw fail("unauthenticated", "unauthenticated");
   }
-  await rateLimit(request.auth.uid, "createBlock", [perMinute(20), perDay(500)]);
   const uid = request.auth.uid;
   const input = readCreateBlock(request.data);
+  // 언제·상태·요약도 같이 받아 한 번에 적는다(2026-11-17, 앱이 함수를 네 번 부르던 것을 한 번으로).
+  const meta = createMeta(input.blockId, request.data);
   const db = getFirestore();
   const ref = db.collection("blocks").doc(input.blockId);
-  if ((await ref.get()).exists) {
+  const nameRef = db.collection("blockNames").doc(`${uid}_${input.keyword}_${input.title}`);
+  // 서로 기다릴 필요 없는 읽기는 함께(2026-11-17).
+  const [, snap, nameSnap] = await Promise.all([
+    rateLimit(uid, "createBlock", [perMinute(20), perDay(500)]),
+    ref.get(),
+    nameRef.get(),
+  ]);
+  if (snap.exists) {
     throw fail("already-exists", "block_exists", { items: [{ blockId: input.blockId }] });
   }
-  const nameRef = db.collection("blockNames").doc(`${uid}_${input.keyword}_${input.title}`);
-  const nameSnap = await nameRef.get();
   // 같은 기록으로 추가(2026-11-10): 이름이 같아도 새 블록을 만들고, 이름 표는 가장 최근 블록을 가리킨다.
   if (nameSnap.exists && !input.asRecord) {
     throw fail("already-exists", "name_taken", { items: [{ blockId: input.blockId, existingBlockId: nameSnap.get("blockId") }] });
   }
+  // 같은 블록 문서를 여러 번 읽지 않게(링크 확인, 공유 묶음, 순환·단계 검사가 같은 상위를 본다, 2026-11-17).
+  const docs = new Map<string, Promise<DocumentSnapshot>>();
+  const blockDoc = (id: string) => {
+    let p = docs.get(id);
+    if (!p) { p = db.collection("blocks").doc(id).get(); docs.set(id, p); }
+    return p;
+  };
   const reader = async (id: string) => {
-    const s = await db.collection("blocks").doc(id).get();
+    const s = await blockDoc(id);
     return { exists: s.exists, data: s.data() };
   };
   const fields = storedFields(await resolveBlockRefs(reader, uid, input.fields, parentOkFor(db, uid)));
   const photos = photosValue(uid, input.blockId, input.photos);
   // 공유 묶음 안에 만들면(2026-11-13) 묶음 id를 물려받고 처음 공개 범위는 멤버만.
-  const shareId = await shareIdUnder(db, input.blockId, parentIdOf(fields));
+  const parentId = parentIdOf(fields);
+  const sid = parentId ? (await blockDoc(parentId)).get("shareId") : null;
+  const shareId = typeof sid === "string" && sid ? sid : null;
   if (shareId && !canAdd(await readShare(db, shareId), uid)) throw fail("permission-denied", "share_viewer");
   const parentOf = async (id: string) => {
-    const s = await db.collection("blocks").doc(id).get();
+    const s = await blockDoc(id);
     return s.exists ? parentIdOf((s.get("fields") as StoredField[]) ?? []) : null;
   };
   if (await hasParentCycle(input.blockId, parentIdOf(fields), parentOf)) {
@@ -556,12 +571,29 @@ export const createBlock = callable({}, async (request) => {
     foreignLinkCount: 0,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
+    ...(meta.recordedAt !== undefined ? { recordedAt: Timestamp.fromMillis(meta.recordedAt) } : {}),
+    ...(meta.planStatus !== undefined ? { planStatus: meta.planStatus } : {}),
+    ...(meta.subtitle ? { subtitle: meta.subtitle } : {}),
   });
   batch.set(nameRef, { blockId: input.blockId, ownerId: uid, keyword: input.keyword, title: input.title });
   await writeTemplate(db, batch, uid, input.keyword, fields);
   await batch.commit();
-  return { blockId: input.blockId, archiveNo };
+  // meta: true면 언제·상태·요약을 이미 적었다(앱은 따로 부르지 않는다).
+  return { blockId: input.blockId, archiveNo, meta: true };
 });
+
+/**
+ * createBlock에 같이 온 언제·상태·요약(2026-11-17). 없는 것은 비운다. 맞지 않으면 setRecordedAt 등과 같은 오류.
+ */
+export function createMeta(blockId: string, data: unknown, now = Date.now()): { recordedAt?: number; planStatus?: string; subtitle?: string } {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const out: { recordedAt?: number; planStatus?: string; subtitle?: string } = {};
+  if (d.recordedAt !== undefined && d.recordedAt !== null) out.recordedAt = recordedAtValue(blockId, d.recordedAt, now);
+  if (d.planStatus !== undefined && d.planStatus !== null) out.planStatus = planStatusValue(blockId, d.planStatus);
+  const sub = subtitleValue(blockId, d.subtitle);
+  if (sub) out.subtitle = sub;
+  return out;
+}
 
 /** 같은 기록 판정용 타이틀(앱 연결 화면과 같이: 띄어쓰기 빼고 소문자, NFC). */
 export function sameRecordTitle(title: string): string {
@@ -806,20 +838,23 @@ export function readCreateBlock(data: unknown): CreateBlockInput {
   return { blockId, keyword, title, fields, visibility, asRecord: d.asRecord === true, photos: d.photos };
 }
 
+/** 언제 상한: 지금 + 1년(2026-11-16). 예전은 +1일. */
+const RECORDED_AT_AHEAD_MS = 365 * 86_400_000;
+
 /**
- * 기록 시간 읽기(2026-11-11). 밀리초 수, 2000-01-01부터 지금 + 하루까지. 맞지 않으면 time_bad.
+ * 언제 읽기(2026-11-11). 밀리초 수, 2000-01-01부터 지금 + 1년까지. 맞지 않으면 time_bad.
  */
 export function recordedAtValue(blockId: string, value: unknown, now = Date.now()): number {
   const min = Date.UTC(2000, 0, 1);
-  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > now + 86_400_000) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > now + RECORDED_AT_AHEAD_MS) {
     throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "recordedAt", problem: "time_bad" }] });
   }
   return Math.floor(value);
 }
 
 /**
- * 기록 시간 바꾸기(2026-11-11). 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
- * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(시간 줄 순서, 통계).
+ * 언제 바꾸기(2026-11-11). 회차 줄 점을 꾹 눌러 고친다.
+ * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(회차 줄 순서, 통계).
  */
 export const setRecordedAt = callable({}, async (request) => {
   if (!request.auth?.uid) {
@@ -832,4 +867,76 @@ export const setRecordedAt = callable({}, async (request) => {
   const at = recordedAtValue(ref.id, data.at);
   await ref.set({ recordedAt: Timestamp.fromMillis(at), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
   return { blockId: ref.id, recordedAt: at };
+});
+
+const PLAN_STATUSES = new Set(["planned", "held", "done"]);
+const SUBTITLE_MAX = 40;
+
+/** 계획 상태 읽기(2026-11-16). planned|held|done. */
+export function planStatusValue(blockId: string, value: unknown): string {
+  if (typeof value !== "string" || !PLAN_STATUSES.has(value)) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "planStatus", problem: "status_bad" }] });
+  }
+  return value;
+}
+
+/**
+ * 요약(화면 말, 2026-11-17). 타이틀 아래 짧은 정보, 상태와 무관. 빈 글이면 null(지움).
+ * 저장 칸 `subtitle`. 글자면 앞뒤 공백 지우고 40자까지. 아니면 subtitle_bad / subtitle_long.
+ */
+export function subtitleValue(blockId: string, value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "subtitle", problem: "subtitle_bad" }] });
+  }
+  const t = value.replace(/\n/g, " ").trim();
+  if (!t) return null;
+  if ([...t].length > SUBTITLE_MAX) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "subtitle", problem: "subtitle_long" }] });
+  }
+  return t;
+}
+
+/** @deprecated 예전 이름. [subtitleValue]와 같음. */
+export function planNoteValue(blockId: string, _status: string, value: unknown): string | null {
+  return subtitleValue(blockId, value);
+}
+
+/**
+ * 계획 상태만 바꾸기(2026-11-16). 요약은 [setSubtitle].
+ */
+export const setPlanStatus = callable({}, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  }
+  await rateLimit(request.auth.uid, "setPlanStatus", [perMinute(60), perDay(2000)]);
+  const uid = request.auth.uid;
+  const data = (request.data ?? {}) as { blockId?: string; status?: unknown };
+  const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const status = planStatusValue(ref.id, data.status);
+  await ref.set({ planStatus: status, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { blockId: ref.id, planStatus: status };
+});
+
+/**
+ * 요약 바꾸기(2026-11-16, 화면 말 2026-11-17). 타이틀 아래 짧은 정보. 빈 값이면 지움. 예전 planNote도 함께 지움.
+ */
+export const setSubtitle = callable({}, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  }
+  await rateLimit(request.auth.uid, "setSubtitle", [perMinute(60), perDay(2000)]);
+  const uid = request.auth.uid;
+  const data = (request.data ?? {}) as { blockId?: string; subtitle?: unknown; note?: unknown };
+  const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const subtitle = subtitleValue(ref.id, data.subtitle ?? data.note);
+  await ref.set(
+    {
+      subtitle: subtitle === null ? FieldValue.delete() : subtitle,
+      planNote: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  return { blockId: ref.id, subtitle };
 });

@@ -45,18 +45,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.arch.sns.core.data.PostRead
 import com.arch.sns.core.data.SocialGraph
 import com.arch.sns.core.data.toDomainBlock
+import com.arch.sns.core.data.toNoteFrames
 import com.arch.sns.core.designsystem.ProvideEditorialImages
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.UserAvatar
-import com.arch.sns.core.ui.blockFrameRules
 import com.arch.sns.core.domain.grammar.Grammar
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
+import com.arch.sns.core.model.User
 import com.arch.sns.core.model.archiveLabelOf
 import com.arch.sns.core.ui.BlockCard
 import com.arch.sns.core.ui.UnavailableBlock
+import com.arch.sns.core.ui.blockFrameRules
 import java.time.Duration
 import java.time.Instant
 
@@ -78,8 +80,6 @@ fun FeedRoute(
                 FeedViewModel(
                     observeFeedRead = graph.observeFeedRead,
                     observeFollowingIds = graph.observeFollowingIds,
-                    observeProfile = graph.observeProfile,
-                    meId = graph.currentUserId,
                     toggleLike = graph.toggleLike,
                     toggleBookmark = graph.toggleBookmark,
                     toggleFollow = graph.toggleFollow,
@@ -167,18 +167,19 @@ fun FeedScreen(
                         )
                     } else {
                         uiState.cards.forEachIndexed { index, card ->
+                            val postId = card.read.view.post.id.value
                             // 글 id로 묶어 둔다. 새 글이 맨 위에 끼어들어도 장 넘김 상태가 다른 글로 옮겨 가지 않게.
-                            androidx.compose.runtime.key(card.post.id) {
+                            androidx.compose.runtime.key(postId) {
                             LivePostCard(
                                 card = card,
                                 meId = meId,
                                 showTopRule = index > 0,
-                                onOpenPost = { onOpenPost(card.post.id) },
-                                onOpenProfile = { onOpenProfile(card.post.author.id) },
-                                onLike = { onLike(card.post.id) },
-                                onBookmark = { onBookmark(card.post.id) },
-                                onFollow = { onFollow(card.post.author.id) },
-                                onSaveTemplate = { frame -> onSaveTemplate(card.post.id, frame) },
+                                onOpenPost = { onOpenPost(postId) },
+                                onOpenProfile = { onOpenProfile(card.read.author.id) },
+                                onLike = { onLike(postId) },
+                                onBookmark = { onBookmark(postId) },
+                                onFollow = { onFollow(card.read.author.id) },
+                                onSaveTemplate = { frame -> onSaveTemplate(postId, frame) },
                             )
                             }
                         }
@@ -299,9 +300,10 @@ private fun LivePostCard(
     onFollow: () -> Unit,
     onSaveTemplate: (frame: Int) -> Unit,
 ) {
-    val post = card.post
+    val read = card.read
+    val post = read.view.post
     // 장 캐러셀과 반응 줄이 같은 "지금 보는 장"을 쓰도록 여기서 만든다.
-    val frames = post.coverFrames()
+    val frames = read.coverFrames()
     val pager = androidx.compose.foundation.pager.rememberPagerState { frames.size }
     val pageScope = androidx.compose.runtime.rememberCoroutineScope()
     // 글 하나가 화면 너비 한 칸(2026-11-05): 둥근 카드 대신 흰 바탕을 화면 끝까지 깔고,
@@ -319,9 +321,10 @@ private fun LivePostCard(
         // 배치(2026-11-05): 누가 썼는지가 먼저(SNS). 글쓴이 줄 → 장 → 장 줄 → 표제 묶음 → 반응 줄 → 최근 댓글.
         Box(gutter) {
             LiveByline(
-                post = post,
+                author = read.author,
+                publishedAt = post.publishedAt,
                 following = card.followingAuthor,
-                isMe = post.author.id == meId,
+                isMe = read.author.id == meId,
                 onOpenProfile = onOpenProfile,
                 onFollow = onFollow,
             )
@@ -351,7 +354,7 @@ private fun LivePostCard(
                             if (!photo.isNullOrBlank()) {
                                 FeedPhoto(photo)
                             } else {
-                                val block = post.blocks.find { it.id == frame.blockId || it.id == frame.id }
+                                val block = read.blocks.find { it.id == frame.blockId || it.id == frame.id }
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
@@ -389,7 +392,7 @@ private fun LivePostCard(
                                                 keyword = block.keyword,
                                                 title = block.title,
                                                 fields = block.toDomainBlock().fields,
-                                                archive = post.blocks.archiveLabelOf(block),
+                                                archive = read.blocks.archiveLabelOf(block),
                                                 compact = false,
                                                 outlined = false,
                                                 author = block.ownerHandle,
@@ -408,7 +411,8 @@ private fun LivePostCard(
                     }
                     // 캡션: 지금 장 한 줄. 누르면 장 목록이 펼쳐져 그 장으로 바로 간다.
                     com.arch.sns.core.ui.FrameCaption(
-                        post = post,
+                        postId = post.id.value,
+                        blocks = read.blocks,
                         frames = frames,
                         selected = pager.currentPage,
                         onSelect = { index -> pageScope.launch { pager.animateScrollToPage(index) } },
@@ -453,12 +457,12 @@ private fun LivePostCard(
         }
         // 글 상세와 같은 반응 줄: [댓글 · 수]   [♡][저장][블록 저장]
         val shownBlock = frames.getOrNull(pager.currentPage)
-            ?.let { frame -> post.blocks.find { it.id == frame.blockId || it.id == frame.id } }
+            ?.let { frame -> read.blocks.find { it.id == frame.blockId || it.id == frame.id } }
             ?.takeIf { !it.unavailable }
         com.arch.sns.core.ui.PostReactions(
-            commentCount = post.commentCount,
-            liked = post.likedByMe,
-            saved = post.bookmarkedByMe,
+            commentCount = read.view.commentCount,
+            liked = read.view.likedByMe,
+            saved = read.view.bookmarkedByMe,
             onComment = onOpenPost,
             onLike = onLike,
             onSave = onBookmark,
@@ -468,8 +472,8 @@ private fun LivePostCard(
         // 반응 줄 아래: 가장 최근 댓글 한 줄(글에 저장된 lastComment). 없으면 "첫 댓글을 달아주세요".
         Box(gutter) {
             LatestCommentLine(
-                comment = post.lastComment,
-                count = post.commentCount,
+                comment = read.lastComment,
+                count = read.view.commentCount,
                 onOpen = onOpenPost,
             )
         }
@@ -531,7 +535,8 @@ private fun LatestCommentLine(
  */
 @Composable
 private fun LiveByline(
-    post: Post,
+    author: User,
+    publishedAt: Instant,
     following: Boolean,
     isMe: Boolean,
     onOpenProfile: () -> Unit,
@@ -552,9 +557,9 @@ private fun LiveByline(
         ) {
             // 글쓴이 줄(2026-11-05): 프로필 사진 옆에 아이디, 그 뒤에 시각. `BY`는 쓰지 않는다
             // (`BY 핸들`은 장 안 블록 머리의 원작자 표시).
-            UserAvatar(user = post.author, size = 28.dp)
+            UserAvatar(user = author, size = 28.dp)
             Text(
-                text = post.author.handle,
+                text = author.handle,
                 color = colors.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -563,7 +568,7 @@ private fun LiveByline(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Text(
-                text = "· ${relativeTime(post.createdAt)}",
+                text = "· ${relativeTime(publishedAt)}",
                 color = colors.outline,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -611,8 +616,10 @@ private fun FeedPhoto(photoKey: String) {
 }
 
 /** 피드 캐러셀의 장들. 글의 장 순서 그대로(첫 장이 표지). */
-private fun Post.coverFrames(): List<NoteFrame> =
-    frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }
+private fun PostRead.coverFrames(): List<NoteFrame> {
+    val frames = view.post.frames.toNoteFrames()
+    return frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }
+}
 
 private fun feedPhoto(key: String): Int? = when (key.removePrefix("story_")) {
     "wine" -> R.drawable.story_wine

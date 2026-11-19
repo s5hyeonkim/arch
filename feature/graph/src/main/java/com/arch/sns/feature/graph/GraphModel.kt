@@ -12,8 +12,8 @@ object GraphColors {
     val canvasGlow = com.arch.sns.core.designsystem.ArchColors.skyGlow
     val label = com.arch.sns.core.designsystem.ArchColors.starlight
     val muted = com.arch.sns.core.designsystem.ArchColors.mist
-    val edge = Color(0xFFC8D4F0)
-    val fallback = Color(0xFFC9D2EA)
+    val edge = com.arch.sns.core.designsystem.ArchColors.skyLine
+    val fallback = com.arch.sns.core.designsystem.ArchColors.skyFallback
     /**
      * 내가 고른 종류 색(종류 → 차례 번호). 피드와 같은 색표([KeywordPalette], 2026-11-10)에 둔다.
      */
@@ -91,6 +91,7 @@ fun atomOf(state: GraphUiState): Atom? {
             val text = when {
                 r.kind == "block" && targets.isNotEmpty() -> refText(targets)
                 r.kind == "block" -> r.text.ifBlank { "기록 고르기" }
+                r.kind == "check" -> if (com.arch.sns.core.domain.graph.GraphWire.checkOf(r.text)) "☑" else "☐"
                 else -> r.text.ifBlank { "값" }
             }
             electrons += Electron(r.key.ifBlank { "키" }, text, targets, i, bad = r.key.isBlank() || (bad != null && bad == r.key.trim()), unverified = r.kind == "block" && targets.isEmpty() && r.text.isNotBlank())
@@ -103,7 +104,22 @@ fun atomOf(state: GraphUiState): Atom? {
         }
         val mapUrl = mapUrlOf(core.wire)
         val placeKeys = core.wire.filter { (it["type"] as? Map<*, *>)?.get("kind") == "place" }.mapNotNull { (it["key"] as? String)?.trim() }.toSet()
-        for (f in core.fields) electrons += Electron(f.key, f.text, mapUrl = mapUrl?.takeIf { f.key.trim() == "주소" || f.key.trim() in placeKeys })
+        val rows = rowsOf(core)
+        for (f in core.fields) {
+            val kind = core.wire.firstOrNull { (it["key"] as? String)?.trim() == f.key.trim() }?.let { com.arch.sns.core.domain.graph.GraphWire.kindOf(it) }
+            val text = if (kind == "check") {
+                if (com.arch.sns.core.domain.graph.GraphWire.checkOf(
+                        core.wire.firstOrNull { (it["key"] as? String)?.trim() == f.key.trim() }?.get("value"),
+                    )
+                ) "☑" else "☐"
+            } else f.text
+            val ri = rows.indexOfFirst { it.key.trim() == f.key.trim() && it.kind != "parent" && it.kind != "block" }
+            electrons += Electron(
+                f.key, text,
+                mapUrl = mapUrl?.takeIf { f.key.trim() == "주소" || f.key.trim() in placeKeys },
+                row = ri.takeIf { it >= 0 },
+            )
+        }
     }
     // 다른 묶음의 기록이면 이름표 앞에 그 묶음 이름(2026-11-11): 연결 화면에는 묶음 사이 링크를 그리지 않으므로 여기서 알린다.
     electrons.forEachIndexed { ei, e ->

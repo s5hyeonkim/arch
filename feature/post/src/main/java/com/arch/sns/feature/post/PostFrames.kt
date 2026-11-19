@@ -35,8 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.archiveLabelOf
 import com.arch.sns.core.ui.BlockCard
 import com.arch.sns.core.ui.frameOutline
@@ -49,7 +49,7 @@ import com.arch.sns.core.ui.RemoteImage
  */
 @Composable
 internal fun PostStage(
-    post: Post,
+    blocks: List<NoteBlock>,
     frames: List<NoteFrame>,
     selected: Int,
     onSelect: (Int) -> Unit,
@@ -74,7 +74,7 @@ internal fun PostStage(
                 val shape = RoundedCornerShape(16.dp)
                 val photo = frame.photoKey
                 // 블록 장은 키워드 틴트를 옅게 푼 바탕(피드와 같은 색), 사진 장은 흰 바탕.
-                val frameBlock = if (photo.isNullOrBlank()) post.blockFor(frame)?.takeIf { !it.unavailable } else null
+                val frameBlock = if (photo.isNullOrBlank()) blocks.blockFor(frame)?.takeIf { !it.unavailable } else null
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -88,7 +88,7 @@ internal fun PostStage(
                     if (!photo.isNullOrBlank()) {
                         RemoteImage(photo, Modifier.fillMaxSize())
                     } else {
-                        val block = post.blockFor(frame)
+                        val block = blocks.blockFor(frame)
                         when {
                             block == null -> Unit
                             block.unavailable -> Text(
@@ -109,7 +109,7 @@ internal fun PostStage(
                                     keyword = block.keyword,
                                     title = block.title,
                                     fields = block.toDomainBlock().fields,
-                                    archive = post.blocks.archiveLabelOf(block),
+                                    archive = blocks.archiveLabelOf(block),
                                     compact = false,
                                     outlined = false,
                                     author = block.ownerHandle,

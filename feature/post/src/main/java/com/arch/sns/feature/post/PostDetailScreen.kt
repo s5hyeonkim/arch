@@ -1,6 +1,5 @@
 package com.arch.sns.feature.post
 
-import com.arch.sns.core.ui.PostFrameRow
 import com.arch.sns.core.designsystem.Powder
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -82,13 +81,12 @@ import com.arch.sns.core.designsystem.UserAvatar
 import com.arch.sns.core.designsystem.toRelativeLabel
 import com.arch.sns.core.domain.grammar.Grammar
 import com.arch.sns.core.model.Comment
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.archiveLabelOf
+import com.arch.sns.core.model.NoteBlock
+import com.arch.sns.core.model.User
 import com.arch.sns.core.model.ReportTargetKind
 import com.arch.sns.core.ui.AppealDialog
-import com.arch.sns.core.ui.FrameStage
 import com.arch.sns.core.ui.ReportDialog
-import com.arch.sns.core.ui.FrameStrip
+import java.time.Instant
 
 @Composable
 fun PostDetailRoute(
@@ -131,8 +129,9 @@ fun PostDetailRoute(
         val ready = uiState as? PostDetailUiState.Ready ?: return@LaunchedEffect
         if (!openSaveTemplate || askedSaveTemplate) return@LaunchedEffect
         askedSaveTemplate = true
-        val frame = ready.post.displayFrames().getOrNull(initialFrame) ?: return@LaunchedEffect
-        val block = ready.post.blockFor(frame)?.takeIf { !it.unavailable } ?: return@LaunchedEffect
+        val frames = displayFrames(ready.view, ready.blocks)
+        val frame = frames.getOrNull(initialFrame) ?: return@LaunchedEffect
+        val block = ready.blocks.blockFor(frame)?.takeIf { !it.unavailable } ?: return@LaunchedEffect
         viewModel.onEvent(PostDetailEvent.OpenSaveTemplate(block.id))
     }
     // 작성자 팔로우(피드 카드와 같은 토글). 읽기에 실패하면 팔로우 안 한 것으로.
@@ -168,7 +167,7 @@ fun PostDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val ready = uiState as? PostDetailUiState.Ready
-    val canManage = ready?.post?.author?.id == currentUserId
+    val canManage = ready?.author?.id == currentUserId
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -177,12 +176,14 @@ fun PostDetailScreen(
         // 상단 바 없이, 맨 위 프로필 줄에 뒤로 · 작성자 · ⋯를 둔다(2026-11-04).
         Column(Modifier.fillMaxSize().padding(padding).statusBarsPadding()) {
             PostDetailBar(
-                post = ready?.post,
+                author = ready?.author,
+                postId = ready?.view?.post?.id?.value,
+                createdAt = ready?.view?.post?.publishedAt,
                 canManage = canManage,
                 menuOpen = ready?.menuOpen == true,
                 onEvent = onEvent,
-                following = ready?.post?.author?.id in followingIds,
-                onToggleFollow = { ready?.post?.author?.id?.let(onToggleFollow) },
+                following = ready?.author?.id in followingIds,
+                onToggleFollow = { ready?.author?.id?.let(onToggleFollow) },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (uiState) {
@@ -211,24 +212,25 @@ fun PostDetailScreen(
                         ) { Text(uiState.message) }
                     }
                     is PostDetailUiState.Ready -> {
-                        val post = uiState.post
-                        val frames = post.displayFrames()
-                        val chips = post.frameChips()
+                        val view = uiState.view
+                        val blocks = uiState.blocks
+                        val postId = view.post.id.value
+                        val frames = displayFrames(view, blocks)
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(padding),
                         ) {
                             LazyColumn(modifier = Modifier.weight(1f)) {
-                                if (post.underReview) {
+                                if (view.underReview) {
                                     item {
                                         ReviewBanner(
-                                            appealNote = post.appealNote,
-                                            onAppeal = { onEvent(PostDetailEvent.OpenAppeal(ReportTargetKind.Post, post.id)) },
+                                            appealNote = view.appealNote,
+                                            onAppeal = { onEvent(PostDetailEvent.OpenAppeal(ReportTargetKind.Post, postId)) },
                                         )
                                     }
                                 }
-                                if (chips.isNotEmpty()) {
+                                if (frames.isNotEmpty()) {
                                     item {
                                         Column(
                                             Modifier.padding(
@@ -240,21 +242,22 @@ fun PostDetailScreen(
                                             // 글쓰기와 같은 배치: 장(옆으로 넘김) → 장 줄 → (아래) 본문.
                                             // 장 위의 "@키워드 타이틀" 줄은 없앴다(블록 카드 안에 있음).
                                             PostStage(
-                                                post = post,
+                                                blocks = blocks,
                                                 frames = frames,
                                                 selected = uiState.frameIndex,
                                                 onSelect = { onEvent(PostDetailEvent.SelectFrame(it)) },
                                             )
                                             // 캡션 한 줄(누르면 장 목록)
                                             com.arch.sns.core.ui.FrameCaption(
-                                                post = post,
+                                                postId = postId,
+                                                blocks = blocks,
                                                 frames = frames,
                                                 selected = uiState.frameIndex,
                                                 onSelect = { onEvent(PostDetailEvent.SelectFrame(it)) },
                                             )
                                             val frame = frames.getOrNull(uiState.frameIndex)
                                             if (frame != null) {
-                                                val block = post.blockFor(frame)
+                                                val block = blocks.blockFor(frame)
                                                 if (block != null && block.underReview) {
                                                     ReviewBanner(
                                                         appealNote = block.appealNote,
@@ -279,10 +282,15 @@ fun PostDetailScreen(
                                 item {
                                     // 지금 보는 장이 볼 수 있는 블록이면 담기 옆에 "양식으로 저장" 기호
                                     val shownBlock = frames.getOrNull(uiState.frameIndex)
-                                        ?.let { post.blockFor(it) }
+                                        ?.let { blocks.blockFor(it) }
                                         ?.takeIf { !it.unavailable }
                                     PostCopy(
-                                        post = post,
+                                        title = view.post.title,
+                                        body = view.post.body,
+                                        blocks = blocks,
+                                        commentCount = view.commentCount,
+                                        liked = view.likedByMe,
+                                        saved = view.bookmarkedByMe,
                                         onLike = { onEvent(PostDetailEvent.Like) },
                                         onBookmark = { onEvent(PostDetailEvent.Bookmark) },
                                         onSaveTemplate = shownBlock?.let { b -> { onEvent(PostDetailEvent.OpenSaveTemplate(b.id)) } },
@@ -395,7 +403,9 @@ fun PostDetailScreen(
  */
 @Composable
 private fun PostDetailBar(
-    post: Post?,
+    author: User?,
+    postId: String?,
+    createdAt: Instant?,
     canManage: Boolean,
     menuOpen: Boolean,
     onEvent: (PostDetailEvent) -> Unit,
@@ -412,23 +422,23 @@ private fun PostDetailBar(
         IconButton(onClick = { onEvent(PostDetailEvent.Back) }) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
         }
-        if (post == null) {
+        if (author == null || postId == null || createdAt == null) {
             Spacer(Modifier.weight(1f))
             return@Row
         }
         Row(
             Modifier
                 .weight(1f)
-                .clickable { onEvent(PostDetailEvent.OpenAuthor(post.author.id)) }
+                .clickable { onEvent(PostDetailEvent.OpenAuthor(author.id)) }
                 .padding(vertical = space.xs),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UserAvatar(user = post.author)
+            UserAvatar(user = author)
             Column(Modifier.weight(1f)) {
-                Text(post.author.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(author.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(
-                    text = "@${post.author.handle} · ${post.createdAt.toRelativeLabel()}",
+                    text = "@${author.handle} · ${createdAt.toRelativeLabel()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -468,7 +478,7 @@ private fun PostDetailBar(
                 ) {
                     DropdownMenuItem(
                         text = { Text("신고") },
-                        onClick = { onEvent(PostDetailEvent.OpenReport(ReportTargetKind.Post, post.id)) },
+                        onClick = { onEvent(PostDetailEvent.OpenReport(ReportTargetKind.Post, postId)) },
                     )
                 }
             }
@@ -477,34 +487,13 @@ private fun PostDetailBar(
 }
 
 @Composable
-private fun PostAuthorRow(
-    post: Post,
-    onOpenAuthor: () -> Unit,
-) {
-    val space = LocalArchSpacing.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenAuthor)
-            .padding(horizontal = space.margin, vertical = space.md),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        UserAvatar(user = post.author)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(post.author.displayName, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = "@${post.author.handle} · ${post.createdAt.toRelativeLabel()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun PostCopy(
-    post: Post,
+    title: String,
+    body: String,
+    blocks: List<NoteBlock>,
+    commentCount: Int,
+    liked: Boolean,
+    saved: Boolean,
     onLike: () -> Unit,
     onBookmark: () -> Unit,
     onOpenBodyLink: (String) -> Unit,
@@ -518,21 +507,21 @@ private fun PostCopy(
             .padding(horizontal = space.margin, vertical = space.md),
         verticalArrangement = Arrangement.spacedBy(space.sm),
     ) {
-        if (post.title.isNotBlank()) {
-            Text(post.title, style = MaterialTheme.typography.headlineSmall)
+        if (title.isNotBlank()) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
         }
-        if (post.body.isNotBlank()) {
-            Text(Grammar.display(post.body), style = MaterialTheme.typography.bodyLarge)
+        if (body.isNotBlank()) {
+            Text(Grammar.display(body), style = MaterialTheme.typography.bodyLarge)
         }
         BodyLinks(
-            blocks = post.blocks,
+            blocks = blocks,
             onOpen = { onOpenBodyLink(it.id) },
         )
         // 피드와 같은 반응 줄: [댓글 · 수]   [♡][저장][블록 저장]
         com.arch.sns.core.ui.PostReactions(
-            commentCount = post.commentCount,
-            liked = post.likedByMe,
-            saved = post.bookmarkedByMe,
+            commentCount = commentCount,
+            liked = liked,
+            saved = saved,
             onComment = {},
             onLike = onLike,
             onSave = onBookmark,

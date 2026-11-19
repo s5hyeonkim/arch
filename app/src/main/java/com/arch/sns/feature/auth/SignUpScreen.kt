@@ -76,6 +76,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.arch.sns.core.data.AuthClient
 import com.arch.sns.core.data.AuthResult
 import com.arch.sns.core.data.SocialGraph
+import com.arch.sns.core.designsystem.ArchColors
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.UserAvatar
 import com.arch.sns.core.model.ProfileRules
@@ -289,7 +290,7 @@ fun SignUpProfileScreen(
             initializer {
                 EditProfileViewModel(
                     userId = graph.currentUserId,
-                    observeProfile = graph.observeProfile,
+                    observeProfile = graph.observeProfileRead,
                     account = graph.account,
                     auth = graph.auth,
                     firstTime = true,
@@ -458,7 +459,7 @@ private fun FormField(
         markColor?.copy(alpha = 0.85f) ?: if (focused) Night.accent.copy(alpha = 0.75f) else Night.faint,
         label = "border",
     )
-    val ground by animateColorAsState(if (focused) Color(0x22FFFFFF) else Night.field, label = "ground")
+    val ground by animateColorAsState(if (focused) ArchColors.glassFocus else Night.field, label = "ground")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Night.sub, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))

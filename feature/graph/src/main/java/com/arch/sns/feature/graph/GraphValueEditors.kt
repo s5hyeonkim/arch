@@ -48,10 +48,7 @@ import kotlinx.coroutines.delay
 /** 장소 자료형의 검색(서버 searchPlace 또는 카카오). 화면 입구(GraphRoute·NewBlockRoute)가 넣는다(2026-11-10). */
 val LocalGraphPlaceSearch = compositionLocalOf<PlaceSearch> { NoPlaceSearch }
 
-/** 표 크기 고르기: 키·값 쌍의 수가 rows*cols/2. */
-internal val TABLE_SIZES = listOf(2 to 2, 2 to 3, 2 to 4, 3 to 2, 4 to 2)
-
-/** 점수·장소·테이블 값 칸(2026-11-10). 새 블록과 원자 보기 편집이 함께 쓴다. */
+/** 점수·장소·체크 값 칸(2026-11-10). 테이블 편집기는 폐기(2026-11-18). */
 @Composable
 internal fun ExtraValueEditor(
     row: EditRow,
@@ -63,12 +60,11 @@ internal fun ExtraValueEditor(
     when (row.kind) {
         "score" -> ScoreEditor(row, onRow, onFocus)
         "place" -> PlaceEditor(row, onRow, onFocus, recent)
-        "table" -> TableEditor(row, onRow, onFocus)
         "check" -> CheckEditor(row, onRow, onFocus)
     }
 }
 
-internal fun isExtraKind(kind: String) = kind == "score" || kind == "place" || kind == "table" || kind == "check"
+internal fun isExtraKind(kind: String) = kind == "score" || kind == "place" || kind == "check"
 
 /**
  * 체크 칸(2026-11-13): 글자 칸 대신 누르면 켜지고 꺼지는 상자 하나와 "네"/"아니요". 값은 줄의 글자("네"/"아니요")로 둔다.
@@ -88,9 +84,9 @@ private fun CheckEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
         ) {
             Box(
                 Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
-                    .then(if (on) Modifier.background(Paper.accentInk) else Modifier.border(1.5.dp, Color(0xFFB9B4AC), RoundedCornerShape(6.dp))),
+                    .then(if (on) Modifier.background(Paper.accentInk) else Modifier.border(1.5.dp, Paper.boxLine, RoundedCornerShape(6.dp))),
                 contentAlignment = Alignment.Center,
-            ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ) { if (on) Text("✓", color = Paper.onInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -182,40 +178,6 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
 }
 
 @Composable
-private fun TableEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val count = row.rows * row.cols / 2
-    val pairs = (row.pairs + List((count - row.pairs.size).coerceAtLeast(0)) { "" to "" }).take(count)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box {
-            Text(
-                "${row.rows}×${row.cols} ▾",
-                color = Paper.accentInk,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF4F8)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                TABLE_SIZES.forEach { (r, c) ->
-                    DropdownMenuItem(text = { Text("$r×$c · 키-값 ${r * c / 2}쌍", fontSize = 14.sp) }, onClick = { open = false; onRow(row.copy(rows = r, cols = c)) })
-                }
-            }
-        }
-        pairs.forEachIndexed { k, (key, value) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    SmallInput(key, "예: 크기", { onRow(row.copy(pairs = pairs.mapIndexed { j, p -> if (j == k) it to p.second else p })) }, onFocus, KeyboardType.Text)
-                }
-                Text(" = ", color = Paper.sub, fontSize = 12.sp)
-                Box(Modifier.weight(1f)) {
-                    SmallInput(value, "예: M", { onRow(row.copy(pairs = pairs.mapIndexed { j, p -> if (j == k) p.first to it else p })) }, onFocus, KeyboardType.Text)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SmallInput(
     value: String,
     hint: String,
@@ -232,12 +194,12 @@ private fun SmallInput(
         textStyle = TextStyle(fontSize = 14.sp, color = Paper.ink),
         cursorBrush = SolidColor(Paper.ink),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-        modifier = Modifier.fillMaxWidth().clip(shape).background(Paper.bg).border(1.dp, Color(0xFFE3E0DB), shape)
+        modifier = Modifier.fillMaxWidth().clip(shape).background(Paper.bg).border(1.dp, Paper.border, shape)
             .onFocusChanged { if (it.isFocused) onFocus() else onBlur() }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         decorationBox = { inner ->
             Box {
-                if (value.isEmpty()) Text(hint, color = Color(0xFF8E8A84), fontSize = 12.sp)
+                if (value.isEmpty()) Text(hint, color = Paper.faint, fontSize = 12.sp)
                 inner()
             }
         },
@@ -261,12 +223,12 @@ internal fun DateTypingField(value: String, onChange: (String) -> Unit, onFocus:
         textStyle = TextStyle(fontSize = 13.sp, color = Paper.ink),
         cursorBrush = SolidColor(Paper.ink),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth().clip(shape).background(Paper.white).border(1.dp, Color(0xFFE3E0DB), shape)
+        modifier = Modifier.fillMaxWidth().clip(shape).background(Paper.white).border(1.dp, Paper.border, shape)
             .onFocusChanged { if (it.isFocused) onFocus() }
             .padding(horizontal = 8.dp, vertical = 7.dp),
         decorationBox = { inner ->
             Box {
-                if (value.isEmpty()) Text("예: 2025/04/03", color = Color(0xFF8E8A84), fontSize = 13.sp)
+                if (value.isEmpty()) Text("예: 2025/04/03", color = Paper.faint, fontSize = 13.sp)
                 inner()
             }
         },
@@ -280,7 +242,7 @@ internal val SCORE_MAXES = listOf(5 to "4.5 / 5", 6 to "5 / 6", 10 to "8 / 10", 
 @Composable
 internal fun ValueChip(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEF4F8)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Paper.accentSoft).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -316,7 +278,7 @@ internal fun ChoiceTile(symbol: String, name: String, example: String, selected:
     val shape = RoundedCornerShape(10.dp)
     val base = modifier.clip(shape)
         .background(if (selected) Paper.accent else Paper.white)
-        .border(1.dp, if (selected) Paper.accent else Color(0xFFE3E0DB), shape)
+        .border(1.dp, if (selected) Paper.accent else Paper.border, shape)
         .clickable(onClick = onClick)
         .padding(8.dp)
     val title = name + if (selected) " ✓" else ""
@@ -330,7 +292,7 @@ internal fun ChoiceTile(symbol: String, name: String, example: String, selected:
     }
     Row(base, verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(if (selected) Paper.white else Color(0xFFEEF4F8)),
+            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(if (selected) Paper.white else Paper.accentSoft),
             contentAlignment = Alignment.Center,
         ) { Text(symbol, color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.width(6.dp))

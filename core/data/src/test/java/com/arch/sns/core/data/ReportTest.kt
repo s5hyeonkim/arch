@@ -27,16 +27,16 @@ class ReportTest {
         val store = store(current = "mina")
         val reporter = SocialRepositoryImpl(store)
         assertTrue(reporter.report(ReportTargetKind.Post, "p", ReportReason.Sexual, "") is ReportResult.Ok)
-        assertNull(reporter.observePost("p").first())
+        assertNull(reporter.observePostRead("p").first())
 
         val author = SocialRepositoryImpl(view(store, "me"))
-        val post = author.observePost("p").first()
-        assertEquals(true, post?.underReview)
+        val post = author.observePostRead("p").first()
+        assertEquals(true, post?.view?.underReview)
         assertTrue(author.observeNotifications().first().any {
             it.kind == NotificationKind.Report && it.body.contains("검토")
         })
 
-        assertNull(SocialRepositoryImpl(view(store, "jun")).observePost("p").first())
+        assertNull(SocialRepositoryImpl(view(store, "jun")).observePostRead("p").first())
         assertTrue(reporter.report(ReportTargetKind.Post, "p", ReportReason.Hate, "") is ReportResult.Err)
     }
 
@@ -45,8 +45,8 @@ class ReportTest {
         val store = store(current = "mina")
         val repo = SocialRepositoryImpl(store)
         assertTrue(repo.report(ReportTargetKind.Post, "p", ReportReason.Spam, "") is ReportResult.Ok)
-        assertNotNull(SocialRepositoryImpl(view(store, "jun")).observePost("p").first())
-        assertNull(repo.observePost("p").first())
+        assertNotNull(SocialRepositoryImpl(view(store, "jun")).observePostRead("p").first())
+        assertNull(repo.observePostRead("p").first())
 
         store.update { it.copy(currentUserId = "jun") }
         assertTrue(repo.report(ReportTargetKind.Post, "p", ReportReason.Spam, "") is ReportResult.Ok)
@@ -61,7 +61,7 @@ class ReportTest {
             currentUserId = "v",
             users = store.current().users + (viewer.id to viewer),
         )
-        assertNotNull(SocialRepositoryImpl(InMemorySocialStore(seen)).observePost("p").first())
+        assertNotNull(SocialRepositoryImpl(InMemorySocialStore(seen)).observePostRead("p").first())
     }
 
     @Test
@@ -109,9 +109,9 @@ class ReportTest {
         val third = SocialRepositoryImpl(view(store, "lee").let { snap ->
             InMemorySocialStore(snap.current().copy(users = snap.current().users + ("lee" to User("lee", "lee", "리", ""))))
         })
-        assertEquals(true, third.observePost("p").first()?.blocks?.single()?.unavailable)
+        assertEquals(true, third.observePostRead("p").first()?.blocks?.single()?.unavailable)
         val author = SocialRepositoryImpl(view(store, "me"))
-        val mine = author.observePost("p").first()?.blocks?.single()
+        val mine = author.observePostRead("p").first()?.blocks?.single()
         assertEquals(true, mine?.underReview)
         assertEquals(false, mine?.unavailable)
     }

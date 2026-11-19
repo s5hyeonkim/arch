@@ -4,10 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.arch.sns.core.data.AuthClient
 import com.arch.sns.core.data.AuthClients
 import com.arch.sns.core.data.SocialGraph
@@ -35,12 +39,59 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) receiveShare(intent)
         val auth = AuthClients.create(this)
         setContent {
             ArchTheme {
+                ThemeSystemBars()
                 AppEntry(auth)
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveShare(intent)
+    }
+
+    /** 다른 앱의 공유(2026-11-18): 글·제목·사진을 꺼내 [IncomingShare]에 둔다. 메인 화면이 새 기록 화면을 연다. */
+    private fun receiveShare(intent: android.content.Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action != android.content.Intent.ACTION_SEND && action != android.content.Intent.ACTION_SEND_MULTIPLE) return
+        val images = buildList {
+            if (intent.type?.startsWith("image/") == true) {
+                if (action == android.content.Intent.ACTION_SEND) {
+                    androidx.core.content.IntentCompat.getParcelableExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)?.let { add(it.toString()) }
+                } else {
+                    androidx.core.content.IntentCompat.getParcelableArrayListExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)?.forEach { add(it.toString()) }
+                }
+            }
+        }
+        com.arch.sns.feature.graph.IncomingShare.offer(
+            com.arch.sns.feature.graph.IncomingShare.Item(
+                text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT),
+                subject = intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT),
+                images = images,
+            ),
+        )
+        // 같은 공유를 화면을 돌릴 때 다시 받지 않게.
+        intent.action = null
+    }
+}
+
+/** 피드·설정 등 기본 화면의 상태바 아이콘. 연결·로그인의 밤하늘 화면이 덮어쓴다. */
+@Composable
+private fun ThemeSystemBars() {
+    val view = LocalView.current
+    val lightIcons = !isSystemInDarkTheme()
+    DisposableEffect(lightIcons) {
+        val window = (view.context as? ComponentActivity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = lightIcons
+        controller?.isAppearanceLightNavigationBars = lightIcons
+        onDispose { }
     }
 }
 

@@ -111,20 +111,6 @@ class ConnectionGraphTest {
         assertEquals(1, g.descendantCount(g.byId.getValue("a")))
     }
 
-    @Test
-    fun searchGroupsByKeywordThenPlace() {
-        val g = ConnectionGraph(laphroaig)
-        val hits = g.search("라프 로익")
-        val byKw = ConnectionGraph.groupByKeyword(hits)
-        assertEquals("@시음", byKw.first().name)
-        val places = ConnectionGraph.groupByPlace(hits, "시음")
-        assertEquals(listOf(ConnectionGraph.TITLE), places.map { it.name })
-        val peach = ConnectionGraph.groupByPlace(g.search("복숭아"), "시음")
-        assertEquals(listOf("#노즈"), peach.map { it.name })
-        assertTrue(g.search("  ").isEmpty())
-        // 링크 칸의 글자(가리킨 블록 이름)로도 찾는다
-        assertEquals(listOf("v"), g.search("라프로익10").filter { it.block.keyword == "요리" }.map { it.block.id })
-    }
 
     @Test
     fun layoutIsStableAndRotates() {
@@ -200,45 +186,7 @@ class ConnectionGraphTest {
         assertEquals("줄", g.pickLabel(g.byId.getValue("c1")))
     }
 
-    @Test
-    fun omniRanksCurrentGroupThenOthersThenValues() {
-        val g = ConnectionGraph(
-            listOf(
-                b("s", "여행", "2025 서울"),
-                b("m1", "맛집", "빈대떡", parent = "s", created = 1),
-                b("m2", "맛집", "빈대떡", parent = "s", created = 5),
-                b("m3", "맛집", "빈대떡집 별관", parent = "s", created = 9),
-                b("x", "맛집", "부산 빈대떡", created = 7),
-                b("y", "메모", "장보기", fields = listOf(GraphField("살 것", "빈대떡 가루")), created = 8),
-            ),
-        )
-        val r = Omni.search(g, "빈대떡", tab = setOf("s", "m1", "m2", "m3"))
-        assertEquals(listOf("m2" to 2, "m3" to 1), r.here.map { it.block.id to it.count }) // 똑같음이 앞이 같음보다 먼저, 같은 기록은 한 줄
-        assertEquals(listOf("x"), r.far.map { it.block.id })
-        assertEquals(listOf("y"), r.values.map { it.block.id })
-        assertEquals("m2", r.first?.block?.id)
-        assertTrue(Omni.search(g, " ").isEmpty)
-        assertEquals(listOf("b", "a"), Omni.addRecent(listOf("a", "b"), " b "))
-        assertEquals(5, Omni.addRecent(listOf("1", "2", "3", "4", "5"), "6").size)
-    }
 
-    @Test
-    fun memoListIsRecentFirstWithSameRecordsFolded() {
-        val g = ConnectionGraph(
-            listOf(
-                b("s", "국내여행", "서울", updated = 1),
-                b("j", "지역", "종로", parent = "s", updated = 2),
-                b("m1", "맛집", "빈대떡", parent = "j", created = 3, updated = 3),
-                b("m2", "맛집", "빈대떡", parent = "j", created = 9, updated = 9),
-                b("p", "명소", "경복궁", parent = "j", updated = 5),
-            ),
-        )
-        val rows = MemoList.rows(g)
-        assertEquals(listOf("m2", "p", "j", "s"), rows.map { it.block.id })
-        assertEquals(2, rows.first().count)
-        assertEquals(listOf("서울", "종로"), rows.first().path)
-        assertEquals(listOf("p"), MemoList.rows(g, setOf("p")).map { it.block.id })
-    }
 
     @Test
     fun orbitLayoutPutsChildrenAroundTheirParent() {

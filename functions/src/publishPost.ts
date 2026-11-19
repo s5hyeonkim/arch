@@ -18,7 +18,9 @@ type FieldType =
   /** 날짜(2026-11-10). 값은 `YYYY/MM/DD` 글자. */
   | { kind: "date" }
   /** 체크(2026-11-13): 값은 true/false. */
-  | { kind: "check" };
+  | { kind: "check" }
+  /** 단일·다중 선택(2026-11-18, scope-fields.md). 옵션·색·하위에서도 사용은 주인 칸에만. */
+  | { kind: "choice" | "choices"; options?: string[]; scope?: "subtree"; colors?: Record<string, string> };
 
 /** `YYYY/MM/DD`(또는 `-`, `.`로 나눈 것)이고 실제 있는 날짜면 `YYYY/MM/DD`로, 아니면 null. */
 /** 체크 값(2026-11-13): true, "네", "true", "예", "y"(대소문자 무시)면 true, 나머지는 false. */
@@ -81,11 +83,39 @@ export function storedFields(fields: PublishField[]): PublishField[] {
     if (type.kind === "check" || type.kind === "bool") return { ...field, type: { kind: "check" }, value: checkValue(field.value) };
     if (type.kind === "block") return { ...field, type: { kind: "block" }, value: packRefs(blockRefValues(field.value)) };
     if (type.kind === "parent") return { ...field, type: { kind: "parent" }, value: blockRefValue(field.value) };
+    if (type.kind === "choice" || type.kind === "choices") return choiceField(field);
     return field;
   });
 }
 
 export type PublishField = { key: string; type: FieldType; value: unknown };
+
+export const MAX_OPTIONS = 30;
+const OPTION_LEN = 20;
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+/** 선택 칸 정리(2026-11-18): 옵션은 30개·20자까지, 색은 `#RRGGBB`만. 옵션이 있으면 값도 옵션 안에서만. */
+export function choiceField(field: PublishField): PublishField {
+  const raw = field.type as { kind: "choice" | "choices"; options?: unknown; scope?: unknown; colors?: unknown };
+  const options = Array.isArray(raw.options)
+    ? [...new Set(raw.options.filter((o): o is string => typeof o === "string").map((o) => [...o.trim()].slice(0, OPTION_LEN).join("")).filter((o) => o))].slice(0, MAX_OPTIONS)
+    : [];
+  const type: { kind: "choice" | "choices"; options?: string[]; scope?: "subtree"; colors?: Record<string, string> } = { kind: raw.kind };
+  if (options.length) type.options = options;
+  if (raw.scope === "subtree") type.scope = "subtree";
+  if (raw.colors && typeof raw.colors === "object") {
+    const colors: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw.colors as Record<string, unknown>)) {
+      if (options.includes(k) && typeof v === "string" && HEX.test(v)) colors[k] = v.toUpperCase();
+    }
+    if (Object.keys(colors).length) type.colors = colors;
+  }
+  const ok = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && (!options.length || options.includes(v));
+  const value = raw.kind === "choice"
+    ? (ok(field.value) ? field.value : null)
+    : Array.isArray(field.value) ? [...new Set(field.value.filter(ok))] : null;
+  return { key: field.key, type, value };
+}
 
 /** 장소 값은 정한 칸만 남긴다(db.md). 이름이 없으면 값 비움. kakaoId가 없으면 확인 안 된 장소. */
 export function placeValue(value: unknown): Record<string, unknown> | null {

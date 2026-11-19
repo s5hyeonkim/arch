@@ -59,7 +59,7 @@ internal fun typedKey(r: EditRow, typed: String, graph: ConnectionGraph, keyword
     val (k, v) = KeyValueHints.splitKeyValue(typed) ?: return r.copy(key = typed) to false
     val base = r.copy(key = k, text = v.ifEmpty { r.text })
     val known = KeyValueHints.keySuggestions(graph, keyword, k, others, limit = 20).firstOrNull { it.key == k }
-    val row = if (known != null && r.kind == "text" && known.kind != "table" && known.kind != "place") base.withKeyHint(known).copy(text = base.text) else base
+    val row = if (known != null && r.kind == "text" && known.kind != "place") base.withKeyHint(known).copy(text = base.text) else base
     return row to true
 }
 
@@ -113,7 +113,7 @@ private fun HintStrip(label: String, content: @Composable () -> Unit) {
 @Composable
 private fun HintChip(text: String, sub: String?, strong: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(if (strong) Color(0xFFEEF4F8) else Paper.chip).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
+        Modifier.clip(RoundedCornerShape(999.dp)).background(if (strong) Paper.accentSoft else Paper.chip).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (strong) {

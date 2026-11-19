@@ -1,17 +1,17 @@
 package com.arch.sns.feature.post
 
+import com.arch.sns.core.data.PostRead
+import com.arch.sns.core.data.toNoteFrames
 import com.arch.sns.core.domain.composer.ComposerSource
 import com.arch.sns.core.domain.composer.ComposerState
 import com.arch.sns.core.domain.composer.DraftFrame
-import com.arch.sns.core.domain.model.Visibility as DomainVisibility
 import com.arch.sns.core.domain.rules.RawField
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Visibility
 
-fun Post.toComposerState(forms: List<com.arch.sns.core.model.CuratorForm> = emptyList()): ComposerState {
+fun PostRead.toComposerState(forms: List<com.arch.sns.core.model.CuratorForm> = emptyList()): ComposerState {
     val byId = blocks.associateBy { it.id }
+    val post = view.post
     // 글을 고칠 때 이미 고른 장소를 이름으로 기억해 둔다. 이름을 그대로 두면 다시 발행해도 확인된 장소로 남는다.
     val pickedPlaces = blocks.flatMap { block ->
         block.fields.mapNotNull { field ->
@@ -35,12 +35,12 @@ fun Post.toComposerState(forms: List<com.arch.sns.core.model.CuratorForm> = empt
     return ComposerState(
         places = pickedPlaces,
         blockRefs = pickedRefs,
-        source = ComposerSource.Edit(id),
-        postId = id,
-        title = title,
-        body = body,
-        visibility = if (visibility == Visibility.Public) DomainVisibility.Public else DomainVisibility.Private,
-        frames = frames.mapNotNull { it.toDraftFrame(byId, author.id) },
+        source = ComposerSource.Edit(post.id.value),
+        postId = post.id.value,
+        title = post.title,
+        body = post.body,
+        visibility = post.visibility,
+        frames = post.frames.toNoteFrames().mapNotNull { it.toDraftFrame(byId, author.id) },
         templates = forms.map { it.toTemplate() },
     )
 }

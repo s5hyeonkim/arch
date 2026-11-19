@@ -1,5 +1,6 @@
 package com.arch.sns.core.ui
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import com.google.firebase.storage.FirebaseStorage
 import java.io.File
@@ -16,6 +18,7 @@ import kotlinx.coroutines.tasks.await
 
 /**
  * 사진 장 하나. [path]가 기기 안의 파일(작성 중 미리보기)이면 그 파일을,
+ * `asset:…`면 앱 assets를 캐시에 풀어 쓰고,
  * Storage 경로(`users/{uid}/posts/{postId}/x.jpg`)면 내려받기 주소를 얻어 Coil로 그린다.
  * 주소를 얻는 동안·얻지 못하면(규칙이 막음, 지워짐, 오프라인) 빈 바탕만 보인다.
  */
@@ -31,13 +34,17 @@ fun RemoteImage(
      */
     thumb: Boolean = false,
 ) {
+    val context = LocalContext.current
     val thumbPath = if (thumb) thumbOf(path) else null
     val model by produceState<Any?>(
-        initialValue = localModel(path) ?: thumbPath?.let { StorageUrls.cached(it) } ?: StorageUrls.cached(path),
+        initialValue = localModel(context, path) ?: thumbPath?.let { StorageUrls.cached(it) } ?: StorageUrls.cached(path),
         path,
         thumb,
     ) {
-        if (value == null) value = thumbPath?.let { StorageUrls.resolve(it) } ?: StorageUrls.resolve(path)
+        value = localModel(context, path)
+            ?: thumbPath?.let { StorageUrls.resolve(it) }
+            ?: StorageUrls.resolve(path)
+            ?: assetFile(context, path)
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
         val current = model
@@ -56,10 +63,24 @@ fun RemoteImage(
 fun thumbOf(path: String): String? =
     if (path.startsWith("users/") && path.endsWith(".jpg") && !path.endsWith("_t.jpg")) path.removeSuffix(".jpg") + "_t.jpg" else null
 
-private fun localModel(path: String): Any? = when {
+private fun localModel(context: Context, path: String): Any? = when {
+    path.startsWith("asset:") -> assetFile(context, path)
     path.startsWith("content://") || path.startsWith("file://") -> path
     path.startsWith("/") && File(path).isFile -> File(path)
     else -> null
+}
+
+/** `asset:samples/seoul.jpg` → 캐시 파일(예시 대표 사진, 2026-11-18). */
+private fun assetFile(context: Context, path: String): File? {
+    if (!path.startsWith("asset:")) return null
+    val name = path.removePrefix("asset:")
+    val out = File(context.cacheDir, "asset-photos/$name")
+    if (out.isFile) return out
+    return runCatching {
+        out.parentFile?.mkdirs()
+        context.assets.open(name).use { input -> out.outputStream().use { input.copyTo(it) } }
+        out.takeIf { it.isFile }
+    }.getOrNull()
 }
 
 /** Storage 경로 → 내려받기 주소. 한 번 얻은 주소는 앱이 켜져 있는 동안 다시 묻지 않는다. */

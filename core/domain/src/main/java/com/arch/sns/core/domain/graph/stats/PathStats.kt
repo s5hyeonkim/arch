@@ -8,11 +8,50 @@ import kotlin.math.roundToLong
 
 /**
  * 길 찾기 통계(2026-11-16, 명세 "통계 화면", "이 기록 탭"). 두 탭:
- * - 하위 기록: 고른 회차 바로 아래 기록을 분류마다 묶어, 같은 이름 항목마다 하고 싶은 말을 한 문장으로.
+ * - 하위 기록: **같은 기록의 모든 회차** 아래 **손자까지**(자기 제외)를 모아 분류마다 묶고, 같은 이름 항목마다 한 문장(2026-11-18).
+ *   통계에 넣는 날짜는 [statsAt](기록 시간·언제). [from]·[to]로 걸러도 되고, 없으면 전부.
  * - 이 기록: 고른 회차의 항목을 형제(같은 상위 아래 같은 분류)와 지난번 회차에 견준다.
  * 평균, 비율, "N개 중"은 **그 항목이 있는 기록끼리만** 센다.
  */
 object PathStats {
+    /** 통계에 쓰는 날짜(밀리초). 앱이 `recordedAt`을 [GraphBlock.createdAt]에 두므로 그 값을 쓴다. */
+    fun statsAt(b: GraphBlock): Long = b.createdAt
+
+    /** 같은 기록 회차들(없으면 [instance]만). */
+    private fun parentSet(graph: ConnectionGraph, instance: GraphBlock): List<GraphBlock> =
+        graph.sameRecords(instance).ifEmpty { listOf(instance) }
+
+    /**
+     * 같은 기록 회차들 아래 모든 하위(손자 포함, 자기·회차 자신은 제외). [from]·[to]는 [statsAt] 구간(포함).
+     */
+    fun descendants(
+        graph: ConnectionGraph,
+        instance: GraphBlock,
+        from: Long? = null,
+        to: Long? = null,
+    ): List<GraphBlock> {
+        val seen = HashSet<String>()
+        val out = mutableListOf<GraphBlock>()
+        fun walk(id: String) {
+            for (c in graph.children[id].orEmpty()) {
+                if (!seen.add(c.id)) continue
+                if ((from == null || statsAt(c) >= from) && (to == null || statsAt(c) <= to)) out += c
+                walk(c.id)
+            }
+        }
+        parentSet(graph, instance).forEach { walk(it.id) }
+        return out
+    }
+
+    /**
+     * 통계 버튼을 보일까: 같은 기록 2회 이상, 형제 2곳 이상, 또는 하위(손자 포함) 같은 분류 2개 이상.
+     * 열어도 "2개부터…"만 나오는 빈 화면을 줄인다(2026-11-18).
+     */
+    fun worthOpening(graph: ConnectionGraph, instance: GraphBlock): Boolean {
+        if (graph.sameRecords(instance).size >= 2) return true
+        if (siblings(graph, instance).size >= 2) return true
+        return descendants(graph, instance).groupBy { it.keyword }.any { it.value.size >= 2 }
+    }
     /** 순위 막대 하나. [rank]는 1부터. */
     data class Bar(val rank: Int, val title: String, val value: Double, val text: String)
 
@@ -109,14 +148,22 @@ object PathStats {
 
     // ---- 하위 기록 탭 ----
 
-    /** 고른 회차 [instance] 바로 아래 기록을 분류마다 묶은 카드들(기록 많은 분류부터). */
-    fun childCards(graph: ConnectionGraph, instance: GraphBlock): List<Card> =
-        graph.children[instance.id].orEmpty()
+    /**
+     * 같은 기록([instance]와 회차들) 아래 **손자까지**를 분류마다 묶은 카드들(기록 많은 분류부터).
+     * [from]·[to]가 있으면 [statsAt]이 그 안인 기록만(둘 다 포함).
+     */
+    fun childCards(
+        graph: ConnectionGraph,
+        instance: GraphBlock,
+        from: Long? = null,
+        to: Long? = null,
+    ): List<Card> =
+        descendants(graph, instance, from, to)
             .groupBy { it.keyword }
             .entries.sortedByDescending { it.value.size }
             .map { (kw, list) ->
                 if (list.size < 2) Card(kw, list.size, emptyList(), list.first().title)
-                else Card(kw, list.size, lines(graph, list.sortedBy { it.createdAt }), null)
+                else Card(kw, list.size, lines(graph, list.sortedBy { statsAt(it) }), null)
             }
 
     /** 같은 분류 기록들([records], 오래된 것부터)의 항목마다 한 줄. 말할 것이 없는 항목은 뺀다. */

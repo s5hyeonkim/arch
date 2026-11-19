@@ -32,7 +32,7 @@ fun ComposePostRoute(
                     observeDraft = graph.observeDraft,
                     saveNote = graph.saveNote,
                     clearDraft = graph.clearDraft,
-                    observePost = graph.observePost,
+                    observePost = graph.observePostRead,
                     savedStateHandle = createSavedStateHandle(),
                     postPublisher = graph.postPublisher,
                     photos = graph.photoUploader,

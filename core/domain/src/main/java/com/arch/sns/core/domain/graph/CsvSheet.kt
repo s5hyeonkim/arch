@@ -51,11 +51,24 @@ object Csv {
     }
 }
 
-/** 항목 열 하나. [kind]는 서버 자료형(text·number·percent·check·date·url·items·score·money). */
-data class CsvField(val key: String, val kind: String, val max: Int? = null, val code: String? = null, val named: Boolean = false) {
+/** 항목 열 하나. [kind]는 서버 자료형(text·number·percent·check·date·url·items·score·money·choice·choices). */
+data class CsvField(
+    val key: String,
+    val kind: String,
+    val max: Int? = null,
+    val code: String? = null,
+    val named: Boolean = false,
+    /** 단일·다중 선택: 열 값에서 모은 옵션(최대 30). */
+    val options: List<String> = emptyList(),
+) {
     fun wire(): Map<String, Any?> = mapOf(
         "key" to key,
-        "type" to buildMap<String, Any?> { put("kind", kind); max?.let { put("max", it) }; code?.let { put("code", it) } },
+        "type" to buildMap<String, Any?> {
+            put("kind", kind)
+            max?.let { put("max", it) }
+            code?.let { put("code", it) }
+            if (kind in ScopeFields.choiceKinds && options.isNotEmpty()) put("options", options)
+        },
     )
     /** 화면 칩 글자. */
     val label: String get() = CsvImport.kindLabel(this)
@@ -124,6 +137,8 @@ object CsvImport {
             "날짜", "기간", "date" -> "date"
             "url", "링크", "주소링크" -> "url"
             "리스트", "목록", "list", "items" -> "items"
+            "단일선택", "단일 선택", "choice" -> "choice"
+            "다중선택", "다중 선택", "choices" -> "choices"
             "점수", "score" -> return CsvField("", "score", max = 5)
             "통화", "money" -> return CsvField("", "money", code = "KRW")
             else -> return null
@@ -139,6 +154,8 @@ object CsvImport {
         "date" -> "날짜"
         "url" -> "URL"
         "items" -> "리스트"
+        "choice" -> "단일 선택"
+        "choices" -> "다중 선택"
         "score" -> "점수(${f.max ?: 5})"
         "money" -> "통화(${GraphWire.moneyCodes.firstOrNull { it.first == f.code }?.second ?: f.code})"
         else -> f.kind
@@ -148,8 +165,26 @@ object CsvImport {
     val kindChoices: List<CsvField> = listOf(
         CsvField("", "text"), CsvField("", "number"), CsvField("", "percent"), CsvField("", "check"),
         CsvField("", "date"), CsvField("", "url"), CsvField("", "items"),
+        CsvField("", "choice"), CsvField("", "choices"),
         CsvField("", "score", max = 5), CsvField("", "score", max = 10), CsvField("", "money", code = "KRW"),
     )
+
+    private const val MAX_OPTIONS = 30
+    private const val OPTION_LEN = 20
+
+    /** 선택 열: 칸 값에서 옵션을 모은다(등장 순, 30개·20자). */
+    fun optionsOf(f: CsvField, cells: List<String>): List<String> {
+        if (f.kind !in ScopeFields.choiceKinds) return emptyList()
+        val out = LinkedHashSet<String>()
+        for (raw in cells) {
+            when (val v = value(f, raw)) {
+                is List<*> -> v.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }.forEach { out += it.take(OPTION_LEN) }
+                is String -> if (v.isNotBlank()) out += v.trim().take(OPTION_LEN)
+            }
+            if (out.size >= MAX_OPTIONS) break
+        }
+        return out.take(MAX_OPTIONS)
+    }
 
     private fun moneyCodeOf(v: String): String? = moneyUnits.firstOrNull { (u, _) -> v.startsWith(u) || v.endsWith(u) }?.second
 
@@ -172,7 +207,7 @@ object CsvImport {
         if (codes.all { it != null } && codes.toSet().size == 1) return CsvField(key, "money", code = codes.first())
         val maxes = vs.map { scoreRe.find(it)?.groupValues?.get(3) }
         if (maxes.all { it != null } && maxes.toSet().size == 1) return CsvField(key, "score", max = maxes.first()!!.toInt())
-        if (vs.all { dateRe.matches(it) }) return CsvField(key, "date")
+        if (vs.all { dateRe.matches(it) || ('~' in it && com.arch.sns.core.domain.rules.Values.date(it) != null) }) return CsvField(key, "date")
         if (vs.all { it.startsWith("http://") || it.startsWith("https://") }) return CsvField(key, "url")
         if (vs.any { ';' in it }) return CsvField(key, "items")
         return CsvField(key, "text")
@@ -184,7 +219,10 @@ object CsvImport {
         if (v.isEmpty()) return Empty
         return when (f.kind) {
             "text", "url" -> v
+            // 선택 옵션은 20자(자료형 관리와 같음).
+            "choice" -> v.take(OPTION_LEN)
             "items" -> v.split(';').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
+            "choices" -> v.split(';').map { it.trim().take(OPTION_LEN) }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
             "check" -> when (v.lowercase()) { in trueWords -> true; in falseWords -> false; else -> Bad }
             "number" -> if (numberRe.matches(v)) v.replace(",", "").toDouble() else Bad
             "percent" -> v.removeSuffix("%").trim().let { if (numberRe.matches(it)) it.replace(",", "").toDouble() else Bad }
@@ -195,10 +233,9 @@ object CsvImport {
                 val max = f.max ?: 5
                 if (n == null || n < 0 || n > max || (m != null && m.groupValues[3].toInt() != max)) Bad else n
             }
-            "date" -> dateRe.find(v)?.let { m ->
-                val (y, mo, d) = m.destructured
-                runCatching { LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()?.let { "%04d/%02d/%02d".format(it.year, it.monthValue, it.dayOfMonth) }
-            } ?: Bad
+            // 날짜와 기간(2026-11-17): 하루 `2025-04-03` 또는 기간 `2025/04/03~2025/04/05`(끝은 `04/05`·`05`로 줄여도 됨).
+            // 내보낸 기간 값을 다시 가져올 때 막히던 것을 고침. 규칙은 새 기록·서버와 같은 Values.date.
+            "date" -> com.arch.sns.core.domain.rules.Values.date(v) ?: Bad
             else -> Bad
         }
     }
@@ -275,7 +312,12 @@ object CsvImport {
             }
             CsvRow(line, path, fieldCells, at)
         }
-        return CsvSheet(levels, fields, rows, problems.distinctBy { it.line })
+        // 단일·다중 선택: 열에 나온 값을 옵션으로 모은다(미리보기에서 고른 뒤에도).
+        val withOpts = fields.mapIndexed { i, f ->
+            if (f.kind !in ScopeFields.choiceKinds) f
+            else f.copy(options = optionsOf(f, rows.map { it.cells.getOrElse(i) { "" } }))
+        }
+        return CsvSheet(levels, withOpts, rows, problems.distinctBy { it.line })
     }
 
     fun problemText(p: CsvProblem): String = "${p.line}번째 줄: " + when (p.reason) {
@@ -323,9 +365,13 @@ object CsvImport {
         var created = 0
         var merged = 0
         val lines = LinkedHashMap<String, CsvTreeLine>()
+        // 형제(종로·마포)가 잎보다 먼저 나와도, 들여쓰기가 어긋나지 않게 부모→자식 DFS 순으로 펼친다.
+        val kids = LinkedHashMap<String, MutableList<String>>()
+        val roots = mutableListOf<String>()
         for (r in sheet.goodRows) {
             val steps = r.path.filter { it.title.isNotEmpty() }
             var parent: String? = null
+            var parentLine: String? = null
             steps.forEachIndexed { depth, s ->
                 val k = key(parent, s.keyword, s.title)
                 val leaf = depth == steps.lastIndex
@@ -346,15 +392,22 @@ object CsvImport {
                     fresh = k !in leaves && k !in planned && k !in existing
                     ref = leaves.getOrPut(k) { "new:$k" }
                 }
-                val lineKey = "$depth|$k"
+                val lineKey = k
                 val prev = lines[lineKey]
-                lines[lineKey] = prev?.copy(count = if (leaf) prev.count + 1 else prev.count)
-                    ?: CsvTreeLine(depth, s.keyword, s.title, fresh, leaf)
+                if (prev == null) {
+                    lines[lineKey] = CsvTreeLine(depth, s.keyword, s.title, fresh, leaf)
+                    if (parentLine == null) roots += lineKey
+                    else kids.getOrPut(parentLine) { mutableListOf() }.add(lineKey)
+                } else if (leaf) {
+                    lines[lineKey] = prev.copy(count = prev.count + 1)
+                }
                 parent = ref
+                parentLine = lineKey
             }
         }
-        // 나무 순서: 부모 바로 아래 자식이 오도록 줄을 만든 순서 그대로(파일 순서) 쓴다.
-        return CsvPreview(created, reused.size, merged, lines.values.toList())
+        fun walk(id: String): List<CsvTreeLine> =
+            listOfNotNull(lines[id]) + kids[id].orEmpty().flatMap { walk(it) }
+        return CsvPreview(created, reused.size, merged, roots.flatMap { walk(it) })
     }
 
     /** 안내 페이지의 예시 CSV. */
@@ -428,7 +481,7 @@ object CsvExport {
 
     private fun exportValue(f: CsvField, v: Any?): String = when (f.kind) {
         "check" -> when (v) { true -> "네"; false -> "아니요"; else -> "" }
-        "items" -> (v as? List<*>)?.joinToString("; ") { it.toString() } ?: ""
+        "items", "choices" -> (v as? List<*>)?.joinToString("; ") { it.toString() } ?: ""
         "number", "percent", "score", "money" -> num(v)
         else -> v?.toString().orEmpty()
     }

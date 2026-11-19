@@ -1,32 +1,16 @@
 package com.arch.sns.feature.post
 
+import com.arch.sns.core.data.toNoteFrames
+import com.arch.sns.core.domain.model.PostView
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.ui.FrameChip
 
 /** 장 줄에 쓸 순서. frames가 비면 blocks로 채운다. */
-fun Post.displayFrames(): List<NoteFrame> =
-    frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }
-
-fun Post.frameChips(): List<FrameChip> = displayFrames().map { frame ->
-    when {
-        !frame.photoKey.isNullOrBlank() -> FrameChip(frame.id, "사진", isPhoto = true)
-        else -> {
-            val block = blockFor(frame)
-            FrameChip(
-                id = frame.id,
-                label = when {
-                    block == null -> "기록"
-                    block.unavailable -> "볼 수 없는 기록"
-                    else -> "@${block.keyword} ${block.title}".trim()
-                },
-                isPhoto = false,
-            )
-        }
-    }
+fun displayFrames(view: PostView, blocks: List<NoteBlock>): List<NoteFrame> {
+    val frames = view.post.frames.toNoteFrames()
+    return frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }
 }
 
-fun Post.blockFor(frame: NoteFrame): NoteBlock? =
-    frame.blockId?.let { id -> blocks.find { it.id == id } }
-        ?: blocks.find { it.id == frame.id }
+fun List<NoteBlock>.blockFor(frame: NoteFrame): NoteBlock? =
+    frame.blockId?.let { id -> find { it.id == id } }
+        ?: find { it.id == frame.id }

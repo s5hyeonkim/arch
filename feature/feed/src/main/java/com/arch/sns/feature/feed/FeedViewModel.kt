@@ -4,13 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arch.sns.core.data.ObserveFeedReadUseCase
 import com.arch.sns.core.data.ObserveFollowingIdsUseCase
-import com.arch.sns.core.data.ObserveProfileUseCase
 import com.arch.sns.core.data.PostRead
 import com.arch.sns.core.data.ToggleBookmarkUseCase
 import com.arch.sns.core.data.ToggleFollowUseCase
 import com.arch.sns.core.data.ToggleLikeUseCase
 import com.arch.sns.core.domain.model.Visibility
-import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.User
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -26,10 +24,7 @@ import kotlin.math.ln
 data class FeedCard(
     val read: PostRead,
     val followingAuthor: Boolean,
-) {
-    /** 카드 Compose가 아직 model [Post]를 받을 때. */
-    val post: Post get() = read.asModelPost()
-}
+)
 
 /** 공유 묶음 기록 카드(2026-11-14): 멤버가 쓴 새 기록. [handle]은 쓴 사람 아이디(못 읽으면 null). */
 data class SharedRecordCard(
@@ -52,8 +47,6 @@ sealed interface FeedUiState {
 class FeedViewModel(
     observeFeedRead: ObserveFeedReadUseCase,
     observeFollowingIds: ObserveFollowingIdsUseCase,
-    observeProfile: ObserveProfileUseCase,
-    meId: String,
     private val toggleLike: ToggleLikeUseCase,
     private val toggleBookmark: ToggleBookmarkUseCase,
     private val toggleFollow: ToggleFollowUseCase,
@@ -63,9 +56,8 @@ class FeedViewModel(
     val uiState: StateFlow<FeedUiState> = combine(
         observeFeedRead(),
         observeFollowingIds(),
-        observeProfile(meId),
         sharedCards.onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-    ) { reads, followingIds, profile, shared ->
+    ) { reads, followingIds, shared ->
         FeedUiState.Ready(
             cards = rankFeed(reads).map { read ->
                 FeedCard(read = read, followingAuthor = read.author.id in followingIds)

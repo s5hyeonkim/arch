@@ -5,7 +5,7 @@ initializeApp();
 export { createProfile } from "./profile.js";
 export { publishPost } from "./publishPost.js";
 export { deletePost } from "./deletePost.js";
-export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt, renameRecord, moveSameRecords } from "./blockOps.js";
+export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt, setPlanStatus, setSubtitle, renameRecord, moveSameRecords } from "./blockOps.js";
 export { importBlocks } from "./importBlocks.js";
 export { seedSamples } from "./sample.js";
 export { inviteToShare, respondShare, cancelShareInvite, setShareRole, removeShareMember, leaveShare, endShare } from "./share.js";
@@ -27,3 +27,4 @@ export {
 export { syncPostSearch, syncBlockSearch, syncLinkSearch } from "./searchSync.js";
 export { refreshExploreHot } from "./hot.js";
 export { searchPlace } from "./place.js";
+export { staticMap } from "./staticMap.js";

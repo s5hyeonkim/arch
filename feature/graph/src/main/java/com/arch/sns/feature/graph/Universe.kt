@@ -100,8 +100,9 @@ fun Universe(
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = GraphColors.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     // 메모 꼬리표 글자(2026-11-16): 타이틀은 매거진 세리프, 위 줄은 작은 산세리프.
-    val tagTitle = TextStyle(color = androidx.compose.ui.graphics.Color(0xFF1B1C1A), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
-    val tagSub = TextStyle(color = androidx.compose.ui.graphics.Color(0xFF6B6862), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    // 지도 위 종이 꼬리표는 늘 밝은 종이(테마와 무관).
+    val tagTitle = TextStyle(color = com.arch.sns.core.designsystem.ArchPaperLight.ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
+    val tagSub = TextStyle(color = com.arch.sns.core.designsystem.ArchPaperLight.sub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     val nameStyle = TextStyle(color = GraphColors.label.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     val tapHandler by rememberUpdatedState(onTap)
     val countsHandler by rememberUpdatedState(onCounts)
@@ -273,7 +274,7 @@ fun Universe(
                         quadraticTo(box.left, box.top, box.left + rr, box.top)
                         close()
                     }
-                    drawPath(paper, androidx.compose.ui.graphics.Color(0xFFFFFDF8))
+                    drawPath(paper, com.arch.sns.core.designsystem.ArchColors.tagCream)
                     // 위 테두리 분류 색 띠(4dp)
                     clipPath(paper) { drawRect(col, topLeft = box.topLeft, size = androidx.compose.ui.geometry.Size(box.width, 4 * d)) }
                     val fold = Path().apply {
@@ -282,7 +283,7 @@ fun Universe(
                         lineTo(box.right, box.top + k)
                         close()
                     }
-                    drawPath(fold, androidx.compose.ui.graphics.Color(0xFFE2DBCE))
+                    drawPath(fold, com.arch.sns.core.designsystem.ArchColors.tagFold)
                     // 위 줄: @분류 왼쪽, 언제 오른쪽
                     drawText(mk, topLeft = Offset(box.left + 11 * d, box.top + 8 * d))
                     drawText(mw, topLeft = Offset(box.right - k - 4 * d - mw.size.width, box.top + 8 * d))
@@ -294,6 +295,9 @@ fun Universe(
         // 블록
         val sz = kotlin.math.sqrt(s).coerceIn(0.6f, 1.6f)
         var shown = 0
+        // 이름표 후보(2026-11-17): 점을 다 그린 뒤 중요한 것부터 놓고, 먼저 놓인 이름과 겹치면 숨긴다(확대하면 더 보인다).
+        data class NameTag(val id: String, val o: Offset, val r: Float, val rank: Int, val links: Int)
+        val nameTags = ArrayList<NameTag>()
         for ((id, o) in pos) {
             if (o.x < -10 || o.x > w + 10 || o.y < -10 || o.y > h + 10) continue
             val b = graph.byId[id] ?: continue
@@ -308,14 +312,25 @@ fun Universe(
                 drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = o, radius = r * 3), r * 3, o)
             }
             drawCircle(col, r, o)
-            if (id !in tagged && (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core)))) {
-                // ×N은 쓰지 않는다(2026-11-16).
-                val text = measurer.measure(b.title.take(24), labelStyle)
-                val tl = Offset(o.x - text.size.width / 2f, o.y + r + 2 * density)
-                // 꼬리표와 겹치는 이름은 숨긴다.
-                val lr = androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(text.size.width.toFloat(), text.size.height.toFloat()))
-                if (tagRects.none { it.overlaps(lr) }) drawText(text, topLeft = tl)
+            if (id !in tagged && !dust && (level == Level.Close || (level == Level.Galaxy && (links >= 6 || id == highlight || core)))) {
+                // 차례: 보던 기록, 핵, 얕은 깊이, 링크 많은 순.
+                val depth = layout.blocks[id]?.depth ?: 0
+                nameTags += NameTag(id, o, r, when { id == highlight -> 0; core -> 1; else -> 2 + depth }, links)
             }
+        }
+        // 이름표: 서로 겹치지 않게(여백 3dp). ×N은 쓰지 않는다(2026-11-16).
+        val placedNames = ArrayList<androidx.compose.ui.geometry.Rect>()
+        val namePad = 3 * density
+        for (n in nameTags.sortedWith(compareBy<NameTag> { it.rank }.thenByDescending { it.links })) {
+            val b = graph.byId[n.id] ?: continue
+            val text = measurer.measure(b.title.take(24), labelStyle)
+            val tl = Offset(n.o.x - text.size.width / 2f, n.o.y + n.r + 2 * density)
+            val lr = androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(text.size.width.toFloat(), text.size.height.toFloat()))
+            val wide = lr.inflate(namePad)
+            // 꼬리표나 먼저 놓인 이름과 겹치면 숨긴다.
+            if (tagRects.any { it.overlaps(lr) } || placedNames.any { it.overlaps(wide) }) continue
+            placedNames += wide
+            drawText(text, topLeft = tl)
         }
         tagDraws.forEach { it() }
         // 멀리서는 은하 이름
