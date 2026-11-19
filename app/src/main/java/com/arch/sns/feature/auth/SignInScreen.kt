@@ -106,8 +106,9 @@ internal object Night {
     val gold = ArchColors.starGold
     val ink = ArchColors.starlight
     val sub = ArchColors.mist
-    val faint = Color(0x33E7ECF7)
-    val field = Color(0x14FFFFFF)
+    val faint = ArchColors.starFaint
+    val field = ArchColors.glass
+    // 로그인 입력 오류: 다크 종이 위험보다 조금 밝게(대비).
     val error = Color(0xFFFF9B8F)
     val accent = ArchColors.accent
     val accentInk = ArchColors.accentInk
@@ -115,8 +116,7 @@ internal object Night {
     val moonTop = ArchColors.accentLight
     val moonBottom = ArchColors.accent
     val glow = ArchColors.accentGlow
-    // 맞았을 때 초록(어두운 바탕에서 읽히는 연한 초록).
-    val okGreen = Color(0xFF8BE3B0)
+    val okGreen = ArchColors.ok
 }
 
 @Composable
@@ -493,7 +493,7 @@ private fun NightField(
     var shown by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
     val border by animateColorAsState(if (focused) Night.accent.copy(alpha = 0.75f) else Night.faint, label = "fieldBorder")
-    val ground by animateColorAsState(if (focused) Color(0x22FFFFFF) else Night.field, label = "fieldGround")
+    val ground by animateColorAsState(if (focused) ArchColors.glassFocus else Night.field, label = "fieldGround")
     BasicTextField(
         value = value,
         onValueChange = onValue,

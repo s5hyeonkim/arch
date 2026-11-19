@@ -30,7 +30,6 @@ internal object GraphDraftRules {
 
     private fun EditRow.hasContent(): Boolean = when (kind) {
         "parent", "block" -> targets.isNotEmpty() || text.isNotBlank()
-        "table" -> pairs.any { it.first.isNotBlank() || it.second.isNotBlank() }
         "place" -> text.isNotBlank() || place != null
         else -> text.isNotBlank()
     }
@@ -50,7 +49,6 @@ internal object GraphDraftRules {
             "percent" -> "백분율"
             "score" -> "점수($max)"
             "money" -> "통화(${GraphWire.moneyCodes.firstOrNull { it.first == code }?.second ?: "원"})"
-            "table" -> "테이블($rows*$cols)"
             "place" -> "장소"
             "date" -> "기간"
             // 체크(2026-11-13): 값은 늘 맞으니 키 이름만 확인하도록 글자로 넘긴다.
@@ -64,9 +62,6 @@ internal object GraphDraftRules {
                 val parts = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 if (parts.isEmpty()) "" else "[${parts.joinToString(", ")}]"
             }
-            "table" -> pairs
-                .filter { it.first.isNotBlank() || it.second.isNotBlank() }
-                .joinToString(", ") { (k, v) -> "${k.trim()}=(${v})" }
             "percent" -> text.trim().let { t ->
                 when {
                     t.isEmpty() -> ""

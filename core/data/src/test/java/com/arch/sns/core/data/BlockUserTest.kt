@@ -48,13 +48,13 @@ class BlockUserTest {
 
         repo.block("other")
 
-        assertTrue(repo.observeFeed().first().none { it.author.id == "other" })
-        assertNull(repo.observeProfile("other").first())
-        assertNull(repo.observePost("p-other").first())
-        val mine = repo.observePost("p-me").first()
+        assertTrue(repo.observeFeedRead().first().none { it.author.id == "other" })
+        assertNull(repo.observeProfileRead("other").first())
+        assertNull(repo.observePostRead("p-other").first())
+        val mine = repo.observePostRead("p-me").first()
         assertEquals(true, mine?.blocks?.single()?.unavailable)
         assertTrue(repo.observeComments("p-me").first().isEmpty())
-        assertEquals(0, mine?.commentCount)
+        assertEquals(0, mine?.view?.commentCount)
         assertTrue(store.current().follows.isEmpty())
         assertEquals(listOf("other"), repo.observeBlocked().first().map { it.id })
 
@@ -65,8 +65,8 @@ class BlockUserTest {
         assertTrue(store.current().follows.isEmpty())
 
         repo.unblock("other")
-        assertTrue(repo.observeFeed().first().any { it.author.id == "other" })
-        assertEquals("방문", repo.observePost("p-me").first()?.blocks?.single()?.keyword)
+        assertTrue(repo.observeFeedRead().first().any { it.author.id == "other" })
+        assertEquals("방문", repo.observePostRead("p-me").first()?.blocks?.single()?.keyword)
         assertEquals(1, repo.observeComments("p-me").first().size)
     }
 
@@ -106,10 +106,10 @@ class BlockUserTest {
             ),
         )
         val repo = SocialRepositoryImpl(store)
-        val mine = repo.observePost("p-me").first()
+        val mine = repo.observePostRead("p-me").first()
         assertEquals("방문", mine?.blocks?.single()?.keyword)
         assertEquals(false, mine?.blocks?.single()?.unavailable)
         assertEquals(1, repo.observeComments("p-me").first().size)
-        assertEquals("other", repo.observePost("p-other").first()?.author?.id)
+        assertEquals("other", repo.observePostRead("p-other").first()?.author?.id)
     }
 }

@@ -30,8 +30,14 @@ import kotlin.math.sin
 /** 원자 보기에서 누른 것. */
 sealed interface AtomTap {
     data object Core : AtomTap
+    /** 핵 꾹(2026-11-18): 상세가 아니라 메뉴. */
+    data object CoreLong : AtomTap
     data class Block(val id: String) : AtomTap
     data class Row(val index: Int) : AtomTap
+    /** 항목 꾹 → 값 편집(2026-11-18). */
+    data class RowLong(val index: Int) : AtomTap
+    /** 편집 중 우상 `-`로 칸 삭제(2026-11-18). */
+    data class RowDelete(val index: Int) : AtomTap
     /** 주소·장소 칸: 카카오맵으로(2026-11-11). */
     data class MapLink(val url: String) : AtomTap
 }
@@ -100,7 +106,7 @@ fun AtomView(
     androidx.compose.foundation.layout.Box(modifier) {
     Canvas(
         Modifier.matchParentSize().pointerInput(atom, editing, hideOthers) {
-            detectTapGestures { p ->
+            fun hit(p: Offset, long: Boolean): AtomTap? {
                 val g = geometry(size.width.toFloat(), size.height.toFloat(), atomT.value, density)
                 var best: AtomTap? = null
                 var bd = Float.MAX_VALUE
@@ -110,23 +116,34 @@ fun AtomView(
                 }
                 g.electrons.forEachIndexed { i, (o, _) ->
                     val e = atom.electrons[i]
+                    if (editing && e.row != null) {
+                        val badge = Offset(o.x + 10f * density, o.y - 10f * density)
+                        if (hypot(badge.x - p.x, badge.y - p.y) < 12f * density) {
+                            return AtomTap.RowDelete(e.row)
+                        }
+                    }
                     when {
                         editing && e.row != null -> consider(o, 20f, AtomTap.Row(e.row))
+                        !editing && e.row != null && long -> consider(o, 20f, AtomTap.RowLong(e.row))
                         !editing && e.isLink -> consider(o, 18f, AtomTap.Block(e.targets.first().id))
                         !editing && e.mapUrl != null -> consider(o, 18f, AtomTap.MapLink(e.mapUrl))
                     }
                 }
                 if (!editing) {
                     g.outer.forEachIndexed { i, o -> consider(o, 24f, AtomTap.Block(outers[i].block.id)) }
-                    consider(g.center, if (hasCover) 32f else 26f, AtomTap.Core)
+                    consider(g.center, if (hasCover) 32f else 26f, if (long) AtomTap.CoreLong else AtomTap.Core)
                 }
-                best?.let(tap)
+                return best
             }
+            detectTapGestures(
+                onLongPress = { p -> hit(p, long = true)?.let(tap) },
+                onTap = { p -> hit(p, long = false)?.let(tap) },
+            )
         },
     ) {
         val w = size.width
         val h = size.height
-        drawRect(Color(0xFF0B1020))
+        drawRect(com.arch.sns.core.designsystem.ArchColors.skyEdge)
         val g = geometry(w, h, atomT.value, density)
         val col = GraphColors.keyword(atom.core.keyword)
         val (cx, cy) = g.center
@@ -172,7 +189,11 @@ fun AtomView(
             // 링크 상대는 이름표가 비어 있을 수 있다(같은 묶음, 2026-11-12): 그때는 타이틀만.
             val rel = o.label.takeIf { it.isNotBlank() }?.let { measurer.measure(it, subStyle.copy(color = if (o.kind == OuterKind.Link || o.kind == OuterKind.Backlink) GraphColors.muted else oc, fontWeight = FontWeight.SemiBold)) }
             val relH = rel?.size?.height ?: 0
-            val name = measurer.measure(o.block.title.take(18), titleStyle)
+            // 링크·가리킴 타이틀은 그 기록 분류 색(2026-11-17).
+            val name = measurer.measure(
+                o.block.title.take(18),
+                if (o.kind == OuterKind.Link || o.kind == OuterKind.Backlink) titleStyle.copy(color = oc) else titleStyle,
+            )
             val ty = if (below) at.y + 10 * density else at.y - 10 * density - relH - name.size.height
             if (rel != null) drawText(rel, topLeft = Offset(at.x - rel.size.width / 2f, ty))
             drawText(name, topLeft = Offset(at.x - name.size.width / 2f, ty + relH))
@@ -184,12 +205,19 @@ fun AtomView(
         // 전자(칸)
         atom.electrons.forEachIndexed { i, e ->
             val (o, a) = g.electrons[i]
-            val vc = e.targets.firstOrNull()?.let { GraphColors.keyword(it.keyword) } ?: Color(0xFFF4F6FB)
+            val vc = e.targets.firstOrNull()?.let { GraphColors.keyword(it.keyword) } ?: GraphColors.label
             drawCircle(col.copy(alpha = 0.35f), 7 * density, o)
-            drawCircle(if (e.bad) Color(0xFFFF8A8A) else vc, (if (e.isLink) 3.6f else 3f) * density, o)
+            drawCircle(if (e.bad) StatusColors.dangerOnDark else vc, (if (e.isLink) 3.6f else 3f) * density, o)
             if (e.isLink || e.mapUrl != null) drawCircle(vc, 6 * density, o, style = Stroke(1f * density))
-            if (editing && e.row == activeRow) drawCircle(Color.White, 10 * density, o, style = Stroke(1.5f * density))
-            val k = measurer.measure("#${e.key}", keyStyle.copy(color = if (e.bad) Color(0xFFFF8A8A) else col))
+            if (editing && e.row == activeRow) drawCircle(GraphColors.label, 10 * density, o, style = Stroke(1.5f * density))
+            // 편집 중 우상 `-`(2026-11-18).
+            if (editing && e.row != null) {
+                val badge = Offset(o.x + 10f * density, o.y - 10f * density)
+                drawCircle(StatusColors.dangerOnDark, 7f * density, badge)
+                val minus = measurer.measure("−", keyStyle.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                drawText(minus, topLeft = Offset(badge.x - minus.size.width / 2f, badge.y - minus.size.height / 2f))
+            }
+            val k = measurer.measure("#${e.key}", keyStyle.copy(color = if (e.bad) StatusColors.dangerOnDark else col))
             val v = measurer.measure(clip16(e.text) + if (e.unverified) " (확인 안 됨)" else "", valStyle.copy(color = if (e.isLink || e.mapUrl != null) vc else GraphColors.label))
             val lx = o.x + cos(a) * 14 * density
             val ly = o.y + sin(a) * 14 * density - k.size.height / 2f

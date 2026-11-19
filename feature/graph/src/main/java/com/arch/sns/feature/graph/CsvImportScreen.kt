@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -178,17 +176,41 @@ fun CsvImportRoute(repository: GraphRepository, onBack: () -> Unit, onDone: (Str
         }
     }
     val openPicker = { pick.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/vnd.ms-excel", "application/octet-stream")) }
+    val loadBundled: (String) -> Unit = { key ->
+        scope.launch {
+            val read = withContext(Dispatchers.IO) { runCatching { readBundledSample(context, key) } }
+            read.onSuccess { (name, text) -> vm.load(name, text) }.onFailure { vm.failRead("예시 CSV를 열지 못했어요") }
+        }
+    }
     androidx.activity.compose.BackHandler(enabled = state.step == CsvStepKind.Preview) { vm.back() }
     CsvImportScreen(
         state = state,
         onBack = { if (state.step == CsvStepKind.Preview) vm.back() else if (state.step != CsvStepKind.Running) onBack() },
         onPick = openPicker,
         onSample = { saveSample.launch("아치_예시.csv") },
+        onBundled = loadBundled,
         onKind = vm::setKind,
         onStart = vm::start,
         onDone = { onDone(state.rootId) },
         onDismissError = vm::dismissError,
     )
+}
+
+/** 앱에 넣은 관심사 예시(`assets/samples/{key}.csv`, 2026-11-17). */
+private val BUNDLED_SAMPLES = listOf(
+    "travel" to "여행",
+    "food" to "맛집과 카페",
+    "baby" to "육아",
+    "book" to "독서",
+    "run" to "운동",
+    "home" to "살림",
+)
+
+private fun readBundledSample(context: android.content.Context, key: String): Pair<String, String> {
+    require(BUNDLED_SAMPLES.any { it.first == key }) { "bad_sample" }
+    val name = "$key.csv"
+    val text = context.assets.open("samples/$name").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    return name to text
 }
 
 /** 파일 이름과 글. UTF-8이 아니면 EUC-KR(엑셀 기본 저장)로 읽는다. 2MB까지. */
@@ -224,12 +246,16 @@ fun CsvImportScreen(
     onBack: () -> Unit,
     onPick: () -> Unit,
     onSample: () -> Unit,
+    /** 앱에 넣은 관심사 예시 CSV를 바로 미리보기로(2026-11-17). */
+    onBundled: (String) -> Unit = {},
     onKind: (String, CsvField) -> Unit,
     onStart: () -> Unit,
     onDone: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(Paper.bg).statusBarsPadding().navigationBarsPadding()) {
+    // 카메라 홀·상태바 뒤까지 종이색(2026-11-17).
+    LightPageHost(color = Paper.bg) {
+    Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp)) {
             if (state.step != CsvStepKind.Running) {
                 Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
@@ -242,7 +268,7 @@ fun CsvImportScreen(
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (state.step) {
-                    CsvStepKind.Guide -> CsvGuide()
+                    CsvStepKind.Guide -> CsvGuide(onBundled = onBundled)
                     CsvStepKind.Preview -> CsvPreviewBody(state, onKind)
                     CsvStepKind.Running -> CsvRunning(state)
                     CsvStepKind.Done -> CsvDone(state)
@@ -267,6 +293,7 @@ fun CsvImportScreen(
             }
         }
     }
+    }
     if (state.error != null && state.step != CsvStepKind.Done) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissError,
@@ -277,13 +304,35 @@ fun CsvImportScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CsvGuide() {
+private fun CsvGuide(onBundled: (String) -> Unit) {
     Text("CSV로 기록 한꺼번에 추가", color = Paper.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     Text(
         "엑셀이나 구글 시트에 정리해 둔 기록을 한 번에 넣어요. 첫 줄은 열 이름이에요. @를 붙인 열은 상위 → 하위 순서의 계층, 나머지 열은 맨 오른쪽 계층 기록의 항목이 돼요.",
         color = Paper.sub, fontSize = 14.sp, lineHeight = 21.sp,
     )
+    Card {
+        Text("관심사 예시", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text("앱에 넣어 둔 CSV예요. 누르면 바로 미리보기로 가요(파일 고르기 없이).", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BUNDLED_SAMPLES.forEach { (key, label) ->
+                Text(
+                    label,
+                    color = Paper.accentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Paper.accent.copy(alpha = 0.55f))
+                        .clickable { onBundled(key) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
     Card {
         Text("예시", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
@@ -303,11 +352,11 @@ private fun CsvGuide() {
     Card {
         GuideRow("@분류 열", "왼쪽이 상위, 오른쪽이 하위. 칸 값이 그 기록의 타이틀")
         GuideRow("항목 열", "@ 없는 열. 맨 오른쪽 계층 기록에 들어가요")
-        GuideRow("자료형", "열 이름 뒤에 :체크 :백분율 :숫자 :날짜 :리스트 :점수(5) :통화(원). 안 쓰면 값을 보고 정해요")
-        GuideRow("날짜 열", "이름이 '날짜'인 열은 기록 시간(2026-11-12)")
+        GuideRow("자료형", "열 이름 뒤에 :체크 :리스트 :단일 선택 :다중 선택 :점수(5) :통화(원). 미리보기에서 바꾸고, 다중 선택은 a; b 값을 옵션으로 모아요")
+        GuideRow("날짜 열", "이름이 '날짜'인 열은 언제(2026-11-12)")
         GuideRow("이미 있으면", "같은 상위 아래 같은 분류·타이틀이면 그 기록을 써요. 맨 아래 기록은 같은 기록으로 추가돼요")
         GuideRow("빈 칸", "@분류 칸이 비면 그 단계를 건너뛰어요. 항목 칸이 비면 그 항목만 빠져요")
-        GuideRow("다른 분류", "칸에 '@도시 부산'처럼 쓰면 그 칸만 다른 분류", last = true)
+        GuideRow("종류가 여럿", "맛집·숙박·명소처럼 같은 깊이면 @맛집,@숙박,@명소 열을 나누고, 줄마다 하나만 채워요", last = true)
     }
     Text(
         "엑셀은 'CSV UTF-8'로 저장하면 가장 좋아요(그냥 CSV도 읽어요). 사진과 기록 링크는 가져오지 않아요.",
@@ -386,7 +435,7 @@ private fun KindChip(f: CsvField, onPick: (CsvField) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.white).border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(999.dp))
+            Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.white).border(1.dp, Paper.border, RoundedCornerShape(999.dp))
                 .clickable { open = true }.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -462,7 +511,7 @@ private fun ProblemList(title: String, problems: List<CsvProblem>) {
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.white)
-            .border(1.dp, Color(0xFFE3E0DB), RoundedCornerShape(14.dp)).padding(14.dp),
+            .border(1.dp, Paper.border, RoundedCornerShape(14.dp)).padding(14.dp),
         content = content,
     )
 }
@@ -491,10 +540,10 @@ private fun WideButton(text: String, filled: Boolean, modifier: Modifier = Modif
     Box(
         modifier.height(50.dp).clip(RoundedCornerShape(12.dp))
             .background(if (!filled) Paper.white else if (enabled) Paper.accentInk else Paper.chip)
-            .border(1.dp, if (filled) Color.Transparent else Color(0xFFE3E0DB), RoundedCornerShape(12.dp))
+            .border(1.dp, if (filled) Color.Transparent else Paper.border, RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (!filled) Paper.ink else if (enabled) Color.White else Paper.sub, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = if (!filled) Paper.ink else if (enabled) Paper.white else Paper.sub, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }

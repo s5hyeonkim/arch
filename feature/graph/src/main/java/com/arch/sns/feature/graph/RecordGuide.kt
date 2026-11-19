@@ -68,7 +68,7 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "가격, 숙박비, 입장료처럼 통화로 적은 항목은 통계에서 쓴 돈으로 모두 더해져요. 박, 인원, 메뉴를 적어 두면 1박당 금액, 1인당 금액, 많이 먹은 메뉴도 보여요. 점수나 쪽수 같은 숫자 항목은 평균과 변화를 그래프로 볼 수 있어요.",
-                color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
+                color = Paper.faint, fontSize = 12.sp, lineHeight = 17.sp,
             )
 
             GuideHead(2, "기록 잇기: 상위와 기록 링크")
@@ -95,15 +95,15 @@ internal fun RecordGuideDialog(onClose: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "상위는 속하는 관계라서 하나만 고르고, 고르면 그 기록의 하위가 돼요. 기록 링크는 옆으로 가리키기만 해서 이름을 붙이고 여러 개 이을 수 있어요. 상위로 이은 기록끼리 하나의 기록 모음이 되고, 기록 링크는 기록 모음을 합치지 않아요. 다른 기록 모음의 기록을 가리키면 원자 보기에서만 이어져 보여요.",
-                color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
+                color = Paper.faint, fontSize = 12.sp, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(8.dp))
             CompareTable()
 
             GuideHead(3, "같은 기록과 날짜")
             Text(
-                "분류와 타이틀이 같은 기록을 다시 남기면 같은 기록으로 이어져 시간순으로 모이고, 통계가 생겨요. 그래서 날짜는 분류나 타이틀에 넣지 않는 게 좋아요. 언제 했는지는 기록 시간에 저절로 남고, 며칠에 걸친 일은 기간 항목에 적으면 돼요. 2025 서울과 2026 서울처럼 날짜가 서로 다른 것을 가르는 이름일 때만 타이틀에 넣어요.",
-                color = Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp,
+                "분류와 타이틀이 같은 기록을 다시 남기면 같은 기록으로 이어져 시간순으로 모이고, 통계가 생겨요. 그래서 날짜는 분류나 타이틀에 넣지 않는 게 좋아요. 날짜와 시각은 '언제'에 남기고, 며칠에 걸친 일은 기간 항목에 적으면 돼요. 2025 서울과 2026 서울처럼 날짜가 서로 다른 것을 가르는 이름일 때만 타이틀에 넣어요.",
+                color = Paper.faint, fontSize = 12.sp, lineHeight = 17.sp,
             )
             Spacer(Modifier.height(16.dp))
             Box(
@@ -125,7 +125,7 @@ private fun GuideHead(n: Int, title: String) {
     }
 }
 
-private val GUIDE_LINE = Color(0xFFE3E0DB)
+private val GUIDE_LINE = Paper.border
 
 /** 종류별 항목 예(2026-11-11). 이름 · 자료형을 짧게. */
 private val KEY_ROWS = listOf(
@@ -152,7 +152,7 @@ private fun KeyTable() {
                     keys.forEach { k ->
                         val name = k.substringBefore(" · ")
                         val type = k.substringAfter(" · ")
-                        Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF4F2EE)).padding(horizontal = 6.dp, vertical = 3.dp)) {
+                        Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Paper.chip).padding(horizontal = 6.dp, vertical = 3.dp)) {
                             Text("#$name", color = Paper.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             Text(" $type", color = Paper.sub, fontSize = 10.5.sp)
                         }
@@ -162,7 +162,7 @@ private fun KeyTable() {
         }
     }
 }
-private val LINK_INK = Color(0xFF3F7FA6)
+private val LINK_INK get() = Paper.accentInk
 
 /** 상위와 기록 링크 비교(2026-11-11). */
 private val COMPARE_ROWS = listOf(
@@ -187,7 +187,7 @@ private fun CompareTable() {
 @Composable
 private fun CompareRow(label: String, parent: String, link: String, head: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().background(if (head) Color(0xFFF4F2EE) else Color.Transparent).padding(horizontal = 10.dp, vertical = 7.dp),
+        Modifier.fillMaxWidth().background(if (head) Paper.chip else Color.Transparent).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(label, color = Paper.sub, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.width(62.dp))
@@ -211,11 +211,11 @@ private fun GuideTable() {
 @Composable
 private fun GuideRow(name: String, meaning: String, example: String, head: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().background(if (head) Color(0xFFF4F2EE) else Color.Transparent).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(if (head) Paper.chip else Color.Transparent).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(name, color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(62.dp))
-        Text(meaning, color = if (head) Paper.ink else Color(0xFF5C5953), fontSize = 12.sp, lineHeight = 17.sp, fontWeight = if (head) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        Text(meaning, color = if (head) Paper.ink else Paper.faint, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = if (head) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Text(example, color = Paper.ink, fontSize = 12.sp, lineHeight = 17.sp, fontWeight = if (head) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.width(72.dp))
     }
@@ -228,6 +228,6 @@ private fun ChainChip(text: String, strong: Boolean = false) {
         color = if (strong) Paper.accentInk else Paper.ink,
         fontSize = 12.sp,
         fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(if (strong) Color(0xFFEEF4F8) else Paper.chip).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(if (strong) Paper.accentSoft else Paper.chip).padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }

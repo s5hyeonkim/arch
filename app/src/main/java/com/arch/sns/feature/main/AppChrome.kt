@@ -99,7 +99,7 @@ fun AppTopBar(
                 }
             } else if (onFeed != null) {
                 ChromeButton(onClick = onFeed, description = "피드") {
-                    AssetIcon("ic_nav_feed.svg", 15.75.dp, 14.dp, contentDescription = null)
+                    AssetIcon("ic_nav_feed.svg", 15.75.dp, 14.dp, contentDescription = null, tint = colors.onSurface)
                 }
             } else BellButton(onNotifications, hasUnread && !com.arch.sns.feature.notifications.COMING_SOON)
         }
@@ -199,7 +199,7 @@ private fun BellButton(onNotifications: () -> Unit, hasUnread: Boolean) {
     val colors = MaterialTheme.colorScheme
     ChromeButton(onClick = onNotifications, description = if (hasUnread) "알림, 새 알림 있음" else "알림") {
                 Box {
-                    AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null)
+                    AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null, tint = colors.onSurface)
                     // 안 읽은 알림 점: 종 오른쪽 위, 좋아요와 같은 빨강. 바탕색 테두리로 종과 떼어 보이게.
                     if (hasUnread) {
                         Box(

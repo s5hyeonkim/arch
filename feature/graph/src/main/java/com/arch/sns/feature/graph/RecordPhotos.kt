@@ -70,7 +70,7 @@ internal fun PhotoRow(photos: List<PhotoSlot>, vm: RecordForm, error: String?) {
             if (room > 0) {
                 Box(
                     Modifier.size(TILE).clip(RoundedCornerShape(10.dp)).background(Paper.bg)
-                        .border(1.dp, Color(0xFFD9D5CF), RoundedCornerShape(10.dp))
+                        .border(1.dp, Paper.boxLine, RoundedCornerShape(10.dp))
                         .clickable {
                             val req = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
                             if (room > 1) many.launch(req) else one.launch(req)
@@ -121,39 +121,3 @@ private fun PhotoTile(p: PhotoSlot, cover: Boolean, vm: RecordForm) {
     }
 }
 
-/** 기록 시트의 사진 줄(2026-11-10): 작은 사진 3장까지 가로로, 첫 장에 "대표". 누르면 원본을 크게 본다. */
-@Composable
-internal fun SheetPhotos(block: com.arch.sns.core.domain.graph.GraphBlock) {
-    var open by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        block.photos.forEachIndexed { i, path ->
-            Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable { open = path }) {
-                RemoteImage(if (path.startsWith("users/")) GraphWire.thumbOf(path) else path, Modifier.fillMaxSize(), contentDescription = if (i == 0) "대표 사진" else "사진 ${i + 1}")
-                if (i == 0) {
-                    Text(
-                        "대표",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xCC18181B)).padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-            }
-        }
-        // 3장보다 적으면 빈 자리를 채워 크기를 맞춘다.
-        repeat(GraphWire.MAX_PHOTOS - block.photos.size) { Box(Modifier.weight(1f)) }
-    }
-    open?.let { path ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { open = null }) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.Black).clickable { open = null }) {
-                RemoteImage(
-                    path,
-                    Modifier.fillMaxWidth().aspectRatio(0.8f),
-                    contentDescription = block.title,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                )
-            }
-        }
-    }
-}

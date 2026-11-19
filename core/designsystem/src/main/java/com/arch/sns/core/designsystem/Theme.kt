@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.text.TextStyle
 
 private val PowderShapes = Shapes(
@@ -19,10 +20,13 @@ private val PowderShapes = Shapes(
 
 @Composable
 fun ArchTheme(
-    // 다크 모드는 첫 출시 뒤에 켠다(명세 결정). 그때 isSystemInDarkTheme()로 바꾼다.
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    val paper = if (darkTheme) ArchPaperDark else ArchPaperLight
+    // 생성자·비컴포즈에서도 ArchPaper.* 로 읽게 맞춤. Compose는 LocalArchPaper.
+    SideEffect { ArchPaper.dark = darkTheme }
+    ArchPaper.dark = darkTheme
     MaterialTheme(
         colorScheme = if (darkTheme) PowderDark else PowderLight,
         typography = PowderTypography,
@@ -31,6 +35,7 @@ fun ArchTheme(
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle(fontFamily = SansFamily),
             LocalArchSpacing provides ArchSpacing(),
+            LocalArchPaper provides paper,
             LocalReactionColors provides ReactionColors(),
         ) {
             content()

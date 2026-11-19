@@ -1,5 +1,6 @@
 package com.arch.sns.feature.main
 
+import androidx.compose.runtime.LaunchedEffect
 import com.arch.sns.core.data.toTemplateFields
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -43,8 +45,13 @@ import com.arch.sns.feature.search.SearchRoute
 
 private object Destinations {
     /** 새 블록 만들기(연결 화면 +, 하위 블록 추가, 내 블록 +). parent가 있으면 하위 블록. */
-    const val NewBlock = "block/new?parent={parent}&same={same}&title={title}&keyword={keyword}"
-    fun newBlock(parent: String? = null) = if (parent == null) "block/new" else "block/new?parent=$parent"
+    const val NewBlock = "block/new?parent={parent}&same={same}&title={title}&keyword={keyword}&at={at}"
+    fun newBlock(parent: String? = null, title: String? = null, keyword: String? = null, at: Long? = null) = buildList {
+        parent?.let { add("parent=$it") }
+        at?.let { add("at=$it") }
+        title?.let { add("title=" + android.net.Uri.encode(it)) }
+        keyword?.let { add("keyword=" + android.net.Uri.encode(it)) }
+    }.let { if (it.isEmpty()) "block/new" else "block/new?" + it.joinToString("&") }
     /** 입력줄에서(2026-11-15): [same]이면 그 기록의 같은 기록 추가, [title]이면 타이틀을 적어 둔 새 기록. */
     fun newRecord(same: String?, title: String?, keyword: String? = null) = buildList {
         same?.let { add("same=" + android.net.Uri.encode(it)) }
@@ -86,6 +93,9 @@ fun MainScreen(
     modifier: Modifier = Modifier,
 ) {
     val navController = rememberNavController()
+    // 다른 앱에서 공유 받으면(2026-11-18) 새 기록 화면을 연다. 채우기는 새 기록 화면이 IncomingShare에서 꺼내 한다.
+    val incoming by com.arch.sns.feature.graph.IncomingShare.pending.collectAsState()
+    LaunchedEffect(incoming) { if (incoming != null) navController.navigate(Destinations.newBlock()) }
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val tab = AppTab.entries.find { it.route == route }
@@ -105,6 +115,8 @@ fun MainScreen(
         }
     }
     ProvideEditorialImages {
+        // 바로 뜨는 알림(발행 완료!·실패)은 모든 화면 위에(2026-11-17).
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = modifier,
             containerColor = MaterialTheme.colorScheme.background,
@@ -177,7 +189,7 @@ fun MainScreen(
                 modifier = Modifier.padding(padding),
             ) {
                 composable(Destinations.Graph) { entry ->
-                    val me by remember(graph) { graph.observeProfile(graph.currentUserId) }.collectAsState(initial = null)
+                    val me by remember(graph) { graph.observeProfileRead(graph.currentUserId) }.collectAsState(initial = null)
                     val focusBlock by entry.savedStateHandle.getStateFlow<String?>("focusBlock", null).collectAsState()
                     val focusGroup by entry.savedStateHandle.getStateFlow<String?>("focusGroup", null).collectAsState()
                     com.arch.sns.feature.graph.GraphRoute(
@@ -186,6 +198,8 @@ fun MainScreen(
                         author = me?.user?.handle.orEmpty(),
                         onNewBlock = { parent -> navController.navigate(Destinations.newBlock(parent)) },
                         onNewRecord = { same, title -> navController.navigate(Destinations.newRecord(same, title)) },
+                        onNewChild = { parent, title, keyword -> navController.navigate(Destinations.newBlock(parent, title, keyword)) },
+                        onNewAt = { parent, at -> navController.navigate(Destinations.newBlock(parent, at = at)) },
                         onNewKeyword = { kw -> navController.navigate(Destinations.newRecord(null, null, kw)) },
                         focusRequest = focusBlock,
                         onFocusConsumed = { entry.savedStateHandle["focusBlock"] = null },
@@ -225,6 +239,11 @@ fun MainScreen(
                             nullable = true
                             defaultValue = null
                         },
+                        androidx.navigation.navArgument("at") {
+                            type = androidx.navigation.NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
                     ),
                 ) { entry ->
                     com.arch.sns.feature.graph.NewBlockRoute(
@@ -234,6 +253,7 @@ fun MainScreen(
                         sameAs = entry.arguments?.getString("same"),
                         title = entry.arguments?.getString("title"),
                         keyword = entry.arguments?.getString("keyword"),
+                        at = entry.arguments?.getString("at")?.toLongOrNull(),
                         onBack = { navController.popBackStack() },
                         onCreated = { id ->
                             // 연결 화면에서 열었으면 돌아가 그 블록을 원자 보기로.
@@ -436,6 +456,9 @@ fun MainScreen(
                 }
             }
             }
+        }
+        com.arch.sns.feature.graph.ServerNoticeHost(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+        com.arch.sns.CrashReport()
         }
     }
 }

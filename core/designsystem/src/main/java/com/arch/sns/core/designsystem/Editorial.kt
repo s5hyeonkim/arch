@@ -55,7 +55,8 @@ fun AssetIcon(
     height: Dp,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    tint: Color? = null,
+    /** null이면 테마 글자색(다크에서 검은 SVG가 안 보이는 문제, 2026-11-18). */
+    tint: Color? = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
 ) {
     val context = LocalContext.current
     AsyncImage(
@@ -66,7 +67,7 @@ fun AssetIcon(
         contentDescription = contentDescription,
         modifier = modifier.size(width, height),
         contentScale = ContentScale.Fit,
-        colorFilter = tint?.let(ColorFilter::tint),
+        colorFilter = ColorFilter.tint(tint ?: androidx.compose.material3.MaterialTheme.colorScheme.onSurface),
     )
 }
 

@@ -1,0 +1,384 @@
+package com.arch.sns.feature.graph
+
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+
+/** 연결 화면 박스 안 띠·안내·알림(2026-11-16). */
+@Composable
+internal fun BoxScope.GraphBoxOverlays(
+    state: GraphUiState,
+    vm: GraphViewModel,
+    atom: Atom?,
+    typing: Boolean,
+    cardH: Int,
+    context: Context,
+    onRequestFitPending: () -> Unit,
+) {
+        // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
+        if (atom == null && state.edit == null) {
+            state.invites.firstOrNull()?.let { inv ->
+                InviteBanner(
+                    inv, more = state.invites.size - 1, busy = state.shareBusy,
+                    onAccept = { vm.respondInvite(inv.rootId, true) },
+                    onDecline = { vm.respondInvite(inv.rootId, false) },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 64.dp).fillMaxWidth(),
+                )
+            }
+        }
+        // 보기 버튼(2026-11-15 다시): 배경 없는 작은 아이콘을 가로로, 오른쪽 위. 우주 보기는 기록 모음 버튼과 같은 줄,
+        // 원자 보기는 카드 바로 아래 오른쪽. 켜진 것은 하늘색 아이콘 + 아래 작은 점.
+        // 길 찾기는 자기 버튼을 쓴다(2026-11-16). 이 줄은 전체 지도와 원자 보기에서만.
+        val showControls = !typing && state.edit == null && state.graph.blocks.isNotEmpty() && !state.loading && (state.mapOpen || atom != null)
+        if (showControls) {
+            val density = LocalDensity.current
+            val topPad = if (atom != null) with(density) { cardH.toDp() } + 12.dp + 4.dp else 12.dp
+            // 길 찾기와 같은 오른쪽 여백·간격(GraphScreen LocalPathSpec, 2026-11-17).
+            val chromePad = pathSpecOrCompute().chromePad
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(top = topPad, end = chromePad.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 전체 지도(2026-11-16): 켜진 지도 버튼을 누르면 길 찾기로. 아래 점 없음(2026-11-18).
+                val mapDots = atom != null
+                if (atom == null && state.mapOpen) ViewButton(GraphIcons.Map, "길 찾기로", true, { vm.pathBack() }, showDot = false)
+                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate, showDot = mapDots)
+                if (atom != null) {
+                    ViewButton(GraphIcons.Eye, if (state.hideOthers) "연관 기록 켜기" else "연관 기록 끄기", state.hideOthers, vm::toggleHide)
+                }
+                // 전체 화면(2026-11-10): 켜면 상단 바까지 가리고(우주 보기면 전체를 맞춰 보임), 다시 누르면 상단 바가 돌아온다.
+                ViewButton(if (state.immersive) GraphIcons.Shrink else GraphIcons.Fit, if (state.immersive) "전체 화면 끄기" else "전체 화면", state.immersive, {
+                    if (!state.immersive && atom == null) onRequestFitPending()
+                    vm.toggleImmersive()
+                }, showDot = mapDots)
+            }
+        }
+        // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
+        // 계정마다 한 번(2026-11-12): 예시 맨 위 기록 id로 기억한다.
+        // 관심사 묻기(2026-11-16): 기록이 하나도 없는 새 계정에 한 번. 고르면 그 예시를 넣고, 아래 예시 안내가 뜬다.
+        val uid = state.myUid
+        var asked by remember(uid) { mutableStateOf(uid.isEmpty() || interestAsked(context, uid)) }
+        if (!asked && !state.loading && state.graph.blocks.isEmpty()) {
+            InterestPicker(
+                busy = state.seeding,
+                onPick = { sets -> vm.seedSamples(sets) { markInterestAsked(context, uid); asked = true } },
+                onSkip = { markInterestAsked(context, uid); asked = true },
+            )
+        }
+        val root = if (!state.loading) sampleRoot(state.graph, state.sampleFirst) else null
+        var introSeen by remember(root?.id) { mutableStateOf(root?.let { sampleIntroSeen(context, it.id) } ?: true) }
+        val sample = root?.takeIf { !introSeen && state.focus == null && state.edit == null }
+        if (sample != null) {
+            SampleIntro(
+                sample,
+                onShow = { markSampleIntroSeen(context, sample.id); introSeen = true; vm.open(sample.id) },
+                onSkip = { markSampleIntroSeen(context, sample.id); introSeen = true },
+            )
+        }
+        state.alert?.let { msg ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = vm::dismissAlert,
+                title = { Text("저장하지 못했어요", fontSize = 15.sp) },
+                text = { Text(msg, fontSize = 13.sp) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
+            )
+        }
+        state.editTime?.let { id ->
+            state.graph.byId[id]?.let { b -> RecordTimeDialog(b, state.graph, onCancel = vm::cancelTime, onSave = { at -> vm.saveTime(id, at) }) }
+        }
+        // 공유 시트(2026-11-13)
+        state.shareSheet?.let { rootId ->
+            ShareSheet(
+                rootId = rootId,
+                state = state,
+                actions = ShareActions(
+                    close = vm::closeShare,
+                    clearInviteNote = vm::clearInviteNote,
+                    invite = vm::invite,
+                    setRole = vm::setShareRole,
+                    cancelInvite = vm::cancelInvite,
+                    endShare = vm::endShare,
+                    leaveShare = vm::leaveShare,
+                    removeMember = vm::removeMember,
+                ),
+            )
+        }
+        state.confirmDelete?.let { id ->
+            state.graph.byId[id]?.let { b ->
+                // 고른 회차(또는 모두) 중 하위가 하나라도 있으면 하위까지 버튼(2026-11-17).
+                val canTree = b.mine && state.graph.sameRecords(b).ifEmpty { listOf(b) }.any { !state.graph.children[it.id].isNullOrEmpty() }
+                DeleteDialog(
+                    b, state.graph,
+                    onCancel = vm::cancelDelete,
+                    onDelete = vm::deleteBlock,
+                    onDeleteTree = if (canTree) vm::deleteTree else null,
+                )
+            }
+        }
+        // 지우기 알림(2026-11-16): 입력줄 위. 지우는 중은 0.7초가 지나도 안 끝났을 때만 보인다(금방 끝나면 완료만).
+        state.deleteNote?.let { note -> DeleteNoteBar(note, vm::deleteNoteShown, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp)) }
+        state.toast?.let {
+            Text(
+                it,
+                color = Paper.onInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                // 서버 알림 pill과 같은 모양(2026-11-18): 그림자, 좌우 16·위아래 10.
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (state.mapOpen) 84.dp else 56.dp)
+                    .shadow(8.dp, RoundedCornerShape(999.dp)).clip(RoundedCornerShape(999.dp)).background(Paper.ink).padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+}
+
+/** 통계·상세·편집 시트(2026-11-16). */
+/**
+ * 기록 상세 본문(2026-11-17). 절반 시트·전체 페이지·태블릿 옆 칸이 같이 쓴다.
+ * [embedFullEdit]: 편집을 처음부터 전체 페이지로(옆 칸·페이지에서 true).
+ */
+@Composable
+internal fun GraphRecordDetail(
+    state: GraphUiState,
+    block: com.arch.sns.core.domain.graph.GraphBlock,
+    author: String,
+    uriHandler: UriHandler,
+    vm: GraphViewModel,
+    onClose: () -> Unit,
+    embedFullEdit: Boolean = false,
+) {
+    DetailSheet(
+        graph = state.graph,
+        block = block,
+        // 크레딧은 남의 기록이거나 공유 모음 안일 때만(2026-11-18). 혼자 쓰는 메모에서는 늘 나라서 뺀다.
+        author = state.writerOf(block)?.let { "@$it" }
+            ?: author.takeIf { generateSequence(block) { state.graph.parentOf(it) }.last().shareId != null },
+        onClose = onClose,
+        onEdit = if (!state.canEdit(block)) null else ({
+            // 상세는 남기고 편집만 올림. 취소·저장 뒤 상세로(2026-11-19).
+            vm.startEdit(full = embedFullEdit, blockId = block.id)
+        }),
+        onDelete = if (!state.canEdit(block)) null else ({
+            vm.closeSheet(); vm.askDelete(block.id)
+        }),
+        onShare = if (state.graph.parentOf(block) == null && (block.shareId != null || !state.graph.children[block.id].isNullOrEmpty()))
+            ({ vm.closeSheet(); vm.openShare(block.shareId ?: block.id) }) else null,
+        onGo = { id ->
+            vm.closeSheet()
+            // 상위 머리글이면 트리 점프, 하위·링크는 들어가기(스택)(2026-11-19).
+            val parentId = state.graph.parentOf(block)?.let { state.graph.repOf(it.id) }
+            if (parentId != null && state.graph.repOf(id) == parentId) vm.jump(id) else vm.go(id)
+        },
+        onPick = { id -> vm.pickInstance(id); vm.openSheet(id) },
+        onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+        onFlip = { id -> vm.openSheet(id) },
+        // 다른 SNS로 공유는 내 기록만. 밖으로 나가는 결과물이라 카드에는 늘 크레딧.
+        shareCredit = if (block.mine) author else null,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GraphHostSheets(
+    state: GraphUiState,
+    vm: GraphViewModel,
+    author: String,
+    uriHandler: UriHandler,
+    /** 태블릿 두 칸: 상세는 GraphScreen 옆 칸. 여기선 시트·페이지를 열지 않는다(2026-11-17). */
+    sheetSideBySide: Boolean = false,
+) {
+
+    // 통계 페이지(2026-11-11): 전체 화면 창. 기록을 누르면 닫고 그 기록의 원자 보기.
+    state.stats?.let { (id, scope) ->
+        state.graph.byId[id]?.let { b ->
+            // 길 찾기 통계(2026-11-16, 5단계): 이 기록과 하위 기록 두 탭. 예전 통계 화면은 쓰지 않는다.
+            PathStatsScreen(state.graph, b, kids = scope == com.arch.sns.core.domain.graph.StatsScope.Children, onClose = vm::closeStats)
+        } ?: LaunchedEffect(id) { vm.closeStats() }
+    }
+
+    // 기록 상세: 기본은 **전체 페이지**(2026-11-18). 절반 시트는 page=false로 열 때만(엿보기).
+    // 태블릿 두 칸이면 옆 칸만(시트 없음).
+    val sheetBlock = state.sheet?.let { state.graph.byId[it] }
+    val detailPage = state.sheetPage
+    // 편집 중에는 상세를 가린다(시트 id는 남겨 닫으면 다시 보임, 2026-11-19).
+    if (sheetBlock != null && !sheetSideBySide && state.edit == null) {
+        val detailBody = @Composable {
+            GraphRecordDetail(
+                state = state,
+                block = sheetBlock,
+                author = author,
+                uriHandler = uriHandler,
+                vm = vm,
+                onClose = vm::closeSheet,
+                embedFullEdit = detailPage,
+            )
+        }
+        AnimatedVisibility(
+            visible = detailPage,
+            enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(240)) { it / 3 } + fadeOut(tween(160)),
+        ) {
+            // 엿보기에서 올린 전체면 뒤로 가기 → 절반(2026-11-19).
+            BackHandler {
+                if (state.sheetFromPeek) vm.setSheetPage(false) else vm.closeSheet()
+            }
+            // 카메라 홀·상태바 뒤까지 종이색(2026-11-17).
+            LightPageHost(color = Paper.white, zIndex = 24f) { detailBody() }
+        }
+        if (!detailPage) {
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = false,
+                confirmValueChange = { next ->
+                    if (next == SheetValue.Expanded) {
+                        vm.setSheetPage(true)
+                        false
+                    } else true
+                },
+            )
+            ModalBottomSheet(
+                onDismissRequest = vm::closeSheet,
+                sheetState = sheetState,
+                containerColor = Paper.white,
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                scrimColor = Color.Black.copy(alpha = 0.25f),
+                // 절반=엿보기임을 드러냄(2026-11-19). 위로 올리면 Expanded → 전체 페이지.
+                dragHandle = {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Paper.line)
+                                .padding(horizontal = 18.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            "엿보기 · 위로 올리면 전체",
+                            color = Paper.sub,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                },
+            ) { detailBody() }
+        }
+    }
+
+    // 자료형 관리(꾹 메뉴 설정, 2026-11-19): 목록 전체 화면이 입구. 추가는 관리 안 +.
+    val fieldsBlock = state.fields?.let { state.graph.byId[it] }
+    if (fieldsBlock != null) {
+        AnimatedVisibility(
+            visible = state.fieldsPage,
+            enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(240)) { it / 3 } + fadeOut(tween(160)),
+        ) {
+            BackHandler { vm.closeFields() }
+            LightPageHost(color = Paper.bg, zIndex = 25f, ime = true) { FieldManagePage(fieldsBlock, state, vm) }
+        }
+        // 예전 입구(추가 시트 먼저) 호환: fieldsPage=false면 추가만.
+        if (!state.fieldsPage) {
+            ModalBottomSheet(
+                onDismissRequest = vm::closeFields,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Paper.bg,
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                scrimColor = Color.Black.copy(alpha = 0.3f),
+            ) {
+                FieldEditor(
+                    graph = state.graph,
+                    keyword = fieldsBlock.keyword,
+                    onManage = { vm.setFieldsPage(true) },
+                    onClose = vm::closeFields,
+                    onSubmit = { def -> vm.addField(fieldsBlock.id, def) },
+                )
+            }
+        }
+    }
+
+    // 편집: 절반 시트. 위로 올리면 페이지. full로 시작하면 처음부터 페이지(2026-11-17).
+    val draft = state.edit
+    if (draft != null) {
+        val editActions = EditActions(
+            discard = vm::discardEdit,
+            save = vm::save,
+            cancelSame = vm::cancelSame,
+            saveSame = vm::saveSame,
+            askTime = vm::askTime,
+            setPlanStatus = { vm.setPlanStatus(it) },
+            setSubtitle = vm::setSubtitle,
+            form = vm.form,
+        )
+        AnimatedVisibility(
+            visible = draft.full,
+            enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(240)) { it / 3 } + fadeOut(tween(160)),
+        ) {
+            // 절반에서 올린 편집이면 뒤로 → 절반(2026-11-19).
+            BackHandler {
+                if (!draft.openedAsFull) vm.setFull(false) else vm.discardEdit()
+            }
+            // 카메라 홀·상태바 뒤까지 종이색 + 어두운 아이콘(2026-11-17).
+            LightPageHost(color = Paper.bg, zIndex = 26f, ime = true) {
+                EditorContent(draft = draft, graph = state.graph, actions = editActions)
+            }
+        }
+        if (!draft.full) {
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = false,
+                confirmValueChange = { next ->
+                    if (next == SheetValue.Expanded) {
+                        vm.setFull(true)
+                        false
+                    } else true
+                },
+            )
+            ModalBottomSheet(
+                onDismissRequest = { vm.discardEdit() },
+                sheetState = sheetState,
+                containerColor = Paper.bg,
+                scrimColor = Color.Transparent,
+            ) {
+                EditorContent(draft = draft, graph = state.graph, actions = editActions)
+            }
+        }
+    }
+}

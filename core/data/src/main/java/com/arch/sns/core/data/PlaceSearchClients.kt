@@ -34,6 +34,18 @@ class CallablePlaceSearch(private val functions: FirebaseFunctions) : PlaceSearc
         PlaceSearchResult.Failed("place_unavailable")
     }
 
+    override suspend fun staticMap(markers: List<Pair<Double, Double>>, width: Int, height: Int): ByteArray? = try {
+        val data = mapOf(
+            "markers" to markers.take(5).map { (x, y) -> mapOf("x" to x, "y" to y) },
+            "width" to width,
+            "height" to height,
+        )
+        val raw = functions.getHttpsCallable("staticMap").call(data).await().data as? Map<*, *>
+        (raw?.get("png") as? String)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun Map<*, *>.toPlace(): FieldValue.Place? {
         val id = this["id"] as? String ?: return null
         val name = this["name"] as? String ?: return null

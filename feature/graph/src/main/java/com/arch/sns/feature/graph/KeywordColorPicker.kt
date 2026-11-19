@@ -48,7 +48,7 @@ internal fun KeywordSwatches(selected: Int, onPick: (Int) -> Unit, modifier: Mod
                             .clip(CircleShape)
                             .background(GraphColors.swatch(i))
                             // 밝은 파스텔이라 흰 바탕에서 보이게 옅은 테두리(2026-11-10).
-                            .border(1.dp, Color(0x1F000000), CircleShape)
+                            .border(1.dp, Paper.border, CircleShape)
                             .clickable { onPick(i) }
                             .semantics { contentDescription = KeywordColors.NAMES[i]; this.selected = on },
                         contentAlignment = Alignment.Center,

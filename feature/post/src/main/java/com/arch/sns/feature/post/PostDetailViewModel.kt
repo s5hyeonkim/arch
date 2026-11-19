@@ -20,7 +20,6 @@ import com.arch.sns.core.domain.rules.takeCodePoints
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.FieldForm
 import com.arch.sns.core.model.NoteBlock
-import com.arch.sns.core.model.Post
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportTargetKind
 import com.arch.sns.core.model.User
@@ -52,11 +51,7 @@ sealed interface PostDetailUiState {
         val reportTarget: ReportTarget? = null,
         val appealTarget: ReportTarget? = null,
         val errorMessage: String? = null,
-    ) : PostDetailUiState {
-        /** 장·반응 줄 등 아직 model [Post]를 받는 UI용 투영. */
-        val post: Post
-            get() = PostRead(view, author, blocks).asModelPost()
-    }
+    ) : PostDetailUiState
 
     data object Missing : PostDetailUiState
 
@@ -226,8 +221,7 @@ class PostDetailViewModel(
             ui.reported && read == null -> PostDetailUiState.Reported
             read == null -> PostDetailUiState.Missing
             else -> {
-                val model = read.asModelPost()
-                val max = model.displayFrames().lastIndex.coerceAtLeast(0)
+                val max = displayFrames(read.view, read.blocks).lastIndex.coerceAtLeast(0)
                 PostDetailUiState.Ready(
                     view = read.view,
                     author = read.author,
@@ -322,9 +316,10 @@ class PostDetailViewModel(
     }
 
     private fun openBodyLink(blockId: String) {
-        val post = latestRead?.asModelPost() ?: return
-        val index = post.displayFrames().indexOfFirst { frame ->
-            frame.blockId == blockId || frame.id == blockId || post.blockFor(frame)?.id == blockId
+        val read = latestRead ?: return
+        val frames = displayFrames(read.view, read.blocks)
+        val index = frames.indexOfFirst { frame ->
+            frame.blockId == blockId || frame.id == blockId || read.blocks.blockFor(frame)?.id == blockId
         }
         if (index >= 0) frameIndex.value = index
     }
