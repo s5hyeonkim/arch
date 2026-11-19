@@ -83,6 +83,7 @@
 | `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview?, subtree? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. `subtree`(2026-11-16)면 올라가지 않고 coreId와 그 아래만(공유 묶음 주인이면 멤버 기록까지, 공유 자체는 맨 위를 지울 때만 없앰). 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
 | `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
+| `staticMap` | 장소 보기 (동네 카드 지도) | 카카오 "정적 지도"를 대신 받아 Storage `staticmaps/`에 저장, 같은 핀이면 저장본. 키는 `KAKAO_REST_KEY` | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
 | `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
 | `restoreAccount` | 7 | 30일 안에 삭제 요청 취소 | 7단계에서 |
@@ -105,16 +106,33 @@
 | fields | array<{key, type, value}> | 30개까지, 키는 블록 안에서 하나. 상위 칸 하나, 블록 칸은 10개까지 |
 | visibility | `public` \| `private` | 생략하면 `public` |
 | asRecord | boolean | 생략하면 false. true면 같은 키워드·타이틀이 있어도 **같은 기록**으로 새 블록을 만든다(2026-11-10) |
+| recordedAt | number(ms) | 생략 가능(2026-11-17). 언제. 규칙은 setRecordedAt과 같음 |
+| planStatus | `planned` \| `held` \| `done` | 생략 가능(2026-11-17). 규칙은 setPlanStatus와 같음 |
+| subtitle | string | 생략 가능(2026-11-17). 요약. 규칙은 setSubtitle과 같음, 빈 글이면 적지 않음 |
 
 **하는 일.** 같은 키워드·타이틀이 있으면 `name_taken`(`asRecord`면 묻지 않고 만든다). `blockNames`는 그 이름의 가장 최근 블록을 가리키고, 지우거나 이름을 바꿀 때는 그 블록을 가리킬 때만 지운다. 링크 칸(블록, 상위)은 가리킨 블록을 읽어 확인하고(상위는 내 블록만, 블록은 내 블록이나 남의 공개 블록), 못 읽으면 글자만 남깁니다. 상위를 따라 올라가 순환이면 `parent_cycle`. 아카이브 번호를 받고, `blockNames`를 예약하고, 그 키워드의 양식을 이 블록의 칸 구성으로 덮어씁니다. 글에 들어가지 않았으므로 `listable`은 false, `originPostId`는 null, 링크 수는 0입니다.
 
-**응답.** `{blockId, archiveNo}`
+**응답.** `{blockId, archiveNo, meta: true}`. `meta: true`면 언제·상태·요약을 이미 적었다(2026-11-17). 앱은 `meta`가 없으면(예전 서버) setRecordedAt·setPlanStatus·setSubtitle을 **함께** 부른다.
+
+**빠르게(2026-11-17).** 횟수 제한·블록 있음·이름 표 읽기를 함께 하고, 같은 블록 문서(상위 등)는 한 번만 읽는다(링크 확인·공유 묶음·순환·단계 검사가 같은 상위를 본다). 앱의 발행은 함수를 네 번 차례로 부르던 것을 한 번으로.
 
 ## republishBlock
 
 **요청.** `{blockId, title?, fields?}`. 칸을 보내면(2026-11-09) 발행과 같이 정리합니다: 링크 칸 확인(위와 같음), 상위 칸 하나·블록 칸 10개 검사(`invalid_block`), 순환 검사(`parent_cycle`), `parentId` 갱신, 양식 덮어쓰기. 타이틀이 바뀌면 `blockNames`를 옮기고(겹치면 `name_taken`), 버전을 하나 올리고 이전 판을 `versions`에 남깁니다(최근 5판).
 
 **응답.** `{blockId, version, title}`
+
+## staticMap
+
+(2026-11-18) 장소 보기 동네 카드의 지도 썸네일.
+
+| 항목 | 내용 |
+| --- | --- |
+| 요청 | `{ markers: [{x, y}], width?, height? }`. 핀 1–5개(경도 120–135, 위도 30–45만, 넘으면 앞 5개), 크기 160–1024 × 120–512(기본 640×240) |
+| 동작 | 열쇠 = 좌표(소수 5자리)·크기의 sha256 앞 32자. Storage `staticmaps/{열쇠}.png`가 있으면 그것, 없으면 카카오 `GET /v2/maps/staticmap`(`scale=2`, png, 핀마다 `markers=location:x,y`)을 받아 저장 |
+| 응답 | `{ key, png }`(png는 base64) |
+| 오류 | `static_map_invalid`, `static_map_rate_limited`(새로 받는 것만 1분 20번), `static_map_quota`(카카오 400·429: 하루 무료 1,000번 초과 등), `static_map_unavailable` |
+| 앱 | `PlaceSearch.staticMap`(서버 모드만, 그 밖에는 null) → 실패하면 썸네일 칸을 접는다. 켜져 있는 동안 메모리에 기억 |
 
 ## searchPlace
 
@@ -277,7 +295,7 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 | `fields` | 항목 열. 30개까지. 자료형은 text·url·items·percent·number·score(max 5·6·10·100, 아니면 5)·money(code 세 글자, 없으면 KRW)·date·check |
 | `rows[].path` | 계층 칸 타이틀(40자까지). 빈 칸이면 그 단계를 건너뛴다. 값이 있는 가장 오른쪽 칸이 마지막 단계. 칸이 `{ keyword, title }`이면 그 칸만 그 종류(CSV 칸 `@종류 타이틀`). 상위 종류가 항목 이름과 같으면 그 줄은 `key_is_level` |
 | `rows[].values` | `fields` 순서의 값. 저장 모양 그대로(check는 true/false, items는 글자 목록, date는 `2026-10-03`·`2026/10/03`). `null`·`""`이면 그 줄에서 뺌 |
-| `rows[].at` | 선택. 기록 시간(밀리초, 2000년~지금+하루). 블록 `recordedAt` |
+| `rows[].at` | 선택. 언제(밀리초, 2000년~지금+1년). 블록 `recordedAt` |
 | 위 단계 | 같은 상위 아래 같은 종류·타이틀(띄어쓰기 무시, 소문자)이 이번 가져오기나 이미 있는 내 기록에 있으면 다시 쓴다. 이미 있는 것이 여럿이면 하위가 있는 것 |
 | 마지막 단계 | 항상 새 블록(상위 칸 + 항목). 같은 이름이 있으면 같은 기록으로 추가(`merged`로 셈) |
 | 만든 블록 | createBlock과 같은 모양, 공개, `listable: false`, `importedAt`. `createdAt`은 파일 순서대로 1ms씩. 이름 표는 가장 최근 블록. 양식은 마지막 단계 종류마다(상위 칸 + 항목 칸) |
@@ -313,14 +331,36 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 ## setRecordedAt (2026-11-11)
 
-기록 시간 바꾸기. 같은 기록 시간 줄에서 점을 꾹 눌러 고친다.
+언제 바꾸기. 회차 줄 점을 꾹 눌러 고친다.
 
 | 입력 | 타입 | 설명 |
 | --- | --- | --- |
 | blockId | string | 내 블록 |
-| at | number | 밀리초. 2000-01-01부터 지금 + 하루까지 |
+| at | number | 밀리초. 2000-01-01부터 지금 + 1년까지 |
 
 **하는 일.** 내 블록인지 보고 `recordedAt`(Timestamp)과 `updatedAt`을 적는다. 범위 밖이면 `invalid_block`(key `recordedAt`, problem `time_bad`). 돌려주는 값: `{ blockId, recordedAt }`.
+
+## setPlanStatus (2026-11-16)
+
+계획 상태만 바꾸기. 새 기록·편집의 상태 칩, 또는 하위 줄 상태 드롭. 요약은 [setSubtitle](#setsubtitle-2026-11-16).
+
+| 입력 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | string | 내 블록 |
+| status | string | `planned` `held` `done` |
+
+**하는 일.** 내 블록인지 보고 `planStatus`·`updatedAt`을 적는다. 상태 잘못이면 `invalid_block`(key `planStatus`, problem `status_bad`). 돌려주는 값: `{ blockId, planStatus }`.
+
+## setSubtitle (2026-11-16)
+
+요약(타이틀 아래 짧은 정보) 바꾸기. 상태와 무관. 새 기록·편집의 요약 칸. 저장 칸 이름은 `subtitle`.
+
+| 입력 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | string | 내 블록 |
+| subtitle | string | 요약(40자). 빈 값이면 지움 |
+
+**하는 일.** 내 블록인지 보고 `subtitle`·`updatedAt`을 적고 예전 `planNote`는 지운다. 길거나 글자가 아니면 `invalid_block`(key `subtitle`, problem `subtitle_long`/`subtitle_bad`). 돌려주는 값: `{ blockId, subtitle }`.
 
 ## 횟수 제한과 App Check (2026-11-12)
 
@@ -337,6 +377,7 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 |---|---|---|
 | createBlock | 20 | 500 |
 | republishBlock · setBlockVisibility · setRecordedAt | 30 | 1,000 |
+| setPlanStatus · setSubtitle | 60 | 2,000 |
 | deleteBlock | 30 | 500 |
 | deleteGroup | 3 | 20 |
 | inviteToShare | 10 | 50 |
