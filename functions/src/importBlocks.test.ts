@@ -125,10 +125,25 @@ test("가져오기 값 읽기", () => {
   assert.equal(importValue("text", "  "), undefined);
   assert.equal(importValue("text", 3), null);
   assert.deepEqual(importValue("items", [" 복숭아", "", "꿀"]), ["복숭아", "꿀"]);
+  assert.deepEqual(importValue("choices", [" 친구", "가족", "친구"]), ["친구", "가족"]);
+  assert.equal(importValue("choice", " 골목 "), "골목");
   assert.equal(importValue("check", false), false);
   assert.equal(importValue("date", "2026-10-03"), "2026/10/03");
   assert.equal(importValue("date", "어제"), null);
   assert.equal(sameTitle(" 라프로익 10년 "), sameTitle("라프로익10년"));
+});
+
+test("가져오기: 다중 선택 옵션을 받아 칸에 넣는다", () => {
+  const input = readImport({
+    levels: ["여행"],
+    fields: [{ key: "동행", type: { kind: "choices", options: ["친구", "가족", "혼자"] } }],
+    rows: [{ path: ["서울"], values: [["친구", "가족"]] }],
+  });
+  assert.deepEqual(input.fields[0].type, { kind: "choices", options: ["친구", "가족", "혼자"] });
+  const plan = planImport(input, []);
+  const leaf = plan.blocks.find((b) => b.leaf)!;
+  assert.equal((leaf.fields.find((f) => f.key === "동행")!.type as { kind: string }).kind, "choices");
+  assert.deepEqual(leaf.fields.find((f) => f.key === "동행")!.value, ["친구", "가족"]);
 });
 
 test("가져오기: 칸에 종류를 따로 적으면(@종류 타이틀) 그 칸만 그 종류", () => {

@@ -16,10 +16,10 @@ const MAX_TITLE = 40;
 const MAX_TEXT = 1000;
 const MAX_ITEMS = 30;
 
-/** 가져오기에서 받는 자료형. 상위·기록·장소·표는 CSV로 만들지 않는다. */
-const IMPORT_KINDS = new Set(["text", "url", "items", "percent", "number", "score", "money", "date", "check"]);
+/** 가져오기에서 받는 자료형. 상위·기록·장소·표는 CSV로 만들지 않는다. 단일·다중 선택은 옵션을 열 값에서 모은다. */
+const IMPORT_KINDS = new Set(["text", "url", "items", "percent", "number", "score", "money", "date", "check", "choice", "choices"]);
 
-export type ImportField = { key: string; type: { kind: string; max?: number; code?: string } };
+export type ImportField = { key: string; type: { kind: string; max?: number; code?: string; options?: string[] } };
 /** 경로 칸 하나. 계층 열 종류를 그 칸만 바꿀 수 있다(CSV 칸 `@종류 타이틀`, 내보내기에서 단계 종류가 섞일 때). */
 export type ImportStep = { keyword: string; title: string };
 export type ImportRow = { path: ImportStep[]; values: unknown[]; at?: number };
@@ -67,7 +67,7 @@ export function readImport(data: unknown): ImportInput {
   const fields: ImportField[] = [];
   for (const raw of d.fields as Record<string, unknown>[]) {
     const key = typeof raw?.key === "string" ? raw.key.trim() : "";
-    const type = (raw?.type ?? {}) as { kind?: unknown; max?: unknown; code?: unknown };
+    const type = (raw?.type ?? {}) as { kind?: unknown; max?: unknown; code?: unknown; options?: unknown };
     if (!key || [...key].length > 20 || /[\s#@,:]/.test(key) || /^\d+$/.test(key)) throw bad("key_bad", key);
     if (typeof type.kind !== "string" || !IMPORT_KINDS.has(type.kind)) throw bad("kind_bad", key);
     if (levels.includes(key)) throw bad("key_is_level", key);
@@ -75,6 +75,12 @@ export function readImport(data: unknown): ImportInput {
     const t: ImportField["type"] = { kind: type.kind };
     if (type.kind === "score") t.max = [5, 6, 10, 100].includes(Number(type.max)) ? Number(type.max) : 5;
     if (type.kind === "money") t.code = typeof type.code === "string" && /^[A-Z]{3}$/.test(type.code) ? type.code : "KRW";
+    if (type.kind === "choice" || type.kind === "choices") {
+      if (Array.isArray(type.options)) {
+        const opts = [...new Set(type.options.filter((o): o is string => typeof o === "string").map((o) => [...o.trim()].slice(0, 20).join("")).filter((o) => o))].slice(0, 30);
+        if (opts.length) t.options = opts;
+      }
+    }
     fields.push({ key, type: t });
   }
   if (!Array.isArray(d.rows) || d.rows.length < 1 || d.rows.length > IMPORT_MAX_ROWS) throw bad("rows_shape");
@@ -111,6 +117,15 @@ export function importValue(kind: string, value: unknown): unknown {
       const items = value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter((v) => v);
       return items.length === 0 ? undefined : items.slice(0, MAX_ITEMS);
     }
+    case "choices": {
+      if (!Array.isArray(value)) return null;
+      const items = [...new Set(value.filter((v): v is string => typeof v === "string").map((v) => [...v.trim()].slice(0, 20).join("")).filter((v) => v))];
+      return items.length === 0 ? undefined : items.slice(0, MAX_ITEMS);
+    }
+    case "choice":
+      return typeof value === "string"
+        ? (value.trim() ? [...value.trim()].slice(0, 20).join("") : undefined)
+        : null;
     case "number":
     case "percent":
     case "score":
@@ -126,13 +141,15 @@ export function importValue(kind: string, value: unknown): unknown {
 }
 
 function atOk(at: number | undefined, now: number): boolean {
-  return at === undefined || (Number.isFinite(at) && at >= Date.UTC(2000, 0, 1) && at <= now + 86_400_000);
+  // 언제 상한: 지금 + 1년(2026-11-16).
+  return at === undefined || (Number.isFinite(at) && at >= Date.UTC(2000, 0, 1) && at <= now + 365 * 86_400_000);
 }
 
 /**
  * 줄들을 만들 기록 목록으로 바꾼다(순수 함수).
+ * 모델: 이미 있는 트리에 **경로로 조회·배치**. 위 단계는 자리(찾거나 없으면 만들고), 마지막만 새 잎+항목.
  * - 위 단계: 같은 상위 아래 같은 종류·타이틀이 이번 계획이나 이미 있는 기록에 있으면 다시 쓴다.
- * - 마지막 단계(값이 있는 가장 오른쪽 칸): 항상 새 기록. 같은 이름이 있으면 같은 기록으로 추가(merged).
+ * - 마지막 단계: 항상 새 기록. 같은 이름이 있으면 같은 기록으로 추가(merged). 항목 열은 여기에만.
  * - 계층 칸이 비면 그 단계를 건너뛰고 바로 위에 붙인다.
  */
 export function planImport(input: ImportInput, existing: ExistingBlock[], now = Date.now()): ImportPlan {

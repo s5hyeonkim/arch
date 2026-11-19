@@ -105,12 +105,31 @@ test("기록 사진: 내 폴더의 이 기록 사진만, 3장까지, 겹치지 �
 
 import { recordedAtValue } from "./blockOps.js";
 
-test("기록 시간: 2000년부터 지금 + 하루까지의 밀리초", () => {
+test("언제: 2000년부터 지금 + 1년까지의 밀리초", () => {
   const now = Date.UTC(2026, 10, 11);
   assert.equal(recordedAtValue("b1", Date.UTC(2025, 3, 3, 14, 30), now), Date.UTC(2025, 3, 3, 14, 30));
+  assert.equal(recordedAtValue("b1", now + 30 * 86_400_000, now), now + 30 * 86_400_000);
   assert.throws(() => recordedAtValue("b1", Date.UTC(1999, 11, 31), now));
-  assert.throws(() => recordedAtValue("b1", now + 2 * 86_400_000, now));
+  assert.throws(() => recordedAtValue("b1", now + 366 * 86_400_000, now));
   assert.throws(() => recordedAtValue("b1", "2025/04/03", now));
+});
+
+import { planStatusValue, subtitleValue } from "./blockOps.js";
+
+test("계획 상태: planned|held|done", () => {
+  assert.equal(planStatusValue("b1", "planned"), "planned");
+  assert.equal(planStatusValue("b1", "held"), "held");
+  assert.equal(planStatusValue("b1", "done"), "done");
+  assert.throws(() => planStatusValue("b1", "todo"));
+  assert.throws(() => planStatusValue("b1", 1));
+});
+
+test("요약(subtitle): 상태와 무관, 40자까지", () => {
+  assert.equal(subtitleValue("b1", "  예약 확인  "), "예약 확인");
+  assert.equal(subtitleValue("b1", ""), null);
+  assert.equal(subtitleValue("b1", undefined), null);
+  assert.throws(() => subtitleValue("b1", 1));
+  assert.throws(() => subtitleValue("b1", "가".repeat(41)));
 });
 
 test("group order: whole parent tree from the root, deepest first, cycles once", () => {
