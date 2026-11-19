@@ -47,6 +47,15 @@ class GraphWireTest {
     }
 
     @Test
+    fun readsPlanStatus() {
+        val b = GraphWire.block("a", mapOf("keyword" to "맛집", "title" to "빈대떡", "planStatus" to "held", "subtitle" to " 다음에 "), 0, 0)
+        assertEquals(PlanStatus.Held, b.planStatus)
+        assertEquals("다음에", b.subtitle)
+        assertEquals("옛메모", GraphWire.block("c", mapOf("keyword" to "맛집", "title" to "빈대떡", "planNote" to "옛메모"), 0, 0).subtitle)
+        assertEquals(null, GraphWire.block("b", mapOf("keyword" to "맛집", "title" to "빈대떡"), 0, 0).planStatus)
+    }
+
+    @Test
     fun writesLinkFields() {
         val v = GraphBlock("v", "요리", "봉골레")
         val r = GraphBlock("r", "요리", "라구")

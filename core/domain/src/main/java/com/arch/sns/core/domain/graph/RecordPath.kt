@@ -26,7 +26,8 @@ object RecordPath {
     data class Head(val records: Int, val thisWeek: Int)
 
     /** 가운데 원자 둘레의 링크 쪽지. 나가는 것과 들어오는 것을 함께, 방향은 없다. */
-    data class Note(val key: String, val block: GraphBlock)
+    /** 링크 쪽지. [incoming]이면 다른 기록이 이 기록을 건 링크(받은 링크, 2026-11-17). */
+    data class Note(val key: String, val block: GraphBlock, val incoming: Boolean = false)
 
     private const val DAY = 86_400_000L
 
@@ -86,27 +87,47 @@ object RecordPath {
     fun notes(graph: ConnectionGraph, instance: GraphBlock, max: Int = 4): List<Note> {
         val mine = groupOf(graph, instance).instances.map { it.id }.toSet()
         val raw = graph.linkTargets(instance).map { (b, k) -> Note(k, b) } +
-            mine.flatMap { id -> graph.linkedFrom[id].orEmpty().map { (b, k) -> Note(k, b) } }
+            mine.flatMap { id -> graph.linkedFrom[id].orEmpty().map { (b, k) -> Note(k, b, incoming = true) } }
         val own = mine.map { graph.repOf(it) }.toSet()
+        // 링크는 대상을 가리킨다(2026-11-18): 건 링크는 대상의 가장 최근 회차로.
+        // 받은 링크는 링크가 실제로 적힌 회차로(같은 기록 여러 회차가 걸었으면 가장 최근 것). 둘 다 기록마다 하나.
+        val newestSource = raw.filter { it.incoming }.groupBy { graph.repOf(it.block.id) }
+            .mapValues { (_, l) -> l.maxWith(compareBy<Note>({ it.block.createdAt }, { it.block.archiveNo ?: 0 })).block }
         val seen = HashSet<String>()
         return raw.mapNotNull { n ->
             val rep = graph.repOf(n.block.id)
-            if (rep in own || !seen.add(rep)) null else Note(n.key, graph.byId[rep] ?: n.block)
+            if (rep in own || !seen.add(rep + if (n.incoming) "\u0000in" else "")) null
+            else Note(n.key, if (n.incoming) newestSource.getValue(rep) else graph.byId[rep] ?: n.block, n.incoming)
         }.take(max)
     }
 
     /**
-     * 상위 추천(2026-11-16): 새 기록의 분류가 [keyword]면, 같은 분류 기록들이 상위로 둔 기록(최근에 둔 순)을 먼저,
+     * 상위 추천(2026-11-17): 새 기록의 분류가 [keyword]면, 같은 분류 기록들이 **자주 두는** 상위(많이 둔 순)를 먼저,
      * 그다음 그 상위들과 같은 분류의 다른 기록(최근 순). 같은 기록은 하나로(가장 최근 회차). [exclude]는 뺄 기록 id.
+     *
+     * 횟수가 같으면 그 아래 기록의 [touched]·기록 시간으로만 가른다(가져오기 직후 updatedAt이 같아도 기록 시간으로 기울지 않게).
      */
     fun parentHints(graph: ConnectionGraph, keyword: String, exclude: Set<String> = emptySet(), n: Int = 5): List<GraphBlock> {
         val k = ConnectionGraph.normalize(keyword)
         if (k.isEmpty()) return emptyList()
-        // 같은 분류 기록을 최근 것부터 보며 그 상위를 처음 나온 순서로(같은 기록은 하나로).
-        val used = graph.blocks.filter { ConnectionGraph.normalize(it.keyword) == k }
-            .sortedByDescending(::touched)
-            .mapNotNull { graph.parentOf(it)?.let { p -> graph.repOf(p.id) } }
-            .distinct()
+        val counts = HashMap<String, Int>()
+        val last = HashMap<String, Long>()
+        val lastAt = HashMap<String, Long>()
+        for (b in graph.blocks) {
+            if (ConnectionGraph.normalize(b.keyword) != k) continue
+            val p = graph.parentOf(b) ?: continue
+            val id = graph.repOf(p.id)
+            counts[id] = (counts[id] ?: 0) + 1
+            last[id] = maxOf(last[id] ?: 0L, touched(b))
+            lastAt[id] = maxOf(lastAt[id] ?: 0L, b.createdAt)
+        }
+        val used = counts.keys
+            .sortedWith(
+                compareByDescending<String> { counts.getValue(it) }
+                    .thenByDescending { last.getValue(it) }
+                    .thenByDescending { lastAt.getValue(it) }
+                    .thenBy { it },
+            )
             .mapNotNull { graph.byId[it] }
         val kinds = used.map { it.keyword }.toSet()
         val alike = groups(graph, graph.blocks.filter { it.keyword in kinds }).map { it.latest }
@@ -129,13 +150,33 @@ object RecordPath {
         return out.sortedByDescending { it.second }.map { it.first }
     }
 
-    /** 바로 쓰기 칩: 자주 쓴 분류 [n]개(기록 수가 많은 순, 같으면 최근 고친 순). */
-    fun quickKeywords(graph: ConnectionGraph, n: Int = 4): List<String> =
-        graph.blocks.groupBy { it.keyword }
-            .entries
-            .sortedWith(compareByDescending<Map.Entry<String, List<GraphBlock>>> { it.value.size }.thenByDescending { e -> e.value.maxOf(::touched) })
-            .take(n)
+    /**
+     * 바로 쓰기 칩(2026-11-19): **최근 추가** [recent]개 + **기록 많은** [frequent]개.
+     * 최근은 그 분류에 가장 늦게 만든 기록 시각, 많음은 개수(같으면 최근 고친 순). 겹치면 최근 쪽만 두고 많은 순에서 채운다.
+     */
+    fun quickKeywords(graph: ConnectionGraph, n: Int = 4, recent: Int = 2, frequent: Int = 2): List<String> {
+        val byKw = graph.blocks.groupBy { it.keyword }
+        if (byKw.isEmpty()) return emptyList()
+        val recentN = recent.coerceAtLeast(0)
+        val freqN = frequent.coerceAtLeast(0)
+        val recentKws = byKw.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, List<GraphBlock>>> { e -> e.value.maxOf { it.createdAt } }
+                    .thenByDescending { e -> e.value.maxOf(::touched) },
+            )
             .map { it.key }
+            .take(recentN)
+        val seen = recentKws.toMutableSet()
+        val freqKws = byKw.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, List<GraphBlock>>> { it.value.size }
+                    .thenByDescending { e -> e.value.maxOf(::touched) },
+            )
+            .map { it.key }
+            .filter { seen.add(it) }
+            .take(freqN)
+        return (recentKws + freqKws).take(n)
+    }
 
     fun head(graph: ConnectionGraph, now: Long): Head =
         Head(graph.blocks.size, graph.blocks.count { now - it.createdAt in 0 until 7 * DAY })
@@ -143,8 +184,15 @@ object RecordPath {
     /**
      * 찾기: 타이틀이나 분류에 [word]가 들어간 묶음, 또는 항목 값에 들어간 묶음.
      * 순서: 똑같음, 앞부분이 같음, 들어 있음, 항목 값에만 있음. 같으면 최근 고친 순.
+     * [within]이 있으면 그 기록과 아래만. [allInstances]면 같은 기록 회차까지(기본).
+     * 타임라인은 최근 회차만 보므로 [allInstances]=false(2026-11-18). null이면 전체.
      */
-    fun search(graph: ConnectionGraph, word: String): List<Group> {
+    fun search(
+        graph: ConnectionGraph,
+        word: String,
+        within: GraphBlock? = null,
+        allInstances: Boolean = true,
+    ): List<Group> {
         val n = ConnectionGraph.normalize(word)
         if (n.isEmpty()) return emptyList()
         fun score(g: Group): Int {
@@ -158,7 +206,8 @@ object RecordPath {
                 else -> -1
             }
         }
-        return groups(graph, graph.blocks).map { it to score(it) }.filter { it.second >= 0 }
+        val pool = if (within == null) graph.blocks else subtree(graph, within, allInstances = allInstances)
+        return groups(graph, pool).map { it to score(it) }.filter { it.second >= 0 }
             .sortedWith(compareByDescending<Pair<Group, Int>> { it.second }.thenByDescending { it.first.touchedAt })
             .map { it.first }
     }

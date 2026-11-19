@@ -670,14 +670,18 @@ class ComposerStateTest {
 
     @Test
     fun keywordsThatBreakTheNameRuleDoNotOpenABlock() {
+        // 2026-11-11: 종류는 숫자로 시작·숫자만이어도 됨(`@2025`). 띄어쓰기·기호만 막는다.
         val card = Composer.reduce(ComposerState(mode = WritingMode.Block), ComposerEvent.OpenBlankBlock).state
-        for (bad in listOf("111", "1번", "시 음", "a#b")) {
+        for (bad in listOf("시 음", "a#b")) {
             val result = Composer.reduce(card, ComposerEvent.SetBlockKeyword(bad)).state
             assertEquals(bad, "", result.editing?.keyword)
             assertTrue(bad, result.problems.single() is BlockProblem.Keyword)
         }
-        val inline = ComposerState(body = "@111")
-        assertEquals(inline, Composer.reduce(inline, ComposerEvent.StartNewBlock("b", "111", atLine = 0)).state)
+        val okDigit = Composer.reduce(card, ComposerEvent.SetBlockKeyword("111")).state
+        assertEquals("111", okDigit.editing?.keyword)
+        assertTrue(okDigit.problems.isEmpty())
+        val inline = ComposerState(body = "@시 음")
+        assertEquals(inline, Composer.reduce(inline, ComposerEvent.StartNewBlock("b", "시 음", atLine = 0)).state)
     }
 
     @Test

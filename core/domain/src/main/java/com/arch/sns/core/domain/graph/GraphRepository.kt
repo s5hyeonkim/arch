@@ -1,6 +1,8 @@
 package com.arch.sns.core.domain.graph
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -17,6 +19,37 @@ interface GraphRepository {
     /** 글 없이 블록 만들기(createBlock). [asRecord]면 이름이 같은 내 블록이 있어도 같은 기록으로 추가한다(2026-11-10). */
     suspend fun create(blockId: String, keyword: String, title: String, fields: List<Map<String, Any?>>, asRecord: Boolean = false, photos: List<String> = emptyList()): GraphWriteResult
 
+    /**
+     * 만들기와 언제·상태·요약을 한 번에(2026-11-17, 발행이 느리던 것: 함수를 네 번 차례로 부르던 것을 한 번으로).
+     * 기본은 만든 뒤 나머지를 **함께**(차례로가 아니라) 적는다. 서버가 한 번에 받으면 구현이 덮어쓴다.
+     * 언제·상태·요약을 못 적어도 기록은 만들어졌으니 만든 결과를 돌려준다.
+     */
+    suspend fun createRecord(
+        blockId: String,
+        keyword: String,
+        title: String,
+        fields: List<Map<String, Any?>>,
+        asRecord: Boolean,
+        photos: List<String>,
+        recordedAt: Long?,
+        planStatus: PlanStatus?,
+        subtitle: String?,
+    ): GraphWriteResult {
+        val r = create(blockId, keyword, title, fields, asRecord, photos)
+        if (r !is GraphWriteResult.Ok) return r
+        writeMeta(r.blockId, recordedAt, planStatus, subtitle)
+        return r
+    }
+
+    /** 언제·상태·요약을 함께 적는다(없는 것은 건너뜀). */
+    suspend fun writeMeta(blockId: String, recordedAt: Long?, planStatus: PlanStatus?, subtitle: String?) {
+        coroutineScope {
+            if (recordedAt != null) launch { setRecordedAt(blockId, recordedAt) }
+            if (planStatus != null) launch { setPlanStatus(blockId, planStatus) }
+            if (!subtitle.isNullOrBlank()) launch { setSubtitle(blockId, subtitle) }
+        }
+    }
+
     /** 블록 지우기(deleteBlock, 2026-11-10). 하위는 상위 없이 남고, 이 블록을 가리키던 링크는 글자만 남는다. */
     suspend fun delete(blockId: String): GraphWriteResult
 
@@ -29,8 +62,14 @@ interface GraphRepository {
      */
     suspend fun uploadPhoto(blockId: String, localPath: String): String? = localPath
 
-    /** 기록 시간 바꾸기(2026-11-11, 같은 기록 시간 줄에서 꾹 눌러). [at]은 밀리초. 바꾼 시간이 만든 시각 대신 쓰인다. */
+    /** 언제 바꾸기(2026-11-11, 회차 줄 점을 꾹 눌러). [at]은 밀리초. 바꾼 시각이 만든 시각 대신 쓰인다. */
     suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
+    /** 계획 상태 바꾸기(2026-11-16, 하위 줄 꾹 메뉴). */
+    suspend fun setPlanStatus(blockId: String, status: PlanStatus): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
+    /** 요약(타이틀 아래 짧은 정보). 빈 값이면 지움. 상태와 무관. 저장 칸 `subtitle`. */
+    suspend fun setSubtitle(blockId: String, subtitle: String?): GraphWriteResult = GraphWriteResult.Ok(blockId)
 
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())

@@ -47,7 +47,18 @@ object GraphWire {
             photos = (data["photos"] as? List<*>)?.filterIsInstance<String>().orEmpty().take(MAX_PHOTOS),
             ownerId = data["ownerId"] as? String ?: "",
             shareId = (data["shareId"] as? String)?.takeIf { it.isNotBlank() },
+            planStatus = PlanStatus.parse(data["planStatus"] as? String),
+            // subtitle이 정식. 예전 planNote도 읽음.
+            subtitle = RecordSubtitle.clean((data["subtitle"] as? String) ?: (data["planNote"] as? String)),
         )
+    }
+
+    /**
+     * 칸 목록만 바꾼 기록(2026-11-17, 표에서 고친 값을 서버보다 먼저 보여 줄 때). 링크·상위·글자 칸도 다시 읽는다.
+     */
+    fun withWire(b: GraphBlock, wire: List<Map<String, Any?>>): GraphBlock {
+        val p = block(b.id, mapOf("fields" to wire, "keyword" to b.keyword, "title" to b.title, "parentId" to b.parentId), b.createdAt, b.updatedAt, b.mine)
+        return b.copy(wire = p.wire, fields = p.fields, links = p.links, parentKey = p.parentKey ?: b.parentKey, parentId = p.parentId)
     }
 
     /** 기록 사진은 3장까지(2026-11-10). */
@@ -87,6 +98,9 @@ object GraphWire {
             "date" -> (v as? String)?.replace('-', '/')?.let { com.arch.sns.core.domain.rules.Values.periodLabel(it) } ?: v.toString()
             // 체크(2026-11-13): 네 / 아니요.
             "check" -> checkText(v)
+            // 단일·다중 선택(2026-11-18).
+            "choice" -> v.toString()
+            "choices" -> (v as? List<*>)?.joinToString(", ") { it.toString() } ?: v.toString()
             else -> v.toString()
         }
     }
@@ -133,6 +147,65 @@ object GraphWire {
     fun typeInt(field: Map<String, Any?>, name: String): Int? = ((field["type"] as? Map<*, *>)?.get(name) as? Number)?.toInt()
 
     fun moneyCode(field: Map<String, Any?>): String = ((field["type"] as? Map<*, *>)?.get("code") as? String) ?: "KRW"
+
+    /** 단일·다중 선택 후보(2026-11-18). */
+    fun optionsOf(field: Map<String, Any?>): List<String> {
+        val raw = (field["type"] as? Map<*, *>)?.get("options") ?: return emptyList()
+        return (raw as? List<*>)?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }.orEmpty()
+    }
+
+    /** 옵션 색(2026-11-18): `type.colors` = {옵션: "#RRGGBB"}. 없거나 틀린 색은 뺀다. */
+    fun optionColorsOf(field: Map<String, Any?>): Map<String, String> {
+        val raw = (field["type"] as? Map<*, *>)?.get("colors") as? Map<*, *> ?: return emptyMap()
+        return raw.entries.mapNotNull { (k, v) ->
+            val key = (k as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val c = (v as? String)?.takeIf { OptionColors.valid(it) } ?: return@mapNotNull null
+            key to c.uppercase()
+        }.toMap()
+    }
+
+    /** 옵션 [i]번째 색: 정한 색, 없으면 팔레트 차례. */
+    fun optionColor(field: Map<String, Any?>, option: String, i: Int): String =
+        optionColorsOf(field)[option] ?: OptionColors.defaultFor(i)
+
+    /** `record`(기본) 또는 `subtree`(하위에서도 사용). */
+    fun scopeOf(field: Map<String, Any?>): String {
+        val s = (field["type"] as? Map<*, *>)?.get("scope") as? String
+        return if (s == ScopeFields.SCOPE_SUBTREE) ScopeFields.SCOPE_SUBTREE else ScopeFields.SCOPE_RECORD
+    }
+
+    /**
+     * 단일·다중 선택 칸 정의(값은 비움). [multi]면 `choices`, 아니면 `choice`.
+     * [subtree]면 자손이 같은 후보로 고를 수 있다.
+     */
+    fun choiceField(
+        key: String,
+        options: List<String>,
+        multi: Boolean = false,
+        subtree: Boolean = false,
+        value: Any? = null,
+        colors: Map<String, String> = emptyMap(),
+    ): Map<String, Any?> {
+        val opts = options.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val type = mutableMapOf<String, Any?>(
+            "kind" to if (multi) "choices" else "choice",
+            "options" to opts,
+        )
+        if (subtree) type["scope"] = ScopeFields.SCOPE_SUBTREE
+        val cs = colors.filter { (k, v) -> k in opts && OptionColors.valid(v) }.mapValues { it.value.uppercase() }
+        if (cs.isNotEmpty()) type["colors"] = cs
+        return mapOf("key" to key, "type" to type, "value" to value)
+    }
+
+    /** 정의만 복사(값 비움). 모음 자리 옮기기·복사용. */
+    fun copyFieldDef(field: Map<String, Any?>, key: String = field["key"] as? String ?: ""): Map<String, Any?> {
+        val type = (field["type"] as? Map<*, *>)
+            ?.entries
+            ?.mapNotNull { (k, v) -> (k as? String)?.let { it to v } }
+            ?.toMap()
+            .orEmpty()
+        return mapOf("key" to key, "type" to type, "value" to null)
+    }
 
     /** 기간 글자를 저장 모양으로(`2025/04/03` 또는 `2025/04/03~2025/04/05`, 2026-11-11). 맞지 않으면 null. */
     fun dateFromText(text: String): String? = com.arch.sns.core.domain.rules.Values.date(text)

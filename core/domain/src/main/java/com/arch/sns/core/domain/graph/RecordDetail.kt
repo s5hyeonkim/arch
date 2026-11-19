@@ -9,6 +9,7 @@ object RecordDetail {
     data class Cell(val key: String, val kind: String, val text: String, val wide: Boolean, val field: Map<String, Any?>)
 
     /** 늘 넓은 칸인 자료형. */
+    // table은 폐기됐지만 예전 값은 이름 아래 넓게(2026-11-18).
     private val wideKinds = setOf("items", "place", "table")
 
     /** 상위 칸은 머리글로, 기록(링크) 칸은 링크로 가므로 항목에서 뺀다. 값이 빈 칸도 뺀다. */

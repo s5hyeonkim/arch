@@ -41,6 +41,7 @@ class CsvSheetTest {
         assertEquals(CsvField("a", "score", max = 5), CsvImport.guess("a", listOf("4/5", "4.5 / 5")))
         assertEquals("text", CsvImport.guess("a", listOf("4/5", "8/10")).kind)
         assertEquals("date", CsvImport.guess("a", listOf("2026-10-03", "2026.1.2")).kind)
+        assertEquals("date", CsvImport.guess("a", listOf("2025/04/03~2025/04/05", "2026-10-03")).kind)
         assertEquals("items", CsvImport.guess("a", listOf("복숭아; 꿀", "사과")).kind)
         assertEquals("text", CsvImport.guess("a", listOf("버번", "40")).kind)
     }
@@ -125,5 +126,35 @@ class CsvSheetTest {
         assertEquals(emptyList<CsvProblem>(), back.problems)
         assertEquals(listOf("check", "percent", "items", "money"), back.fields.map { it.kind })
         assertEquals(CsvStep("도시", "부산"), back.goodRows[1].path.last())
+    }
+
+    @Test
+    fun choicesColumnCollectsOptions() {
+        val csv = "@여행,동행:다중 선택,테마:단일 선택\n서울,친구; 가족,골목\n부산,혼자,야경\n"
+        val sheet = CsvImport.read(csv, zone = seoul)
+        assertEquals(null, sheet.error)
+        assertEquals(listOf("choices", "choice"), sheet.fields.map { it.kind })
+        assertEquals(listOf("친구", "가족", "혼자"), sheet.fields[0].options)
+        assertEquals(listOf("골목", "야경"), sheet.fields[1].options)
+        val req = CsvImport.requests(sheet).single().first
+        @Suppress("UNCHECKED_CAST")
+        val fields = req["fields"] as List<Map<String, Any?>>
+        assertEquals(listOf("친구", "가족", "혼자"), (fields[0]["type"] as Map<*, *>)["options"])
+        assertEquals(listOf("친구", "가족"), CsvImport.value(sheet.fields[0], "친구; 가족"))
+        // 미리보기에서 리스트 → 다중 선택
+        val asList = CsvImport.read("@여행,태그:리스트\n서울,한식; 분식\n", kinds = mapOf("태그" to CsvField("태그", "choices")), zone = seoul)
+        assertEquals("choices", asList.fields.single().kind)
+        assertEquals(listOf("한식", "분식"), asList.fields.single().options)
+    }
+
+    @Test
+    fun periodValuesImport() {
+        val f = CsvField("기간", "date")
+        assertEquals("2025/04/03~2025/04/05", CsvImport.value(f, "2025/04/03~2025/04/05"))
+        assertEquals("2025/04/03~2025/04/05", CsvImport.value(f, "2025-04-03 ~ 04-05"))
+        assertEquals("2025/04/03", CsvImport.value(f, "2025.4.3"))
+        assertEquals(CsvImport.Bad, CsvImport.value(f, "2025/04/05~2025/04/03"))
+        val csv = "@여행,기간:기간\n서울,2025/04/03~2025/04/05\n"
+        assertEquals(emptyList<CsvProblem>(), CsvImport.read(csv, zone = seoul).problems)
     }
 }
