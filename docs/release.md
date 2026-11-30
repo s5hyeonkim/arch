@@ -12,7 +12,8 @@
 | [ ] | 구글 지도 키 | 비밀값 `GOOGLE_MAPS_KEY` 씀(검색·정적 지도) | 비밀값이 prod에 있는지, 키 사용 API를 Places·Static Maps로 제한했는지 |
 | [ ] | 보안 규칙 테스트 | 본문(`body`)·기간 끝(`recordedEnd`)·스킨 설정 등 새 필드 | 클라이언트 직접 쓰기 막힘과 함수 경유 쓰기를 `rules-test`로 |
 | [ ] | 덜 된 작업 파일 | 소셜(`FirestoreSocialRepository`, `SocialGraph`, `SocialRepository*`, `SocialUseCases`), 검색(`SearchRead`, `SearchQuery`, `SearchScreen`), 프로필(`ProfileRead`, `feature/profile`), `docs/architecture.md`가 커밋 안 된 채 | 1.0에 넣을지 정하기. 빼면 진입점이 안 보이는지 확인 |
-| [ ] | 안 쓰는 코드 | 통계 `FilterRows`, `ItemsSheet`(시트 → 카드 안 숨기기·드롭다운으로 바꾼 뒤 남음) | 빌드 통과 뒤 지우기 |
+| [ ] | 기록 신고 (11-30 넣음) | 남의 기록 상세의 깃발 → `reports`. 함수 `report.ts`의 판정 글에 요약·본문 추가(배포 필요) | 운영자가 `reports`의 `queued`를 어디서 볼지 정하기(지금은 콘솔), 처리 기준 문서 |
+| [x] | 안 쓰는 코드 (12-01 `FilterRows`, `ItemsSheet`, 궤도 `SwipeCue` 지움) | 통계 `FilterRows`, `ItemsSheet`(시트 → 카드 안 숨기기·드롭다운으로 바꾼 뒤 남음) | 빌드 통과 뒤 지우기 |
 | [ ] | 정리 | `app/google-services.json`, `design/`, `build.log`, `firestore-debug.log` | `.gitignore`에 |
 
 ## 1-2. 기존 데이터 이전
