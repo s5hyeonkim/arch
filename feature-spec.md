@@ -26,6 +26,7 @@
 | [통계](docs/spec/stats.md) | 항목 역할, 길 찾기 `PathStatsScreen`(비교·하위). 예전 요약 줄 화면은 삭제 | 만듦(길 찾기 통계) · 옛 명세·일부 안은 [stats.md](docs/spec/stats.md) / [stats-plan](docs/stats-plan.md) |
 | [CSV](docs/spec/csv.md) | 가져오기·내보내기 | 만듦 |
 | [공유 기록 모음](docs/spec/share.md) | 초대, 역할, 피드 카드 | 정함 · 일부 만듦 |
+| [모두 편집 아카이브(열린 모음)](docs/spec/open-archive.md) | 소유자 없는 모음, 판과 되돌리기, 편집 등급·보호, 지켜보기, 법적 절차·비용 | 설계만 |
 | [엮기](docs/spec/weave.md) | 정리한 화면에서 기록을 골라 매거진 글로 엮기(고르기, 형식 초안, 다듬기, 내보내기) | 설계 |
 | [글쓰기와 자료형](docs/spec/writing.md) | 양식, 작성 모드, 문법, 자료형, 숫자·통화, 길이(테이블 자료형 폐기) | 만듦 |
 | [SNS](docs/spec/social.md) | 네비게이션, 게시물, 프로필, 검색, 피드 순서, 신고·차단·알림, 계정 삭제 | 만듦 |

@@ -1,15 +1,50 @@
 # 배포 전 점검표
 
-2026-11-10 기준. 저장소 상태를 보고 정리했다. 끝낸 항목은 `[x]`로 바꾼다.
+2026-11-10 처음 정리, **2026-11-30 다시 봄**(1~1-3 새로 씀, 2~8은 그대로 두고 아직 해당하는 줄에 메모). 끝낸 항목은 `[x]`로 바꾼다.
 
 ## 1. 지금 막힌 것 (배포 전에 반드시)
 
-| | 항목 | 지금 | 할 일 |
+| | 항목 | 지금 (11-30) | 할 일 |
 | --- | --- | --- | --- |
-| [ ] | 쌓인 앱 코드 빌드·커밋 | 키·값 입력 도움, 통화·만점 판, 종류 색, 오류 위치, 시트 × 등이 빌드 전 | Mac에서 `./gradlew assembleDebug testDebugUnitTest :core:domain:test :core:model:test --continue` 통과 뒤 커밋 |
-| [ ] | `cffb7b4` 확인 | 빌드 없이 커밋됨 | 위 빌드로 함께 확인 |
-| [ ] | 보안 규칙 테스트 | 종류 색 규칙 추가, 테스트 미실행 | `cd rules-test && npm run emulate` |
-| [ ] | 정리 | `app/123google-services.json`, `design/`, `build.log`가 커밋 안 된 채 있음 | 지우거나 `.gitignore`에 |
+| [ ] | 쌓인 앱 코드 빌드·커밋 | `b9089d1` 뒤로 커밋 없음. 바뀐 파일 약 140개, 새 파일 약 40개(본문, 기간, 다이어리, 스킨 설정, 장소 순번 지도, 통계 모두 보기·숨기기·드롭다운, 붙여넣기, 다음 일정, 배지 등) | Mac에서 `./gradlew assembleDebug testDebugUnitTest :core:domain:test :core:model:test --continue` 통과 → 주제별로 나눠 커밋 |
+| [ ] | 함수 배포 | 서버 쪽 바뀜이 배포 전: `setBody`(새), `setRecordedAt`의 `end`, `staticMap`의 `numbered`, `place.ts` 구글 결과 시도 이름(KR). 함수 테스트 112개 통과 | **앱보다 먼저** `firebase deploy --only functions --project prod`. 새 앱이 옛 함수를 부르면 본문·기간 저장이 실패함 |
+| [ ] | 카카오 순번 지도 확인 | 정적 지도 `center`/`level`과 축척 상수 `KAKAO_M_PER_PX_L3`가 실제와 맞는지 모름 | 장소 화면에서 동네 여러 곳으로 핀 번호 자리·확대가 맞는지 기기에서 확인, 틀리면 상수 조정 |
+| [ ] | 구글 지도 키 | 비밀값 `GOOGLE_MAPS_KEY` 씀(검색·정적 지도) | 비밀값이 prod에 있는지, 키 사용 API를 Places·Static Maps로 제한했는지 |
+| [ ] | 보안 규칙 테스트 | 본문(`body`)·기간 끝(`recordedEnd`)·스킨 설정 등 새 필드 | 클라이언트 직접 쓰기 막힘과 함수 경유 쓰기를 `rules-test`로 |
+| [ ] | 덜 된 작업 파일 | 소셜(`FirestoreSocialRepository`, `SocialGraph`, `SocialRepository*`, `SocialUseCases`), 검색(`SearchRead`, `SearchQuery`, `SearchScreen`), 프로필(`ProfileRead`, `feature/profile`), `docs/architecture.md`가 커밋 안 된 채 | 1.0에 넣을지 정하기. 빼면 진입점이 안 보이는지 확인 |
+| [ ] | 안 쓰는 코드 | 통계 `FilterRows`, `ItemsSheet`(시트 → 카드 안 숨기기·드롭다운으로 바꾼 뒤 남음) | 빌드 통과 뒤 지우기 |
+| [ ] | 정리 | `app/google-services.json`, `design/`, `build.log`, `firestore-debug.log` | `.gitignore`에 |
+
+## 1-2. 기존 데이터 이전
+
+| | 항목 | 왜 | 할 일 |
+| --- | --- | --- | --- |
+| [x] | `기간` 칸 → 기록 기간 (11-30 **안 함**: 기존 데이터는 신경 쓰지 않기로) | 언제를 기간(`recordedEnd`)으로 바꿈(11-30). 예전에 `기간` 칸에 적은 값은 달력 여러 날 막대에 안 나옴 | 옮길지 정하기: 함수로 한 번 옮기기 / 편집할 때 안내 / 그대로 |
+| [x] | 장소 `장소 없음` (11-30 **안 함**, 같은 이유) | 구글 결과 주소를 시도·동네로 고치는 건 새로 저장할 때부터. 옛 기록은 주소로 다시 계산(앱)하지만 빠지는 것이 있을 수 있음 | 운영 데이터로 장소 화면에 `장소 없음`이 얼마나 남는지 보기, 많으면 서버에서 한 번 다시 채우기 |
+| [ ] | 예시 기록 | 가입 때 넣는 예시가 새 기능(본문, 기간, 리스트)을 보여 주는지 | 예시 하나쯤에 본문·기간 넣기 |
+
+## 1-3. 1.0 범위 정하기
+
+| | 항목 | 지금 | 정할 것 |
+| --- | --- | --- | --- |
+| [x] | 다이어리 스킨 (11-30 **1.0은 끔**, `skins = false`) | 껐음. 바탕·하위리스트·타임라인 목차만 만듦. 표·장소·통계·상세·궤도 사진 부채(D6)는 우주 모양 그대로 | 완성해서 넣기 / 1.0은 끄고(`skins = false`) 다음에 |
+| [ ] | 꾸미기 샵 | `skinShop = false` | 그대로 숨김 |
+| [ ] | 달력 | 기간 막대 끌기, 연·월 고르기 창, 빈 달 안내 없음 | 1.0에 필요한지 |
+| [ ] | 소셜·검색·프로필 | 위 덜 된 파일 | 1.0은 기록 앱만으로 낼지 |
+| [ ] | 앱 이름 | 런처는 `아치` | 확정 |
+
+## 1-4. 출시 전에 한 번 보는 것
+
+| | 항목 | 볼 것 |
+| --- | --- | --- |
+| [ ] | 화면 크기 | 폰, Cover(340dp 미만), Fold, 태블릿, 가로. 배지·드롭다운·시트가 잘리지 않는지 |
+| [ ] | 라이트·다크, 스킨 | 우주(라이트·다크) × 다이어리(종이·어두운 종이). 상태바 아이콘 색 |
+| [ ] | 글자 크게 | 시스템 글꼴 크기 최대에서 알약·표·통계 카드가 넘치지 않는지 |
+| [ ] | 많은 기록 | 하위 수백 개 기록에서 궤도·표·통계·장소가 버벅이지 않는지(통계·장소 계산은 화면에서 함) |
+| [ ] | 비용 | 장소 화면 정적 지도·장소 검색 호출 수(카카오 쿼터, 구글 요금). 같은 지도는 캐시되는지 |
+| [ ] | 본문 길이 | 5000자 가까운 본문 저장·보기(시트 밀기), 4500자부터 경고 |
+| [ ] | 오프라인 | 본문·기간·붙여넣기 저장이 실패하면 알림이 뜨고 되돌아가는지 |
+| [ ] | 접근성 | TalkBack으로 배지(`본문 보기`, `같은 기록 바로 추가`), 숨기기 체크 상자, 드롭다운이 읽히는지 |
 
 ## 2. Firebase 운영 프로젝트 (`prod` = `arch-d5077`)
 
@@ -21,7 +56,7 @@
 | [x] | 함수 | `firebase deploy --only functions --project prod` (리전 `REGION` 확인) |
 | [ ] | 비밀값 | `firebase functions:secrets:set KAKAO_REST_KEY`, Meilisearch 키들(마스터·검색 전용) |
 | [ ] | 인증 | 이메일/비밀번호·Google 켜기(공개용 이름 "아치", 지원 이메일). Authentication > 템플릿: 언어 **한국어**, 보내는 사람 이름 "아치", 이메일 주소 확인·비밀번호 재설정 문구 확인(2026-11-12 앱이 둘 다 씀) |
-| [ ] | App Check (2026-11-12 코드 넣음) | ① 콘솔 App Check > 앱 등록 > **Play Integrity**(Play Console 앱 무결성의 SHA-256 연결) ② 디버그 빌드는 로그캣의 디버그 토큰을 "디버그 토큰 관리"에 등록 ③ 며칠 지켜보기: 함수 로그 `app_check_missing`, 콘솔 App Check 지표(확인된 요청 비율) ④ 문제 없으면 콘솔에서 Firestore·Storage **시행(Enforce)**, 함수는 `functions/src/common.ts`의 `ENFORCE_APP_CHECK = true`로 다시 배포 |
+| [ ] | App Check (2026-11-12 코드 넣음, 11-30 `ENFORCE_APP_CHECK = false` 그대로) | ① 콘솔 App Check > 앱 등록 > **Play Integrity**(Play Console 앱 무결성의 SHA-256 연결) ② 디버그 빌드는 로그캣의 디버그 토큰을 "디버그 토큰 관리"에 등록 ③ 며칠 지켜보기: 함수 로그 `app_check_missing`, 콘솔 App Check 지표(확인된 요청 비율) ④ 문제 없으면 콘솔에서 Firestore·Storage **시행(Enforce)**, 함수는 `functions/src/common.ts`의 `ENFORCE_APP_CHECK = true`로 다시 배포 |
 | [ ] | 비용 안전망 | Google Cloud 결제 > 예산 및 알림(예: 월 1만 원, 50·90·100%), Firebase 콘솔 사용량 및 결제의 지출 한도(spend cap)를 Functions에 |
 | [ ] | 개인정보처리방침 (2026-11-12) | `hosting/privacy/index.html`. `firebase deploy --only hosting` → https://arch-d5077.web.app/privacy/ (계정 삭제 안내는 끝에 `#delete`). Play Console 앱 콘텐츠의 개인정보처리방침·계정 삭제 URL에 넣기. 운영: 아치, 개인정보 보호 담당: 아치 운영팀 |
 | [ ] | 백업 | Firestore 예약 백업(PITR 또는 내보내기) |
@@ -42,9 +77,9 @@
 | [ ] | 저장소 선택 | 개발은 `arch.backend=emulator` | 배포 빌드는 `-Parch.backend=firebase` |
 | [ ] | 카카오 키 | local 모드만 앱에 들어감 | 배포 빌드에 `kakao.restKey`가 없는지 확인(firebase 모드면 빈 값) |
 | [ ] | 서명 | 없음 | 업로드 키 만들기, Play 앱 서명 사용. 키스토어는 저장소 밖에 보관 |
-| [ ] | 축소 | `isMinifyEnabled = false` | R8 켜고 `proguard-rules.pro`에 Firebase·직렬화 규칙, 배포 빌드로 전 기능 점검 |
+| [ ] | 축소 | `isMinifyEnabled = false` (11-30 그대로) | R8 켜고 `proguard-rules.pro`에 Firebase·직렬화 규칙, 배포 빌드로 전 기능 점검 |
 | [ ] | 버전 | `versionCode 1`, `versionName "1.0"` | 올릴 때마다 versionCode 증가 |
-| [ ] | `allowBackup` | `true` | 로그인 토큰·로컬 DB가 백업되지 않게 끄거나 백업 규칙 지정 |
+| [ ] | `allowBackup` | `true` (11-30 그대로) | 로그인 토큰·로컬 DB가 백업되지 않게 끄거나 백업 규칙 지정 |
 | [ ] | 앱 이름·아이콘 | 이름 미정, 아이콘은 drawable 하나 | 이름 정하기, 적응형 아이콘(mipmap)·스플래시 |
 | [ ] | 형식 | | `./gradlew bundleRelease`로 AAB |
 | [ ] | 오류 수집 | 없음 | Crashlytics(선택) |

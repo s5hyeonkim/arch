@@ -59,8 +59,10 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | titleKey | string | 예 | 유일성 검사용 정규화 타이틀 |
 | fields | array\<map> | 예 | 최대 30개. 항목마다 key, type, value |
 | fields[].type | map | 예 | kind(`text`, `url`, `items`, `percent`, `number`, `score`, `money`, `date`, `table`, `place`, `block`, `parent`) + max, code, rows, cols 중 해당하는 것 |
-| fields[].value | 자료형별 | 아니오 | text·url은 string, date(화면 이름 "기간", 2026-11-11)는 `YYYY/MM/DD` 또는 `YYYY/MM/DD~YYYY/MM/DD` string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
+| fields[].value | 자료형별 | 아니오 | text·url은 string, date(화면 이름 "기간", 2026-11-11)는 `YYYY/MM/DD` 또는 `YYYY/MM/DD~YYYY/MM/DD` string, items는 array\<string>, percent·number·score는 double, money는 int(최소 단위), table은 array<{k, v}>, place는 {name, kakaoId?, address?, area?, x?, y?, category?}(kakaoId가 없으면 확인 안 된 장소. 숫자면 카카오 장소, `g:` + id면 구글 장소(2026-11-22, 지도 열기도 구글). area는 시·구·동), block은 {label, blockId?, keyword?, title?, ownerId?}(다른 블록을 가리킴. blockId가 없으면 확인 안 된 블록. keyword·title·ownerId는 발행할 때 서버가 원본 블록에서 다시 적는다, 2026-11-06). **block은 한 칸에 10개까지**: 하나면 위 객체, 여럿이면 그 객체의 목록(2026-11-09, 예전 하나짜리 값도 그대로 읽힘). **parent**(상위 자료형)는 block과 같은 객체 하나. 내 블록만 확인되고, 남의 블록이면 글자만 남는다. 비운 값은 null |
 | photos | array\<string> | 아니오 | 기록 사진 Storage 경로(3장까지, 첫 장이 대표, 2026-11-10). `users/{uid}/blocks/{blockId}/{이름}.jpg`, 원 표시용 작은 사진은 같은 이름 뒤에 `_t`. 함수만 쓴다(createBlock·republishBlock이 확인), 기록을 지우면 파일도 지운다 |
+| body | string | 아니오 | 본문(2026-11-30). 기록마다 긴 글 하나, 글자와 줄바꿈만(서식 없음). 5,000자까지, 빈 줄 셋 이상은 둘로. 함수만 쓴다(`setBody`), 빈 값이면 지운다 |
+| recordedEnd | timestamp | 아니오 | 기간 끝(2026-11-30, 화면 말 `기간`). 없으면 한때. `setRecordedAt`의 `end`로만 쓴다. 시작(`recordedAt`)보다 앞서지 않고 1년 안 |
 | recordedAt | timestamp | 아니오 | 사용자가 바꾼 기록 시간(2026-11-11, `setRecordedAt`). 있으면 앱이 createdAt 대신 시간 줄·통계에 쓴다 |
 | visibility | string | 예 | 처음엔 발행한 글을 따름. `public`·`private`, 공유 묶음 기록은 `members`(2026-11-13, 멤버만 읽음. listable은 늘 false) |
 | shareId | string | 아니오 | 공유 묶음 id(= 맨 위 기록 id, 2026-11-13). 공유를 시작하면 묶음의 주인 기록에, 묶음 안에 새로 만든 기록에 적는다. 규칙은 이 값으로 `shares` 멤버에게 읽기를 연다 |
@@ -116,12 +118,26 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 
 `users/{uid}/shareInvites/{rootId}`: 받은 초대 `{ rootId, ownerUid, ownerHandle, name, role, createdAt }`. 받은 사람만 읽고, 답은 `respondShare`. 14일 지나면 답할 때 없는 것으로 친다.
 
+`shares/{rootId}/cinemaHeartLikes/{photoId}_{uid}` (2026-11-24): 시네마 사진 하트. **멤버만** 읽기·본인 문서 쓰기(앱 직접). 사진당 인당 문서 하나.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| uid | string | 누른 사람(= 문서 id 뒤) |
+| photo | string | Storage 경로(프레임 사진) |
+| photoId | string | SHA-256 hex 40자(문서 id 앞) |
+| createdAt | timestamp | |
+
 ### 나머지 컬렉션
 
 | 경로 | 필드 |
 | --- | --- |
 | `users/{uid}/private/meta` | allPostCount(int), recentSearches(array<{kind: "query" 또는 "user", query 또는 uid·handle·photoPath, at}>, 20개), notify(map\<kind, bool>), handleChangedAt, deleteRequestedAt(timestamp 또는 null) |
 | `users/{uid}/settings/keywordColors` | colors(map\<종류, int 0~9>), updatedAt. 연결 화면·새 기록의 종류 점 색. 앱이 직접 쓴다(본인만, 키는 colors·updatedAt, 종류 500개까지). 고른 적 없는 종류는 이름 해시 % 10(2026-11-10) |
+| `users/{uid}/settings/ui` | skin(`default`·`diary`), updatedAt. 보기 공통 스킨(2026-11-23). 앱이 직접 쓴다(본인만) |
+| `users/{uid}/settings/shop` | owned(array\<string>), handFont, titleFont, stampPack, stickerPack, updatedAt. 꾸미기 샵 보유·적용(2026-11-23). 번들+승인 UGC `itemId`. 무료만 claim/apply. **유료·Play Billing·정산은 추후**(지금은 `priceWon` 표시·잠김만, 결제 필드 없음). 정책은 [graph-screen.md](spec/graph-screen.md) 「스토어 정책」. 앱이 직접 쓴다(본인만) |
+| `shopSubmissions/{id}` | uid, kind(`stamp`\|`sticker`), title(20자), previewPath, priceWon, attestOk(true), status(`pending`\|`approved`\|`rejected`\|`removed`), rejectReason?, reviewerId?, listingId?, createdAt, updatedAt. 본인 create(pending)·본인 읽기(+ pending은 로그인 읽기). 승인/거절·내리기는 함수만(2026-11-23) |
+| `shopListings/{id}` | itemId(`ugc-{submissionId}`), slot(`stamp`\|`sticker`), skinScope(`diary`), title, priceWon, previewPath(`shop/public/{id}.jpg`), creatorUid, submissionId, approvedAt, updatedAt. 로그인 읽기. 쓰기는 `reviewShopSubmission`만(2026-11-23) |
+| Storage `shop/{uid}/{id}.jpg` | 신청 미리보기. 본인 올리기·읽기(jpeg, 2MB). 승인 후 함수가 `shop/public/{listingId}.jpg`로 복사(로그인 읽기, 쓰기는 Admin만) |
 | `users/{uid}/settings/groupNames` | names(map\<핵 기록 id, string 20자>), updatedAt. 연결 화면 묶음(은하) 이름. 정하지 않으면 최상위 부모(핵)의 타이틀. 앱이 직접 쓴다(본인만, 키는 names·updatedAt, 500개까지). 비우면 그 키를 지운다(2026-11-11) |
 | `users/{uid}/templates/{keyword}` | keyword, fields(array<{key, type, tableKeys?}>), updatedAt. tableKeys는 테이블 칸의 표 안 키(가장 최근 블록 것). 문서 id = 정규화된 키워드. 글 발행(publishPost)과 블록 다시 발행(republishBlock) 때 그 블록의 칸 구성으로 **덮어쓰고**(뺀 칸은 지움, 상위·블록 자료형은 키와 자료형만, 2026-11-09), 앱은 켤 때 읽어 기기 양식(Room `curator_forms`)과 합치며 양식으로 저장·편집·이름 바꾸기·삭제를 직접 적는다(2026-11-05) |
 | `users/{uid}/archive/{keyword}` | keyword, lastArchiveNo(int, 이 키워드로 마지막에 매긴 아카이브 번호), updatedAt. publishPost만 쓴다(앱은 읽기만, 지울 수 없음). 양식과 따로 둔 것은 양식을 지우면 번호가 1부터 다시 매겨지기 때문(2026-11-03) |
@@ -135,7 +151,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | `posts/{postId}/comments/{id}` | authorId, author(복사본), body(500자), moderation, createdAt, updatedAt |
 | `follows/{followerId}_{followeeId}` | followerId, followeeId, createdAt |
 | `blockings/{blockerId}_{blockedId}` | blockerId, blockedId, createdAt |
-| `reports/{id}` | 앱이 쓰는 칸: reporterId, target{kind, id, ownerId}, reason, note(500자, 선택), createdAt(서버 시각). kind는 `post`·`block`·`comment`·`user`, reason은 `spam`·`hate`·`sexual`·`violence`·`impersonation`·`other`. 댓글의 id는 `{postId}/{commentId}`. 함수가 쓰는 칸: ai{type, severity, evidence, model, at}, status(`hidden`·`queued`·`dismissed`), handlerId, appeal{text, at, result} |
+| `reports/{id}` | 앱이 쓰는 칸: reporterId, target{kind, id, ownerId}, reason, note(500자, 선택), createdAt(서버 시각). kind는 `post`·`block`·`comment`·`user`·`shopListing`, reason은 `spam`·`hate`·`sexual`·`violence`·`impersonation`·`copyright`·`other`. 댓글의 id는 `{postId}/{commentId}`. 샵 리스팅 신고는 `reportShopListing` Callable이 listing 삭제·submission `removed`까지(2026-11-23). 함수가 쓰는 칸: ai{type, severity, evidence, model, at}, status(`hidden`·`queued`·`dismissed`), handlerId, appeal{text, at, result} |
 
 ## 쿼리와 복합 인덱스
 
