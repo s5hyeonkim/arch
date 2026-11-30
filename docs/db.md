@@ -127,6 +127,10 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 | photoId | string | SHA-256 hex 40자(문서 id 앞) |
 | createdAt | timestamp | |
 
+### publicLinks/{token} (2026-12-01)
+
+링크 공개 토큰 → 기록. `blockId`, `ownerId`, `children`(하위 포함), `createdAt`. 함수만 읽고 쓴다(규칙은 모두 막음). 블록에는 같은 값을 `publicLink {token, children, at}`로 두고, 앱은 이것으로 켜짐과 주소를 안다. 둘이 어긋나면(토큰 다름) 페이지는 404.
+
 ### 나머지 컬렉션
 
 | 경로 | 필드 |

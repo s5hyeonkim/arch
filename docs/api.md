@@ -380,6 +380,14 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 **하는 일.** 내 블록인지 보고 줄바꿈을 `\n`으로 맞추고, 빈 줄 셋 이상은 둘로, 앞뒤 공백을 지운 뒤 `body`·`updatedAt`을 적는다. 길거나 글자가 아니면 `invalid_block`(key `body`, problem `body_long`/`body_bad`). 돌려주는 값: `{ blockId, body }`.
 
+## setPublicLink (2026-12-01)
+
+주인만. 입력 `{ blockId, on: boolean, children: boolean }`. 켜면 블록 `publicLink {token, children, at}`와 `publicLinks/{token}`을 쓰고 `{ blockId, token, children, url }`, 끄면 둘 다 지우고 `token: null`. 오류: `unauthenticated`, `block_invalid`, `block_missing`, `not_owner`, `rate_limited`(분 20·하루 300).
+
+## publicRecord (2026-12-01, HTTP)
+
+호스팅 `/r/{token}/` rewrite. GET은 공개 페이지 HTML(명세 share.md `링크로 공개`), POST `/r/{token}/report/`(form `reason`, `note`)는 `reports`에 쓰고 같은 페이지에 `신고를 받았어요`. 없는·꺼진·가린 기록은 404 페이지. 앱이 부르지 않는다.
+
 ## 횟수 제한과 App Check (2026-11-12)
 
 모든 호출 함수는 `common.ts`의 `callable()`로 만든다. 리전(서울)과 App Check를 한곳에서 정한다.
