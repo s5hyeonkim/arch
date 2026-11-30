@@ -174,6 +174,8 @@ internal fun PillFan(
     endInset: androidx.compose.ui.unit.Dp = 0.dp,
     /** 작은 알약(2026-11-30, ⋮ 메뉴): 높이 32dp, 글자 12sp, 그림 14dp, 사이 4dp. 보기 고르기는 그대로 40dp. */
     compact: Boolean = false,
+    /** 기호만(2026-12-01, ⋮ 메뉴): 글자 없이 동그란 알약에 기호 하나. 이름은 읽기 도구용. */
+    iconOnly: Boolean = false,
 ) {
     val anims = remember(items.size) { List(items.size) { androidx.compose.animation.core.Animatable(0f) } }
     var visible by remember { mutableStateOf(false) }
@@ -239,15 +241,19 @@ internal fun PillFan(
                         .background(if (it.on) com.arch.sns.core.designsystem.ArchColors.accent else androidx.compose.ui.graphics.Color.White)
                         .border(1.dp, if (it.on) com.arch.sns.core.designsystem.ArchColors.accentGlow else com.arch.sns.core.designsystem.ArchColors.ink.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
                         .pressClick(press) { onDismiss(); it.onClick() }
-                        .padding(start = if (it.icon != null) (if (compact) 10.dp else 12.dp) else (if (compact) 12.dp else 16.dp), end = if (compact) 12.dp else 16.dp)
+                        .then(
+                            if (iconOnly && it.icon != null) Modifier.width(if (compact) 32.dp else 40.dp)
+                            else Modifier.padding(start = if (it.icon != null) (if (compact) 10.dp else 12.dp) else (if (compact) 12.dp else 16.dp), end = if (compact) 12.dp else 16.dp),
+                        )
                         .semantics { contentDescription = if (it.on) "${it.label}, 지금 고른 것" else it.label },
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (iconOnly && it.icon != null) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Start,
                 ) {
                     if (it.icon != null) {
-                        Icon(it.icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (compact) 14.dp else 17.dp))
-                        Spacer(Modifier.width(if (compact) 5.dp else 7.dp))
+                        Icon(it.icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (compact) 15.dp else 17.dp))
+                        if (!iconOnly) Spacer(Modifier.width(if (compact) 5.dp else 7.dp))
                     }
-                    Text(it.label, color = ink, fontSize = if (compact) 12.sp else 13.sp, fontWeight = if (it.on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                    if (!iconOnly || it.icon == null) Text(it.label, color = ink, fontSize = if (compact) 12.sp else 13.sp, fontWeight = if (it.on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }

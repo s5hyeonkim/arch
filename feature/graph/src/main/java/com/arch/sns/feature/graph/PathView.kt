@@ -402,6 +402,7 @@ internal fun PathView(
                                 onAdd = add,
                                 onNewRecord = onNewRecord,
                                 onExport = onExport,
+                                author = author,
                             )
                         },
                     )
@@ -421,6 +422,7 @@ internal fun PathView(
                         onAdd = add,
                         onNewRecord = onNewRecord,
                         onExport = onExport,
+                        author = author,
                     )
                 }
                 if (!omniHidden && tableOn) {

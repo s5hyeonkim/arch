@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -50,17 +52,25 @@ import java.time.ZoneId
 private val RecRed = Color(0xFFE53935)
 private val HeartOn = Color(0xFFE5383B)
 private val HeartOff = Color.White.copy(alpha = 0.85f)
-private const val AutoMs = 3_500L
+/** 자막·타이틀 크림색(2026-12-01). */
+private val Cream = Color(0xFFF4E9C8)
+/** 위 검은 띠(시네마스코프)와 아래 자막 칸 높이. 사진은 그 사이. */
+private val LetterTop = 64.dp
+private val CaptionH = 150.dp
+
+private enum class CinemaPhase { Play, Credits, Map, Ranking, End }
 
 /**
- * 시네마(2026-11-23): 캠코더 감성 전체 화면. 사진 테이프, 오른쪽 아래 빨간 일시(● REC는 2026-11-24에 뺌).
- * 탭=일시정지/재개, 좌우 스와이프=이전·다음, 뒤로=닫기.
- * 공유 멤버 하트(2026-11-24): 사진당 인당 한 번. 왼쪽 아래 하트·수, 왼쪽 위 멤버 초대.
- * 진짜 전체 화면(2026-11-24): 따로 뜨는 창에서 상태바·하단 내비게이션 숨김.
+ * 시네마 B 영화 자막(2026-12-01, 명세 graph-screen.md `시네마`).
+ * 오프닝 → 사진(날이 바뀌면 장 카드) → 엔딩 크레딧 → 장소 순번 지도 → 하트 랭킹(공유 멤버).
+ * 재생 중에는 사진·자막만. 탭 = 멈춤/재생(가운데 기호가 잠깐), 멈추면 위 진행 막대(사진마다 한 칸)와 위·아래 줄.
+ * 좌우로 밀면 다음·이전. 진짜 전체 화면(상태바·내비게이션 숨김).
  */
 @Composable
 internal fun PathCinema(
+    graph: com.arch.sns.core.domain.graph.ConnectionGraph,
     frames: List<RecordCinema.Frame>,
+    title: String,
     onClose: () -> Unit,
     hearts: Map<String, CinemaHearts.Stat> = emptyMap(),
     canHeart: Boolean = false,
@@ -69,22 +79,49 @@ internal fun PathCinema(
     onInvite: () -> Unit = {},
     /** 끝 화면 랭킹의 `@분류`(기록 id → 분류). */
     keywordOf: (String) -> String = { "" },
+    /** 크레딧의 기록한 사람 이름(uid → 이름). */
+    writerName: (String) -> String = { it },
+    /** 멈춤 위 `기록 보기`: 그 기록 상세(기록 id, 지금 장면). 상세를 닫으면 그 장면에서 다시 연다. */
+    onOpenRecord: (String, Int) -> Unit = { _, _ -> },
+    /** 이 장면에서 멈춘 채 시작(상세에서 돌아올 때). 0이면 오프닝부터 재생. */
+    startScene: Int = 0,
 ) {
     if (frames.isEmpty()) return
-    var index by remember { mutableIntStateOf(0) }
-    /** 마지막 사진 다음(2026-11-24): 반복하지 않고 하트 랭킹. */
-    var ended by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
-    val frame = frames[index.coerceIn(0, frames.lastIndex)]
-    val heart = hearts[frame.photo]
-
-    // 반복 재생 안 함(2026-11-24): 마지막 사진 다음은 끝 화면.
-    LaunchedEffect(index, paused, frames.size, ended) {
-        if (paused || ended) return@LaunchedEffect
-        delay(AutoMs)
-        if (index >= frames.lastIndex) ended = true else index += 1
+    val scenes = remember(frames, title) { RecordCinema.scenes(graph, frames, title, zone) }
+    val credits = remember(frames) { RecordCinema.credits(graph, frames) }
+    val durations = remember(scenes) { scenes.map { RecordCinema.durationMs(it, frames) } }
+    val total = remember(durations) { durations.sum() }
+    var sceneIdx by remember { mutableIntStateOf(startScene.coerceIn(0, (scenes.size - 1).coerceAtLeast(0))) }
+    var paused by remember { mutableStateOf(startScene > 0) }
+    var phase by remember { mutableStateOf(CinemaPhase.Play) }
+    /** 가운데 기호(멈춤 true, 재생 false)를 잠깐. 처음 열 때는 없음(오프닝을 가리지 않게, 2026-12-01). */
+    var flashPause by remember { mutableStateOf(false) }
+    var flashId by remember { mutableIntStateOf(0) }
+    var flashOn by remember { mutableStateOf(false) }
+    LaunchedEffect(flashId) { if (flashId == 0) return@LaunchedEffect; flashOn = true; delay(800); flashOn = false }
+    val scene = scenes[sceneIdx.coerceIn(0, scenes.lastIndex)]
+    val progress = remember(sceneIdx) { androidx.compose.animation.core.Animatable(0f) }
+    fun next() {
+        if (sceneIdx >= scenes.lastIndex) phase = CinemaPhase.Credits else sceneIdx += 1
     }
+    /** 이전 사진으로. 첫 사진에서는 그대로(오프닝·장 카드로 돌아가지 않음, 2026-12-01). */
+    fun prev() {
+        var i = sceneIdx - 1
+        while (i >= 0 && scenes[i] !is RecordCinema.Scene.Photo) i--
+        if (i >= 0) sceneIdx = i
+    }
+    LaunchedEffect(sceneIdx, paused, phase) {
+        if (paused || phase != CinemaPhase.Play) return@LaunchedEffect
+        val dur = durations[sceneIdx]
+        val left = ((1f - progress.value) * dur).toInt().coerceAtLeast(1)
+        progress.animateTo(1f, androidx.compose.animation.core.tween(left, easing = androidx.compose.animation.core.LinearEasing))
+        next()
+    }
+    val photoIdx = (scene as? RecordCinema.Scene.Photo)?.index
+        ?: scenes.drop(sceneIdx).filterIsInstance<RecordCinema.Scene.Photo>().firstOrNull()?.index ?: frames.lastIndex
+    val frame = frames[photoIdx.coerceIn(0, frames.lastIndex)]
+    val heart = hearts[frame.photo]
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
@@ -118,13 +155,14 @@ internal fun PathCinema(
                 .fillMaxSize()
                 .background(Color.Black)
                 .semantics { contentDescription = "시네마" }
-                .pointerInput(frames.size, index) {
+                .pointerInput(scenes.size, sceneIdx, phase) {
+                    if (phase != CinemaPhase.Play) return@pointerInput
                     var acc = 0f
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             when {
-                                acc < -80f -> if (index >= frames.lastIndex) ended = true else index += 1
-                                acc > 80f -> index = (index - 1).coerceAtLeast(0)
+                                acc < -80f -> next()
+                                acc > 80f -> prev()
                             }
                             acc = 0f
                         },
@@ -132,136 +170,341 @@ internal fun PathCinema(
                         onHorizontalDrag = { _, dx -> acc += dx },
                     )
                 }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { paused = !paused },
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    if (phase == CinemaPhase.Play) { paused = !paused; flashPause = paused; flashId++ }
+                },
         ) {
-            RemoteImage(
-                path = frame.photo,
-                contentDescription = frame.title,
-                contentScale = ContentScale.Fit,
-                // 사진은 아래 바 위까지만(2026-11-24): 하단 바 자리를 비워 둔다.
-                modifier = Modifier.fillMaxSize().padding(bottom = CinemaBarH),
-            )
-            // 초대는 하단 바 `공유하기`로 옮김(2026-11-24).
-            // 몇 번째는 하단 바 오른쪽으로 옮김(2026-11-24).
-            Column(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = CinemaBarH + 18.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                // `● REC`와 빨간 `일시정지`는 뺌(2026-11-24). 빨간 일시만 남김.
-                Text(
-                    RecordCinema.stamp(frame.at, zone),
-                    color = RecRed,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                )
+            when (scene) {
+                is RecordCinema.Scene.Opening -> OpeningCard(scene)
+                is RecordCinema.Scene.Chapter -> ChapterCard(scene)
+                is RecordCinema.Scene.Photo -> PhotoScene(frame, zone)
             }
-            // 하트(2026-11-24 다시): 개수·쌓인 ♥ 대신, 사진이 나올 때 쌓인 만큼(8개까지) 하트가 버튼에서
-            // 위로 통통 쏘아 올라갔다 떨어지며 사라진다. 멤버가 눌러 하트를 주면 하나 더 쏜다. 버튼은 ♡/♥ 하나.
+            // 하트 쏘기(공유 멤버): 버튼이 숨어 있어도 왼쪽 아래에서 솟는다.
             val count = heart?.count ?: 0
             val on = heart?.likedByMe == true
             var burstId by remember { mutableIntStateOf(0) }
             var burstN by remember { mutableIntStateOf(0) }
-            LaunchedEffect(frame.photo) {
+            LaunchedEffect(frame.photo, scene is RecordCinema.Scene.Photo) {
+                if (scene !is RecordCinema.Scene.Photo) return@LaunchedEffect
                 delay(350)
                 burstN = count.coerceAtMost(8)
                 if (burstN > 0) burstId++
             }
-            // 하단 바(2026-11-24): 사진 아래 따로 둔 띠(72dp). 왼쪽 하트(공유 시네마만, 아이콘), 오른쪽 공유하기와 몇 번째.
-            // 바를 눌러도 일시정지되지 않는다. 하트는 바에서 사진 위로 통통 솟는다.
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(CinemaBarH)
-                    .background(Color(0xFF0E0E10))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            if (canHeart) HeartBurst(burstId, burstN, Modifier.align(Alignment.BottomStart).padding(start = 38.dp, bottom = 30.dp))
+            // 가운데 멈춤·재생 기호(잠깐 떴다 사라짐).
+            androidx.compose.animation.AnimatedVisibility(
+                visible = flashOn && phase == CinemaPhase.Play,
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) + androidx.compose.animation.scaleIn(initialScale = 0.8f),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300)),
+                modifier = Modifier.align(Alignment.Center),
             ) {
-                // 하트(2026-11-24 다시): 공유 시네마(멤버)에서만. 아이콘만(♡ ↔ 빨간 ♥), 둥근 44dp.
-                if (canHeart) {
-                    Box {
-                        HeartBurst(burstId, burstN, Modifier.align(Alignment.Center))
+                Box(
+                    Modifier.size(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (flashPause) GraphIcons.Pause else GraphIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+            }
+            // 멈춤 위: 진행 막대(사진마다 한 칸) + 나가기 · 타이틀 · 기록 보기.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = paused && phase == CinemaPhase.Play,
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { -it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { -it } + androidx.compose.animation.fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.0f))))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 22.dp),
+                ) {
+                    SegmentBars(frames.size, photoIdx, if (scene is RecordCinema.Scene.Photo) progress.value else 0f)
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
+                            Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "시네마 나가기" },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(GraphIcons.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                        Text(
+                            frame.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        )
+                        Text(
+                            "기록 보기", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.16f))
+                                .clickable { onOpenRecord(frame.blockId, sceneIdx) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .semantics { contentDescription = "${frame.title} 기록 보기" },
+                        )
+                    }
+                }
+            }
+            // 멈춤 아래: 하트·공유 기호(왼쪽), 시간(맨 오른쪽).
+            androidx.compose.animation.AnimatedVisibility(
+                visible = paused && phase == CinemaPhase.Play,
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { it } + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { it } + androidx.compose.animation.fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.0f), Color.Black.copy(alpha = 0.85f))))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canHeart) {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape)
                                 .background(if (on) HeartOn.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
+                                .clickable {
                                     if (!on) { burstN = 1; burstId++ }
                                     onToggleHeart(frame.photo)
                                 }
                                 .semantics { contentDescription = if (on) "하트 취소, 하트 $count" else "하트 주기, 하트 $count" },
                             contentAlignment = Alignment.Center,
-                        ) {
-                            Text(if (on) "♥" else "♡", color = if (on) HeartOn else HeartOff, fontSize = 22.sp)
-                        }
+                        ) { Text(if (on) "♥" else "♡", color = if (on) HeartOn else HeartOff, fontSize = 22.sp) }
+                        Spacer(Modifier.width(8.dp))
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                // 공유하기(2026-11-24): 이 시네마의 기록 모음을 함께 보기·하트 주기로 초대(공유 시트). 소유자(또는 아직 공유 전)만.
-                if (canInvite) {
-                    Row(
-                        Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.10f))
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onInvite)
-                            .padding(start = 12.dp, end = 14.dp)
-                            .semantics { contentDescription = "시네마 공유하기" },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(GraphIcons.People, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("공유하기", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (canInvite) {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable(onClick = onInvite)
+                                .semantics { contentDescription = "시네마 공유하기" },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(GraphIcons.ShareOut, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp)) }
                     }
-                    Spacer(Modifier.width(12.dp))
-                }
-                Text(
-                    if (paused) "일시정지  ${index + 1} / ${frames.size}" else "${index + 1} / ${frames.size}",
-                    color = Color.White.copy(alpha = 0.55f), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
-                )
-            }
-            // 일시정지 상단 바(2026-11-24): 멈추면 위에서 내려온다. 왼쪽 나가기, 가운데 지금 사진 타이틀, 오른쪽 재생.
-            androidx.compose.animation.AnimatedVisibility(
-                visible = paused && !ended,
-                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { -it } + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { -it } + androidx.compose.animation.fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.0f))))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                        .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "시네마 나가기" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(GraphIcons.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                    Spacer(Modifier.weight(1f))
+                    val elapsed = durations.take(sceneIdx).sum() + (progress.value * durations[sceneIdx]).toLong()
                     Text(
-                        frame.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        "${RecordCinema.clock(elapsed)} / ${RecordCinema.clock(total)}",
+                        color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                     )
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { paused = false }
-                            .semantics { contentDescription = "다시 재생" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(GraphIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                 }
             }
-            if (ended) {
-                CinemaEnd(
+            val replay: () -> Unit = { sceneIdx = 0; paused = false; phase = CinemaPhase.Play }
+            when (phase) {
+                CinemaPhase.Play -> Unit
+                CinemaPhase.Credits -> CinemaCredits(title, credits, writerName) {
+                    phase = when {
+                        credits.pins.isNotEmpty() -> CinemaPhase.Map
+                        canHeart -> CinemaPhase.Ranking
+                        else -> CinemaPhase.End
+                    }
+                }
+                CinemaPhase.Map, CinemaPhase.End -> CinemaMapEnd(
+                    title, credits.pins, onReplay = replay, onClose = onClose,
+                    // 공유 멤버는 [하트 랭킹 ›]으로 넘어간다(저절로 넘기지 않음, 2026-12-01).
+                    onRanking = if (canHeart) ({ phase = CinemaPhase.Ranking }) else null,
+                )
+                CinemaPhase.Ranking -> CinemaEnd(
                     ranking = CinemaHearts.ranking(frames, hearts),
                     keywordOf = keywordOf,
-                    onReplay = { index = 0; paused = false; ended = false },
+                    onReplay = replay,
                     onClose = onClose,
+                )
+            }
+        }
+    }
+}
+
+/** 오프닝(2.5초): `ARCH CINEMA`, 명조 크림 타이틀, 기간, 사진·기록 수. */
+@Composable
+private fun OpeningCard(o: RecordCinema.Scene.Opening) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("ARCH CINEMA", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            o.title, color = Cream, fontSize = 30.sp, lineHeight = 38.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(periodText(o.from, o.to), color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp)
+        Text("사진 ${o.photos}장  기록 ${o.records}개", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+private fun periodText(a: java.time.LocalDate, b: java.time.LocalDate): String = when {
+    a == b -> "${a.year}년 ${a.monthValue}월 ${a.dayOfMonth}일"
+    a.year == b.year && a.month == b.month -> "${a.year}년 ${a.monthValue}월 ${a.dayOfMonth}일 ~ ${b.dayOfMonth}일"
+    a.year == b.year -> "${a.year}년 ${a.monthValue}월 ${a.dayOfMonth}일 ~ ${b.monthValue}월 ${b.dayOfMonth}일"
+    else -> "${a.year}년 ${a.monthValue}월 ${a.dayOfMonth}일 ~ ${b.year}년 ${b.monthValue}월 ${b.dayOfMonth}일"
+}
+
+private val WeekKo = listOf("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
+
+/** 장 카드(2초): `DAY 2`(빨강), 명조 `4월 3일 금요일`, `사쿄구에서`. */
+@Composable
+private fun ChapterCard(c: RecordCinema.Scene.Chapter) {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        c.day?.let { Text("DAY $it", color = RecRed, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp) }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "${c.date.monthValue}월 ${c.date.dayOfMonth}일 ${WeekKo[c.date.dayOfWeek.value - 1]}",
+            color = Cream, fontSize = 24.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily,
+        )
+        c.area?.let { Text("${it}에서", color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+/**
+ * 사진 장면(2026-12-01 다시): 위 검은 띠, 사진(Fit, 확대 없이 다음 사진과 0.6초 겹쳐 바뀜),
+ * 아래 자막 칸 가운데에 자막(명조 크림 두 줄)과 `타이틀  @분류`, 자막 칸 오른쪽 아래 구석에 빨간 일시(캠코더).
+ */
+@Composable
+private fun PhotoScene(frame: RecordCinema.Frame, zone: ZoneId) {
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(LetterTop))
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            androidx.compose.animation.Crossfade(targetState = frame.photo, animationSpec = androidx.compose.animation.core.tween(600), label = "cinema") { photo ->
+                RemoteImage(
+                    path = photo,
+                    contentDescription = frame.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(CaptionH)) {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = 28.dp).padding(bottom = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                frame.caption?.let {
+                    Text(
+                        it, color = Cream, fontSize = 16.sp, lineHeight = 25.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily,
+                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(
+                    if (frame.keyword.isNotBlank()) "${frame.title}  @${frame.keyword}" else frame.title,
+                    color = Color.White.copy(alpha = if (frame.caption == null) 0.85f else 0.55f),
+                    fontSize = if (frame.caption == null) 15.sp else 12.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                RecordCinema.stamp(frame.at, zone), color = RecRed, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 14.dp),
+            )
+        }
+    }
+}
+
+/** 진행 막대(멈췄을 때만): 사진마다 한 칸(60장 넘으면 한 줄). 지난 칸은 흰색, 지금 칸은 [part]만큼. */
+@Composable
+private fun SegmentBars(n: Int, current: Int, part: Float) {
+    val dim = Color.White.copy(alpha = 0.3f)
+    if (n > 60) {
+        val f = ((current + part) / n).coerceIn(0f, 1f)
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(dim)) {
+            Box(Modifier.fillMaxWidth(f).height(3.dp).background(Color.White))
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(n) { i ->
+            val f = when { i < current -> 1f; i == current -> part.coerceIn(0f, 1f); else -> 0f }
+            Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(dim)) {
+                Box(Modifier.fillMaxWidth(f).height(3.dp).background(Color.White))
+            }
+        }
+    }
+}
+
+/**
+ * 엔딩 크레딧: 아래에서 위로 천천히. 타이틀, `기록자`와 이름들, `기록` 목록.
+ * 누르면 건너뜀. 다 올라가면 [onDone].
+ */
+@Composable
+private fun CinemaCredits(title: String, c: RecordCinema.Credits, writerName: (String) -> String, onDone: () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() },
+    ) {
+        val screen = constraints.maxHeight.toFloat()
+        var contentH by remember { mutableIntStateOf(0) }
+        val y = remember { androidx.compose.animation.core.Animatable(screen) }
+        LaunchedEffect(contentH) {
+            if (contentH == 0) return@LaunchedEffect
+            val dist = screen + contentH
+            val ms = (6_000 + (c.records.size + c.writers.size) * 400).coerceAtMost(20_000)
+            y.animateTo(-contentH.toFloat(), androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
+            if (dist > 0) onDone()
+        }
+        Column(
+            // 화면보다 긴 크레딧도 다 재도록(안 그러면 화면 높이에서 잘림).
+            Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true).padding(horizontal = 32.dp)
+                .graphicsLayer { translationY = y.value }
+                .onSizeChanged { contentH = it.height }
+                .semantics { contentDescription = "엔딩 크레딧" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, color = Cream, fontSize = 26.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(36.dp))
+            // 2026-12-01: `기록자`만(사람 수·기록 수 없이 이름만, 많이 쓴 사람부터).
+            CreditLabel("기록자")
+            c.writers.forEach { (uid, _) ->
+                Text(writerName(uid), color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, modifier = Modifier.padding(vertical = 4.dp))
+            }
+            Spacer(Modifier.height(30.dp))
+            CreditLabel("기록")
+            c.records.forEach {
+                Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditLabel(text: String) {
+    Text(text, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 8.dp))
+}
+
+/** 마지막 장면: 나온 장소들 순번 핀 지도(장소 보기와 같은 지도), 아래 [다시 보기]·[닫기]. */
+@Composable
+private fun CinemaMapEnd(title: String, pins: List<Pair<Double, Double>>, onReplay: () -> Unit, onClose: () -> Unit, onRanking: (() -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, color = Cream, fontSize = 22.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily)
+        if (pins.isNotEmpty()) {
+            Text("다녀간 곳 ${pins.size}곳", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
+            Box(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+                AreaMap(pins.mapIndexed { i, p -> (i + 1) to p }, onClick = {}, height = 240.dp)
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "다시 보기", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.14f)).clickable(onClick = onReplay)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+            if (onRanking != null) {
+                Text(
+                    "하트 랭킹 ›", color = Color(0xFF1B1C1A), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Cream).clickable(onClick = onRanking)
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                )
+            } else {
+                Text(
+                    "닫기", color = Color(0xFF1B1C1A), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Cream).clickable(onClick = onClose)
+                        .padding(horizontal = 28.dp, vertical = 12.dp),
                 )
             }
         }
@@ -377,8 +620,8 @@ private fun CinemaEnd(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                 )
                 Text(
-                    "닫기", color = com.arch.sns.core.designsystem.ArchColors.accentInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(com.arch.sns.core.designsystem.ArchColors.accent).clickable(onClick = onClose)
+                    "닫기", color = Color(0xFF1B1C1A), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Cream).clickable(onClick = onClose)
                         .padding(horizontal = 28.dp, vertical = 12.dp),
                 )
             }
@@ -386,5 +629,3 @@ private fun CinemaEnd(
     }
 }
 
-/** 시네마 하단 바 높이(2026-11-24). 사진은 이 위까지. */
-private val CinemaBarH = 72.dp

@@ -593,35 +593,6 @@ private fun ShareBars(shares: List<PathStats.Share>) {
 }
 
 /** 거르기 줄: 선택 칸마다 `#테마` 이름과 옵션 칩(옵션 색 점). 고른 칩은 옵션 색 바탕. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun FilterRows(fields: List<PathStats.FilterField>, filter: PathStats.Filter?, onPick: (PathStats.Filter?) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        fields.forEach { ff ->
-            Row(verticalAlignment = Alignment.Top) {
-                Text("#${ff.key}", color = StSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).width(64.dp), maxLines = 1)
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ff.options.forEach { (o, hex) ->
-                        val on = filter != null && filter.key == ff.key && filter.value == o
-                        val c = skyOptionColor(hex)
-                        Row(
-                            Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
-                                .background(if (on) c else Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, if (on) Color.Transparent else c.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                .clickable { onPick(if (on) null else PathStats.Filter(ff.key, o)) }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!on) { Box(Modifier.size(8.dp).clip(CircleShape).background(c)); Spacer(Modifier.width(6.dp)) }
-                            Text(o, color = if (on) com.arch.sns.core.designsystem.ArchColors.ink else StInk, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** `분류별 | 모두` 알약(2026-11-30). 고른 것은 하늘색으로 채움. */
 @Composable
 private fun ViewChip(label: String, on: Boolean, onClick: () -> Unit) {
@@ -689,64 +660,6 @@ private fun CatRow(l: PathStats.Line) {
             }
         }
         l.note?.let { Text(it, color = StSub, fontSize = 11.5.sp, modifier = Modifier.padding(top = 8.dp)) }
-    }
-}
-
-/**
- * 항목 고르기 시트(2026-11-30 다시): 아래에서 올라오는 종이 시트(모서리 18).
- * 머리 `보일 항목` + 오른쪽 `3 / 5`, 아래 작게 카드 이름(`@맛집`)과 `체크한 항목만 보여요`.
- * 줄마다 48dp: 왼쪽 둥근 체크 상자(체크 = 보임, 진한 하늘 채움에 흰 ✓), 이름. 줄 어디를 눌러도 바뀌고 카드에 바로 반영.
- * 아래 `모두 보이기`(숨긴 게 있을 때) · `완료`.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun ItemsSheet(title: String, keys: List<String>, hidden: List<String>, onShow: (String) -> Unit, onHide: (String) -> Unit, onClose: () -> Unit) {
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Paper.bg,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("숨김 항목", color = Paper.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text("${hidden.count { it in keys }} / ${keys.size}", color = Paper.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text(
-                listOf(title, "체크한 항목은 카드에서 숨겨요").filter { it.isNotBlank() }.joinToString("   "),
-                color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-            )
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.white)
-                    .border(1.dp, Paper.border, RoundedCornerShape(14.dp))
-                    .heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-            ) {
-                keys.forEachIndexed { i, k ->
-                    // 체크 = 숨김(2026-11-30). 처음엔 모두 빈 상자.
-                    val isHidden = k in hidden
-                    if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Paper.line))
-                    Row(
-                        Modifier.fillMaxWidth().height(48.dp).clickable { if (isHidden) onShow(k) else onHide(k) }
-                            .padding(horizontal = 16.dp)
-                            .semantics { contentDescription = if (isHidden) "$k 숨김, 눌러 보이기" else "$k 보임, 눌러 숨기기" },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CheckBoxMark(isHidden, fill = Paper.accentInk, line = Paper.boxLine, mark = Paper.white, size = 22.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(k, color = if (isHidden) Paper.sub else Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (hidden.isNotEmpty()) Text(
-                    "체크 모두 풀기", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { hidden.forEach(onShow) }.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
-                Spacer(Modifier.weight(1f))
-                Pill("완료", Paper.accentInk, Paper.white, onClose)
-            }
-        }
     }
 }
 

@@ -84,6 +84,8 @@ data class GraphUiState(
     val pathCinema: Boolean = false,
     /** 시네마 하트 묶음 id(공유 루트, 2026-11-24). 없으면 하트 없음·초대만. */
     val cinemaShareRoot: String? = null,
+    /** 시네마를 이 장면에서(멈춘 채) 다시 연다(2026-12-01, `기록 보기` 뒤 상세를 닫으면). 0이면 처음부터. */
+    val cinemaStart: Int = 0,
     /** 시네마 사진 경로 → 하트 집계. */
     val cinemaHearts: Map<String, com.arch.sns.core.domain.graph.CinemaHearts.Stat> = emptyMap(),
     /** 장소 보기(2026-11-18, 지도 위 점). 표·타임라인과 함께 켜지지 않는다. */

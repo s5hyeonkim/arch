@@ -236,7 +236,12 @@ private const val MapH = 240
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AreaMap(numbered: List<Pair<Int, Pair<Double, Double>>>, onClick: () -> Unit) {
+internal fun AreaMap(
+    numbered: List<Pair<Int, Pair<Double, Double>>>,
+    onClick: () -> Unit,
+    /** 칸 높이(장소 보기 120, 시네마 끝 240, 2026-12-01). */
+    height: androidx.compose.ui.unit.Dp = 120.dp,
+) {
     val search = LocalGraphPlaceSearch.current
     val coords = remember(numbered) { numbered.map { it.second } }
     val key = remember(coords) { coords.joinToString(";") { "%.5f,%.5f".format(it.first, it.second) } }
@@ -260,14 +265,14 @@ private fun AreaMap(numbered: List<Pair<Int, Pair<Double, Double>>>, onClick: ()
     if (gone) return
     val shape = RoundedCornerShape(12.dp)
     androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier.fillMaxWidth().height(120.dp).clip(shape).background(Glass.copy(alpha = 0.06f))
+        Modifier.fillMaxWidth().height(height).clip(shape).background(Glass.copy(alpha = 0.06f))
             .combinedClickable(onClick = onClick)
             .semantics { contentDescription = "동네 지도, 상위 ${numbered.size}곳" + if (pins != null) ", 번호 핀" else "" },
     ) {
         image?.let {
             androidx.compose.foundation.Image(
                 it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(120.dp),
+                modifier = Modifier.fillMaxWidth().height(height),
             )
         }
         val at = pins

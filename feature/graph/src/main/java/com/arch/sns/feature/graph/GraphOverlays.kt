@@ -239,6 +239,8 @@ internal fun GraphRecordDetail(
             vm.closeSheet(); vm.askDelete(block.id)
         }),
         onCopy = { vm.copyRecord(block.id) },
+        onReport = if (block.mine) null else ({ reason, note -> vm.reportRecord(block.id, reason, note) }),
+        onFields = if (!state.canEdit(block)) null else ({ vm.openFields(block.id) }),
         onPaste = if (state.clipboard == null || !state.canAddUnder(block)) null else ({
             vm.pasteRecord(block.id)
         }),
@@ -490,7 +492,9 @@ internal fun GraphHostSheets(
             val canHeart = share?.roleOf(state.myUid) != null
             val canInvite = root != null && (share == null || share.isOwner(state.myUid))
             PathCinema(
+                graph = state.graph,
                 frames = frames,
+                title = within?.title ?: "내 기록",
                 onClose = vm::closeCinema,
                 hearts = state.cinemaHearts,
                 canHeart = canHeart,
@@ -498,6 +502,9 @@ internal fun GraphHostSheets(
                 canInvite = canInvite,
                 onInvite = vm::inviteCinemaShare,
                 keywordOf = { id -> state.graph.byId[id]?.keyword.orEmpty() },
+                writerName = { uid -> if (uid.isEmpty() || uid == state.myUid) author else state.people[uid]?.handle ?: "" },
+                onOpenRecord = { id, at -> vm.openCinemaRecord(id, at) },
+                startScene = state.cinemaStart,
             )
         }
     }

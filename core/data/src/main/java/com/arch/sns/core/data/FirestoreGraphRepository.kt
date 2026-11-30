@@ -336,6 +336,27 @@ class FirestoreGraphRepository(
         }
     }
 
+    /** 기록 신고(2026-11-30): 앱이 `reports`에 직접 쓴다(규칙이 모양을 본다). 판정·숨기기는 함수 `judgeReport`. */
+    override suspend fun reportRecord(blockId: String, ownerId: String, reason: String, note: String?): Result<Unit> {
+        if (ownerId.isBlank() || ownerId == uid) return Result.failure(IllegalStateException("report_failed"))
+        val payload = mutableMapOf<String, Any>(
+            "reporterId" to uid,
+            "target" to mapOf("kind" to "block", "id" to blockId, "ownerId" to ownerId),
+            "reason" to reason,
+            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+        )
+        note?.trim()?.take(500)?.takeIf { it.isNotEmpty() }?.let { payload["note"] = it }
+        return runCatching {
+            // 같은 사람이 같은 기록을 두 번 내면 규칙이 막는다(덮어쓰기 = update 금지).
+            db.collection("reports").document("${uid}_block_$blockId").set(payload).await()
+            Unit
+        }.recoverCatching { e ->
+            val denied = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+            throw IllegalStateException(if (denied) "already_reported" else "report_failed")
+        }
+    }
+
     override suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> {
         val fns = functions ?: return Result.failure(IllegalStateException("no_functions"))
         return runCatching {
@@ -527,7 +548,8 @@ class FirestoreGraphRepository(
                 return@addSnapshotListener
             }
             trySend(
-                snapshot?.documents.orEmpty().filter { it.getString("ownerId") != uid }.map { doc ->
+                // 신고로 가린 남의 기록(moderation 있음)은 멤버에게도 안 보인다(2026-11-30). 주인은 자기 쪽 구독에서 그대로 봄.
+                snapshot?.documents.orEmpty().filter { it.getString("ownerId") != uid && it.getString("moderation").isNullOrEmpty() }.map { doc ->
                     GraphWire.block(
                         id = doc.id,
                         data = doc.data.orEmpty(),

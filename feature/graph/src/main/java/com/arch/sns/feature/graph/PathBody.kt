@@ -265,6 +265,8 @@ internal fun PathOrbitBody(
     onAdd: () -> Unit,
     onNewRecord: (String?, String?) -> Unit,
     onExport: (List<GraphBlock>, String) -> Unit,
+    /** SNS 이미지 카드 크레딧(내 기록일 때, 2026-11-30). */
+    author: String = "",
 ) {
     Orbit(
         slots = slots,
@@ -321,6 +323,7 @@ internal fun PathOrbitBody(
             { g -> graph.parentOf(g.faceForSearch(query, graph))?.title }
         } else null,
         graph = graph,
+        shareCredit = { g -> if (g.latest.mine) author else null },
     )
 }
 

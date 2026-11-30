@@ -125,6 +125,8 @@ internal fun Orbit(
     pathHint: ((RecordPath.Group) -> String?)? = null,
     /** 찾기에서 링크 타이틀 매칭용(2026-11-24). */
     graph: ConnectionGraph? = null,
+    /** `공유` 창의 SNS 이미지 카드 크레딧(2026-11-30). null이면 그 칸 없음(남의 기록). */
+    shareCredit: ((RecordPath.Group) -> String?)? = null,
 ) {
     // 햅틱(2026-11-18): 꾹 누르기 시작, 끌기 끝, 기준 넘음, 확정에 짧게.
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -157,6 +159,22 @@ internal fun Orbit(
         if (abs(pos.value - idx) > 0.02f) pos.animateTo(idx.toFloat(), tween(260))
     }
     var menu by remember(key) { mutableStateOf<Int?>(null) }
+    // 꾹 메뉴의 `공유`(2026-11-30): 멤버 초대·내려받기를 모은 시트.
+    var hubGroup by remember(key) { mutableStateOf<RecordPath.Group?>(null) }
+    var imageGroup by remember(key) { mutableStateOf<RecordPath.Group?>(null) }
+    hubGroup?.let { hg ->
+        val credit = shareCredit?.invoke(hg)
+        ShareHubSheet(
+            hg.latest,
+            onDismiss = { hubGroup = null },
+            onInvite = if (hg.latest.mine) ({ onInvite(hg) }) else null,
+            onImage = if (credit != null && graph != null) ({ imageGroup = hg }) else null,
+            onExport = { onExport(hg) },
+        )
+    }
+    imageGroup?.let { ig ->
+        if (graph != null) RecordShareDialog(graph, ig.latest, shareCredit?.invoke(ig)) { imageGroup = null }
+    }
     // 메뉴가 열리면 검색창을 잠시 숨기고, 닫히면 원래대로(2026-11-19).
     val menuOn = menu != null
     androidx.compose.runtime.LaunchedEffect(menuOn) { onMenuOpen(menuOn) }
@@ -480,14 +498,7 @@ internal fun Orbit(
                                         }
                                     }
                                 }
-                                if (pressing) {
-                                    SwipeCue(
-                                        up = true,
-                                        hot = swipeHint?.first == idx && swipeHint?.second == "같은 기록 추가",
-                                        label = "추가",
-                                        modifier = Modifier.offset(y = if (large) (-80).dp else (-72).dp),
-                                    )
-                                }
+                                // 꾹 중 위 `↑ +` 안내는 뺌(2026-11-30, 사용자 요청). 위로 밀어 같은 기록 추가는 그대로.
                             }
                         }
                         PlanWhenLabel(
@@ -556,10 +567,9 @@ internal fun Orbit(
                 if (onPaste != null && canEdit(ms.group.latest)) {
                     ActionDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onPaste(ms.group) }
                 }
-                ActionDot(GraphIcons.Download, "내보내기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onExport(ms.group) }
+                // 꾹 메뉴 정리(2026-11-30): 내려받기·멤버 초대는 `공유` 시트로, 자료형은 상세 도구 줄로.
+                ActionDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; hubGroup = ms.group }
                 ActionDot(GraphIcons.Trash, "삭제", Glass.copy(alpha = 0.16f), StatusColors.dangerOnDark) { menu = null; onDelete(ms.group) }
-                ActionDot(GraphIcons.People, "멤버 초대", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onInvite(ms.group) }
-                if (canEdit(ms.group.latest)) ActionDot(GraphIcons.Tune, "자료형", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onSettings(ms.group) }
             }
         }
     }
@@ -580,31 +590,6 @@ private const val OrbitTitleMax = 15
 
 private fun orbitTitle(title: String): String =
     if (title.length <= OrbitTitleMax) title else title.take(OrbitTitleMax)
-
-/**
- * 꾹 중 위(추가) 안내(2026-11-19: 아래 편집 힌트 제거).
- * 화살표+플러스. pill 없음. 손을 떼면 부모에서 지움.
- */
-@Composable
-private fun SwipeCue(
-    up: Boolean,
-    hot: Boolean,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    if (!up) return
-    val fg = if (hot) Paper.accentInk else GraphColors.muted.copy(alpha = 0.9f)
-    val arrow = if (hot) 36.dp else 30.dp
-    val action = if (hot) 28.dp else 24.dp
-    Column(
-        modifier.fillMaxWidth().semantics { contentDescription = label },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(GraphIcons.ArrowUp, contentDescription = null, tint = fg, modifier = Modifier.size(arrow))
-        Icon(GraphIcons.Plus, contentDescription = null, tint = fg, modifier = Modifier.size(action))
-    }
-}
 
 /** 궤도 원자 아래 예정·보류 표시(2026-11-17 끔: 타임라인으로 옮김). */
 private const val SHOW_STATUS_IN_ORBIT = false

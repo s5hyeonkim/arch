@@ -156,6 +156,13 @@ interface GraphRepository {
     suspend fun reviewShopSubmission(id: String, approve: Boolean, rejectReason: String? = null): Result<Unit> =
         Result.failure(IllegalStateException("unsupported"))
 
+    /**
+     * 남의 기록 신고(2026-11-30). [reason]은 `spam`·`hate`·`sexual`·`violence`·`impersonation`·`other`.
+     * 실패 메시지: `already_reported`(같은 기록을 이미 신고), `report_failed`.
+     */
+    suspend fun reportRecord(blockId: String, ownerId: String, reason: String, note: String?): Result<Unit> =
+        Result.failure(IllegalStateException("unsupported"))
+
     /** 샵 리스팅 신고(권리 침해 등). */
     suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> =
         Result.failure(IllegalStateException("unsupported"))

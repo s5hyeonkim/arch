@@ -120,9 +120,22 @@ internal fun DetailSheet(
     linkSearch: (String) -> List<GraphBlock> = { emptyList() },
     /** 값 복사 뒤 알림(2026-11-24). */
     onToast: (String) -> Unit = {},
+    /** 남의 기록 신고(2026-11-30). 내 기록이면 null. */
+    onReport: ((reason: String, note: String?) -> Unit)? = null,
+    /** 자료형 관리(2026-11-30, 꾹 메뉴에서 옮김). 고칠 권한이 없으면 null. */
+    onFields: (() -> Unit)? = null,
 ) {
+    var hubOpen by remember(block.id) { mutableStateOf(false) }
+    var reportOpen by remember(block.id) { mutableStateOf(false) }
+    if (reportOpen && onReport != null) RecordReportDialog(block.title, { reportOpen = false }, onReport)
     var shareOpen by remember(block.id) { mutableStateOf(false) }
     if (shareOpen) RecordShareDialog(graph, block, shareCredit) { shareOpen = false }
+    if (hubOpen) ShareHubSheet(
+        block,
+        onDismiss = { hubOpen = false },
+        onInvite = onShare,
+        onImage = if (shareCredit != null) ({ shareOpen = true }) else null,
+    )
     /** 고치는 링크 줄: 지금 이름(없으면 "")과 대상들. */
     var linkEdit by remember(block.id) { mutableStateOf<Pair<String, List<GraphBlock>>?>(null) }
     linkEdit?.let { (oldKey, targets) ->
@@ -242,12 +255,14 @@ internal fun DetailSheet(
         scrolled = scroll.value > 24,
         titleShown = scroll.value > 160,
         actions = {
-            if (shareCredit != null) ToolIcon(GraphIcons.ShareOut, "SNS로 공유", { shareOpen = true })
-            if (onShare != null) ToolIcon(GraphIcons.People, "함께하는 멤버", onShare)
+            // 공유 하나로(2026-11-30): SNS 이미지·멤버는 `공유` 시트.
+            if (shareCredit != null || onShare != null) ToolIcon(GraphIcons.ShareOut, "공유", { hubOpen = true })
             if (onCopy != null) ToolIcon(GraphIcons.Copy, "복사", onCopy)
             if (onPaste != null) ToolIcon(GraphIcons.Paste, "붙여넣기", onPaste)
+            if (onFields != null) ToolIcon(GraphIcons.Tune, "자료형", onFields)
             if (onEdit != null) ToolIcon(GraphIcons.Edit, "편집", onEdit, Paper.accentInk)
             if (onDelete != null) ToolIcon(GraphIcons.Trash, "삭제", onDelete, Paper.error)
+            if (onReport != null) ToolIcon(GraphIcons.Flag, "신고", { reportOpen = true }, Paper.sub)
         },
         below = if (prevNo == null && nextNo == null) null else ({
             Row(

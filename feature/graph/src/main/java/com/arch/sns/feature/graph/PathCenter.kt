@@ -213,6 +213,7 @@ private fun AtomWithRail(
     onBolt: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var hubOpen by remember(inst.id) { mutableStateOf(false) }
     Box(modifier) {
         CenterAtom(inst, Modifier, ballOnly = ballOnly, onClick = onDetail, onLongClick = onMenu, onEditBody = if (canEdit) onEdit else null, onBolt = onBolt.takeUnless { menu })
         if (menu) {
@@ -224,23 +225,24 @@ private fun AtomWithRail(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (canEdit) {
-                    AtomRailDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk, onEdit)
-                    AtomRailDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White, onDelete)
-                }
+                // 꾹 메뉴 정리(2026-11-30): 편집·복사·붙여넣기·공유·삭제만. SNS 이미지·멤버 초대·내려받기는 `공유` 시트, 자료형은 상세 도구 줄.
+                if (canEdit) AtomRailDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk, onEdit)
                 AtomRailDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label, onCopy)
                 if (canPaste) {
                     AtomRailDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label, onPaste)
                 }
-                if (inst.mine) {
-                    AtomRailDot(GraphIcons.ShareOut, "SNS로 공유", Glass.copy(alpha = 0.16f), GraphColors.label, onShare)
-                    AtomRailDot(GraphIcons.People, "멤버 초대", Glass.copy(alpha = 0.16f), GraphColors.label, onInvite)
-                }
-                AtomRailDot(GraphIcons.Download, "내려받기", Glass.copy(alpha = 0.16f), GraphColors.label, onExport)
-                if (canEdit) {
-                    AtomRailDot(GraphIcons.Tune, "자료형", Glass.copy(alpha = 0.16f), GraphColors.label, onSettings)
-                }
+                AtomRailDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { hubOpen = true }
+                if (canEdit) AtomRailDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White, onDelete)
             }
+        }
+        if (hubOpen) {
+            ShareHubSheet(
+                inst,
+                onDismiss = { hubOpen = false },
+                onInvite = if (inst.mine) onInvite else null,
+                onImage = if (inst.mine) onShare else null,
+                onExport = onExport,
+            )
         }
     }
 }

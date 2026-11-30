@@ -260,6 +260,8 @@ class LocalGraphRepository(
         }
         return Result.success(Unit)
     }
+    override suspend fun reportRecord(blockId: String, ownerId: String, reason: String, note: String?): Result<Unit> = Result.success(Unit)
+
     override suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> {
         shopListings.update { it.filterNot { L -> L.id == listingId } }
         return Result.success(Unit)

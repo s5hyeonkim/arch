@@ -251,6 +251,8 @@ internal fun PathMoreMenu(
             onDismiss = { more = false },
             endInset = 0.dp,
             compact = true,
+            // 기호만(2026-12-01): 글자 없이.
+            iconOnly = true,
             items = buildList {
                 add(FanItem(if (immersive) "상단 바 보이기" else "전체 화면", if (immersive) GraphIcons.Shrink else GraphIcons.Fit, on = false, onClick = onToggleImmersive))
                 if (cinema) add(FanItem("시네마", GraphIcons.Play, on = false, onClick = onCinema))

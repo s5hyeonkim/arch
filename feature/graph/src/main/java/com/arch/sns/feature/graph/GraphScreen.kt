@@ -337,6 +337,7 @@ fun GraphScreen(
     // 원자 꾹 메뉴·공유(2026-11-18).
     var atomMenu by remember { mutableStateOf(false) }
     var atomShare by remember { mutableStateOf(false) }
+    var atomHub by remember { mutableStateOf(false) }
     // 아래 입력줄이 펼쳐졌는가(2026-11-15): 펼친 동안 보기 버튼과 표시줄을 숨긴다.
     var typing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -559,12 +560,6 @@ fun GraphScreen(
                             .semantics { contentDescription = "기록 메뉴" },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (state.canEdit(atom.core)) {
-                            AtomMenuDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White) {
-                                atomMenu = false
-                                vm.askDelete(atom.core.id)
-                            }
-                        }
                         AtomMenuDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) {
                             atomMenu = false
                             vm.copyRecord(atom.core.id)
@@ -575,20 +570,31 @@ fun GraphScreen(
                                 vm.pasteRecord(atom.core.id)
                             }
                         }
-                        if (atom.core.mine) {
-                            AtomMenuDot(GraphIcons.ShareOut, "SNS로 공유", Glass.copy(alpha = 0.16f), GraphColors.label) {
+                        // 꾹 메뉴 정리(2026-11-30): SNS 이미지·내려받기는 `공유` 시트로.
+                        AtomMenuDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) {
+                            atomMenu = false
+                            atomHub = true
+                        }
+                        if (state.canEdit(atom.core)) {
+                            AtomMenuDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White) {
                                 atomMenu = false
-                                atomShare = true
+                                vm.askDelete(atom.core.id)
                             }
                         }
-                        AtomMenuDot(GraphIcons.Download, "내려받기", Glass.copy(alpha = 0.16f), GraphColors.label) {
-                            atomMenu = false
+                    }
+                }
+                if (atomHub) {
+                    ShareHubSheet(
+                        atom.core,
+                        onDismiss = { atomHub = false },
+                        onImage = if (atom.core.mine) ({ atomShare = true }) else null,
+                        onExport = {
                             onExport(
                                 com.arch.sns.core.domain.graph.RecordPath.subtree(state.graph, atom.core, allInstances = true).reversed(),
                                 atom.core.title,
                             )
-                        }
-                    }
+                        },
+                    )
                 }
                 if (atomShare) {
                     RecordShareDialog(

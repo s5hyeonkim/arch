@@ -130,7 +130,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     }
 
     // ---------- 공유 묶음 → GraphShareSession ----------
-    fun openShare(rootId: String) = share.openShare(rootId)
+    fun openShare(rootId: String) { cinemaReturnAt = null; share.openShare(rootId) }
     fun closeShare() = share.closeShare()
     fun clearInviteNote() = share.clearInviteNote()
     fun invite(rootId: String, handle: String, role: String, onSent: () -> Unit = {}) = share.invite(rootId, handle, role, onSent)
@@ -328,9 +328,12 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         if (s.edit != null || s.history.isEmpty()) s else s.copy(focus = s.history.last(), history = s.history.dropLast(1))
     }
 
-    fun askDelete(id: String) = _state.update { s ->
-        val b = s.graph.byId[id]
-        if (b != null && !s.canEdit(b)) s.copy(toast = "편집 권한이 없습니다.") else s.copy(confirmDelete = id)
+    fun askDelete(id: String) {
+        cinemaReturnAt = null
+        _state.update { s ->
+            val b = s.graph.byId[id]
+            if (b != null && !s.canEdit(b)) s.copy(toast = "편집 권한이 없습니다.") else s.copy(confirmDelete = id)
+        }
     }
     fun cancelDelete() = _state.update { it.copy(confirmDelete = null) }
 
@@ -560,7 +563,16 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun setTimelineNewestFirst(on: Boolean) = path.setTimelineNewestFirst(on)
     private var cinemaHeartsJob: kotlinx.coroutines.Job? = null
 
-    fun openCinema() {
+    /** 시네마 `기록 보기`(2026-12-01): 시네마를 닫고 그 기록 상세. 상세를 닫으면 [at] 장면에서 멈춘 채 다시 연다. */
+    fun openCinemaRecord(id: String, at: Int) {
+        closeCinema()
+        cinemaReturnAt = at
+        openSheet(id, page = true)
+    }
+    private var cinemaReturnAt: Int? = null
+
+    fun openCinema(startAt: Int = 0) {
+        _state.update { it.copy(cinemaStart = startAt) }
         val s = _state.value
         val within = s.pathInstBlock
         val frames = com.arch.sns.core.domain.graph.RecordCinema.playlist(s.graph, within)
@@ -707,6 +719,16 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
+    /** 남의 기록 신고(2026-11-30). */
+    fun reportRecord(blockId: String, reason: String, note: String?) {
+        val b = _state.value.graph.byId[blockId] ?: return
+        viewModelScope.launch {
+            repo.reportRecord(blockId, b.ownerId, reason, note)
+                .onSuccess { showToast("신고했어요. 확인 뒤 처리할게요") }
+                .onFailure { e -> showToast(if (e.message == "already_reported") "이미 신고한 기록이에요" else "신고하지 못했어요") }
+        }
+    }
+
     fun reportShopListing(listingId: String, reason: String = "copyright") {
         viewModelScope.launch {
             val r = repo.reportShopListing(listingId, reason, null)
@@ -752,10 +774,10 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
     // ---- 원자 길 찾기 → GraphPathSession ----
-    fun go(id: String) = path.go(id)
+    fun go(id: String) { cinemaReturnAt = null; path.go(id) }
     fun pathHome() = path.pathHome()
     /** crumbs·집: 트리 점프(지금 자리를 스택에 안 남김). */
-    fun jump(id: String) = path.jump(id)
+    fun jump(id: String) { cinemaReturnAt = null; path.jump(id) }
     fun pathUp() = path.pathUp()
     fun moveChild(parentKey: String, list: List<com.arch.sns.core.domain.graph.RecordPath.Group>, from: Int, to: Int) =
         path.moveChild(parentKey, list, from, to)
@@ -823,7 +845,17 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun openMap() = path.openMap()
     fun focusToPath() = path.focusToPath()
     fun openSheet(id: String, page: Boolean? = null) = path.openSheet(id, page)
-    fun closeSheet() = path.closeSheet()
+    fun closeSheet() {
+        path.closeSheet()
+        // 시네마 `기록 보기`로 연 상세를 닫으면 보던 장면으로 돌아간다(2026-12-01).
+        // 같은 손짓에서 지우기·공유·이동이 이어지면 그쪽이 [cinemaReturnAt]을 비우므로 한 박자 뒤에 본다.
+        if (cinemaReturnAt != null) viewModelScope.launch {
+            kotlinx.coroutines.yield()
+            val at = cinemaReturnAt ?: return@launch
+            cinemaReturnAt = null
+            if (_state.value.sheet == null && _state.value.edit == null) openCinema(startAt = at)
+        }
+    }
     fun setSheetPage(full: Boolean) = path.setSheetPage(full)
     fun locate(id: String) = path.locate(id)
     fun located() = path.located()
