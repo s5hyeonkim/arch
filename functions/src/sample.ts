@@ -29,6 +29,18 @@ const check = (key: string, value: boolean): PublishField => ({ key, type: { kin
 /** 기간(2026-11-11): `YYYY/MM/DD~YYYY/MM/DD`. */
 const period = (key: string, value: string): PublishField => ({ key, type: { kind: "date" }, value });
 const money = (key: string, code: string, value: number): PublishField => ({ key, type: { kind: "money", code }, value });
+/**
+ * 선택 칸 정의(2026-11-19, scope-fields.md): 옵션·옵션 색과 **하위기록도 사용**. 주인 기록에 둔다.
+ * 색은 앱 팔레트(분홍·살구·베이지·민트·하늘·라벤더) 차례.
+ */
+const PALETTE = ["#F4C7C3", "#F6D9A8", "#EBDFCC", "#C6E6E1", "#CDE3EF", "#D9D2F0"];
+const choiceDef = (key: string, multi: boolean, options: string[], value: string | string[] | null = null): PublishField => ({
+  key,
+  type: { kind: multi ? "choices" : "choice", options, scope: "subtree", colors: Object.fromEntries(options.map((o, i) => [o, PALETTE[i % PALETTE.length]])) },
+  value,
+});
+/** 하위 기록의 선택 값(정의 없이 값만, 옵션은 가장 가까운 상위 정의). */
+const pick = (key: string, multi: boolean, value: string | string[]): PublishField => ({ key, type: { kind: multi ? "choices" : "choice" }, value });
 const ref = (kind: "parent" | "block", key: string, uid: string, b: { id: string; keyword: string; title: string }): PublishField => ({
   key,
   type: { kind },
@@ -92,18 +104,19 @@ function travelBlocks(uid: string): SampleBlock[] {
   const forestPlace = place("장소", "경의선숲길", 126.9225, 37.5565, { area: "서울 마포구 연남동", address: "서울 마포구 성미산로 88", kakaoId: "11111118" });
   // CSV(docs/samples/travel.csv)와 같은 나무·줄 순서: 위 → 가운데 → 잎 → 같은 기록 2회째.
   return [
-    { ...seoul, daysAgo: 30, fields: [period("기간", "2025/04/03~2025/04/05"), items("동행", ["친구 2명"])] },
+    // 서울이 `동행`·`테마` 선택 칸의 주인(하위기록도 사용). 아래 기록은 값만 고른다.
+    { ...seoul, daysAgo: 30, fields: [period("기간", "2025/04/03~2025/04/05"), choiceDef("동행", true, ["친구", "가족", "혼자"], ["친구"]), choiceDef("테마", true, ["궁궐", "시장", "산책", "정원"])] },
     { ...day1, daysAgo: 29, fields: [underSeoul, period("기간", "2025/04/03"), text("메모", "궁궐과 시장")] },
     { ...day2, daysAgo: 28, fields: [underSeoul, period("기간", "2025/04/04"), text("메모", "연남동 산책")] },
     { ...stay, daysAgo: 29, fields: [underSeoul, money("숙박비", "KRW", 240000), num("박", 2), score("점수", 4), bukchon] },
-    { ...food1, daysAgo: 21, fields: [under, items("메뉴", ["녹두 빈대떡", "막걸리"]), money("가격", "KRW", 12000), score("점수", 4), check("재방문", false), gwangjang] },
+    { ...food1, daysAgo: 21, fields: [under, items("메뉴", ["녹두 빈대떡", "막걸리"]), money("가격", "KRW", 12000), score("점수", 4), check("재방문", false), pick("테마", true, ["시장"]), gwangjang] },
     { ...chicken, daysAgo: 20, fields: [under, items("메뉴", ["삼계탕"]), money("가격", "KRW", 20000), score("점수", 4), check("재방문", true), tosokchon] },
     { ...soup, daysAgo: 19, fields: [under, items("메뉴", ["설렁탕", "수육"]), money("가격", "KRW", 12000), score("점수", 3), check("재방문", true), imun] },
-    { ...palace, daysAgo: 20, fields: [under, money("입장료", "KRW", 3000), score("점수", 5), ref("block", "근처 맛집", uid, food2), text("메모", "아침 일찍 가면 한산해요"), gyeongbok] },
-    { ...palace2, daysAgo: 19, fields: [under, money("입장료", "KRW", 3000), score("점수", 4), text("메모", "후원은 예약해야 해요"), changdeok] },
+    { ...palace, daysAgo: 20, fields: [under, money("입장료", "KRW", 3000), score("점수", 5), ref("block", "근처 맛집", uid, food2), text("메모", "아침 일찍 가면 한산해요"), pick("테마", true, ["궁궐"]), gyeongbok] },
+    { ...palace2, daysAgo: 19, fields: [under, money("입장료", "KRW", 3000), score("점수", 4), text("메모", "후원은 예약해야 해요"), pick("테마", true, ["궁궐", "정원"]), changdeok] },
     { ...yeonnam, daysAgo: 18, fields: [underMapo, items("메뉴", ["칼국수", "만두"]), money("가격", "KRW", 11000), score("점수", 4), check("재방문", true), yeonnamPlace] },
-    { ...forest, daysAgo: 17, fields: [underMapo, money("입장료", "KRW", 0), score("점수", 5), text("메모", "산책하기 좋아요"), forestPlace] },
-    { ...food2, daysAgo: 2, fields: [under, items("메뉴", ["녹두 빈대떡", "고기 완자"]), money("가격", "KRW", 15000), score("점수", 5), check("재방문", true), gwangjang] },
+    { ...forest, daysAgo: 17, fields: [underMapo, money("입장료", "KRW", 0), score("점수", 5), text("메모", "산책하기 좋아요"), pick("테마", true, ["산책"]), forestPlace] },
+    { ...food2, daysAgo: 2, fields: [under, items("메뉴", ["녹두 빈대떡", "고기 완자"]), money("가격", "KRW", 15000), score("점수", 5), check("재방문", true), pick("테마", true, ["시장"]), gwangjang] },
   ];
 }
 
@@ -173,7 +186,7 @@ function babyBlocks(uid: string): SampleBlock[] {
   ];
 }
 
-/** 독서: 목표 › 서가 › 작가 · 책 3권(쪽수·점수·다 읽음 순위) · 읽기 데미안 3회(지난번 추이). */
+/** 독서: 목표 › 서가 › 작가 · 책 3권(쪽수·점수·완독 순위) · 읽기 데미안 3회(지난번 추이). */
 function bookBlocks(uid: string): SampleBlock[] {
   const id = (n: string) => `sample_${uid}_book_${n}`;
   const goal: Ref = { id: id("goal"), keyword: "독서목표", title: "2026년 50권" };
@@ -188,12 +201,12 @@ function bookBlocks(uid: string): SampleBlock[] {
     { ...goal, daysAgo: 40, fields: [num("목표(권)", 50)] },
     { ...shelf, daysAgo: 35, fields: [ref("parent", "독서목표", uid, goal)] },
     { ...author, daysAgo: 30, fields: [under, text("국적", "독일")] },
-    { ...book2, daysAgo: 30, fields: [under, ref("block", "작가", uid, author), num("쪽수", 280), score("점수", 4), check("다 읽음", true)] },
-    { ...book3, daysAgo: 20, fields: [under, num("쪽수", 247), score("점수", 4), check("다 읽음", true)] },
-    { ...book, daysAgo: 12, fields: [under, ref("block", "작가", uid, author), num("쪽수", 248), score("점수", 5), check("다 읽음", false)] },
-    { ...read(1), daysAgo: 9, fields: [under, ref("block", "책", uid, book), num("읽은 쪽", 80)] },
-    { ...read(2), daysAgo: 4, fields: [under, ref("block", "책", uid, book), num("읽은 쪽", 120)] },
-    { ...read(3), daysAgo: 1, fields: [under, ref("block", "책", uid, book), num("읽은 쪽", 180)] },
+    { ...book2, daysAgo: 30, fields: [under, ref("block", "작가", uid, author), num("쪽수", 280), score("점수", 4), check("완독", true)] },
+    { ...book3, daysAgo: 20, fields: [under, num("쪽수", 247), score("점수", 4), check("완독", true)] },
+    { ...book, daysAgo: 12, fields: [under, ref("block", "작가", uid, author), num("쪽수", 248), score("점수", 5), check("완독", false)] },
+    { ...read(1), daysAgo: 9, fields: [under, ref("block", "책", uid, book), num("진도(쪽)", 80)] },
+    { ...read(2), daysAgo: 4, fields: [under, ref("block", "책", uid, book), num("진도(쪽)", 120)] },
+    { ...read(3), daysAgo: 1, fields: [under, ref("block", "책", uid, book), num("진도(쪽)", 180)] },
   ];
 }
 
@@ -235,15 +248,16 @@ function homeBlocks(uid: string): SampleBlock[] {
   const under = ref("parent", "묶음", uid, bag);
   // 금액·구분·냈음 공통 → 합계·순위·체크 비율. 장보기 구분·품목(우유) 겹침 → 빈도. 이마트 2회 → 지난번.
   return [
-    { ...month, daysAgo: 15, fields: [money("생활비 목표", "KRW", 2500000)] },
-    { ...bag, daysAgo: 14, fields: [ref("parent", "가계부", uid, month)] },
-    { ...mart(1), daysAgo: 12, fields: [under, money("금액", "KRW", 87400), text("구분", "장보기"), items("품목", ["우유", "계란", "채소"]), check("냈음", true)] },
-    { ...fixed, daysAgo: 10, fields: [under, money("금액", "KRW", 210000), text("구분", "고정비"), check("냈음", true)] },
-    { ...lesson, daysAgo: 9, fields: [under, money("금액", "KRW", 180000), text("구분", "교육비"), check("냈음", true)] },
-    { ...pharm, daysAgo: 7, fields: [under, money("금액", "KRW", 12500), text("구분", "의료"), check("냈음", true)] },
-    { ...transit, daysAgo: 5, fields: [under, money("금액", "KRW", 56000), text("구분", "교통"), check("냈음", true)] },
-    { ...coffee, daysAgo: 3, fields: [under, money("금액", "KRW", 6500), text("구분", "식비"), check("냈음", true)] },
-    { ...mart(2), daysAgo: 4, fields: [under, money("금액", "KRW", 64200), text("구분", "장보기"), items("품목", ["우유", "고기", "과일"]), check("냈음", true)] },
+    { ...month, daysAgo: 15, fields: [money("생활비목표", "KRW", 2500000)] },
+    // 생활비가 `구분` 선택 칸의 주인(하위기록도 사용) → 통계에서 구분으로 거르기·몫 막대.
+    { ...bag, daysAgo: 14, fields: [ref("parent", "가계부", uid, month), choiceDef("구분", false, ["장보기", "고정비", "교육비", "의료", "교통", "식비"])] },
+    { ...mart(1), daysAgo: 12, fields: [under, money("금액", "KRW", 87400), pick("구분", false, "장보기"), items("품목", ["우유", "계란", "채소"]), check("냈음", true)] },
+    { ...fixed, daysAgo: 10, fields: [under, money("금액", "KRW", 210000), pick("구분", false, "고정비"), check("냈음", true)] },
+    { ...lesson, daysAgo: 9, fields: [under, money("금액", "KRW", 180000), pick("구분", false, "교육비"), check("냈음", true)] },
+    { ...pharm, daysAgo: 7, fields: [under, money("금액", "KRW", 12500), pick("구분", false, "의료"), check("냈음", true)] },
+    { ...transit, daysAgo: 5, fields: [under, money("금액", "KRW", 56000), pick("구분", false, "교통"), check("냈음", true)] },
+    { ...coffee, daysAgo: 3, fields: [under, money("금액", "KRW", 6500), pick("구분", false, "식비"), check("냈음", true)] },
+    { ...mart(2), daysAgo: 4, fields: [under, money("금액", "KRW", 64200), pick("구분", false, "장보기"), items("품목", ["우유", "고기", "과일"]), check("냈음", true)] },
   ];
 }
 

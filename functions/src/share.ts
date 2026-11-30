@@ -47,15 +47,15 @@ export function canAdd(share: ShareDoc | undefined | null, uid: string): boolean
 }
 
 /**
- * 이 기록을 고치거나 지울 수 있나. 주인은 묶음의 모든 기록, 편집은 자기 기록만.
- * 보기로 바뀐 사람은 자기 기록도 못 고친다. 나간 사람(역할 없음)은 자기 기록만 고친다.
+ * 이 기록을 고치거나 지울 수 있나(2026-11-23).
+ * 주인·편집은 묶음 안 모두. 보기는 못 함. 나간 사람(역할 없음)은 자기 기록만.
  */
 export function canEditBlock(share: ShareDoc | undefined | null, uid: string, blockOwner: string): boolean {
   if (!share) return blockOwner === uid;
   const r = roleOf(share, uid);
-  if (r === "owner") return true;
-  if (blockOwner !== uid) return false;
-  return r !== "viewer";
+  if (r === "owner" || r === "editor") return true;
+  if (r === "viewer") return false;
+  return blockOwner === uid;
 }
 
 export function readRole(v: unknown): InviteRole {

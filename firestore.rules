@@ -2,7 +2,7 @@ rules_version = '2';
 
 // 기준: docs/db.md.
 // 글·블록·링크·프로필·예약 문서는 서버 함수(Admin SDK)만 쓴다. Admin SDK는 이 규칙을 거치지 않는다.
-// 앱이 직접 쓰는 것은 좋아요·댓글·담기·팔로우·차단·신고·내 양식·내 설정뿐이다.
+// 앱이 직접 쓰는 것은 좋아요·댓글·담기·팔로우·차단·신고·내 양식·내 설정·시네마 하트(공유 멤버)뿐이다.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -103,6 +103,24 @@ service cloud.firestore {
     match /shares/{shareId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
       allow write: if false;
+
+      // 시네마 사진 하트(2026-11-24): 멤버만, 사진당 인당 문서 하나(doc id = photoId_uid).
+      match /cinemaHeartLikes/{likeId} {
+        allow read: if shareMember(shareId);
+        allow create: if isMe(request.resource.data.uid)
+          && shareMember(shareId)
+          && exactKeys(['uid', 'photo', 'photoId', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.photo is string
+          && request.resource.data.photo.size() >= 1
+          && request.resource.data.photo.size() <= 500
+          && request.resource.data.photoId is string
+          && request.resource.data.photoId.size() == 40
+          && likeId == request.resource.data.photoId + '_' + request.auth.uid
+          && nowStamp('createdAt');
+        allow delete: if isMe(resource.data.uid);
+        allow update: if false;
+      }
     }
 
     match /links/{linkId} {
@@ -180,6 +198,34 @@ service cloud.firestore {
           && nowStamp('updatedAt');
       }
 
+      // 보기 스킨(2026-11-23): skin(default·diary). 앱이 직접 쓴다.
+      match /settings/ui {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['skin', 'updatedAt'])
+          && request.resource.data.skin is string
+          && request.resource.data.skin.size() <= 32
+          && nowStamp('updatedAt');
+      }
+
+      // 꾸미기 샵(2026-11-23): 보유·글꼴·도장·스티커. 앱이 직접 쓴다(결제 검증은 나중).
+      match /settings/shop {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['owned', 'handFont', 'titleFont', 'stampPack', 'stickerPack', 'updatedAt'])
+          && request.resource.data.owned is list
+          && request.resource.data.owned.size() <= 200
+          && request.resource.data.handFont is string
+          && request.resource.data.handFont.size() <= 64
+          && request.resource.data.titleFont is string
+          && request.resource.data.titleFont.size() <= 64
+          && request.resource.data.stampPack is string
+          && request.resource.data.stampPack.size() <= 64
+          && request.resource.data.stickerPack is string
+          && request.resource.data.stickerPack.size() <= 64
+          && nowStamp('updatedAt');
+      }
+
       match /templates/{keyword} {
         allow read, delete: if isMe(uid);
         allow create, update: if isMe(uid)
@@ -218,6 +264,38 @@ service cloud.firestore {
 
     // 아이디 예약. 쓸 수 있는지 미리 보려고 읽기만 연다. 만들기는 createProfile·updateProfile 함수.
     match /handles/{handle} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // 꾸미기 토큰 신청(2026-11-23): 본인 create(pending)·본인 읽기. 승인/거절은 함수만.
+    match /shopSubmissions/{id} {
+      // 본인 전부 + pending은 운영자 검토용으로 로그인 사용자 읽기(승인 전 목록).
+      allow read: if signedIn() && (
+        resource.data.uid == request.auth.uid ||
+        resource.data.status == 'pending'
+      );
+      allow create: if signedIn()
+        && exactKeys(['uid', 'kind', 'title', 'previewPath', 'priceWon', 'attestOk', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.kind in ['stamp', 'sticker']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 20
+        && request.resource.data.previewPath is string
+        && request.resource.data.previewPath.size() > 0
+        && request.resource.data.previewPath.size() <= 200
+        && request.resource.data.priceWon is int
+        && request.resource.data.priceWon >= 0
+        && request.resource.data.attestOk == true
+        && request.resource.data.status == 'pending'
+        && nowStamp('createdAt')
+        && nowStamp('updatedAt');
+      allow update, delete: if false;
+    }
+
+    // 승인된 토큰 목록. 로그인한 사람 읽기. 쓰기는 함수만.
+    match /shopListings/{id} {
       allow read: if signedIn();
       allow write: if false;
     }
@@ -268,8 +346,8 @@ service cloud.firestore {
         && onlyKeys(['reporterId', 'target', 'reason', 'note', 'createdAt'])
         && request.resource.data.keys().hasAll(['reporterId', 'target', 'reason', 'createdAt'])
         && request.resource.data.reporterId == request.auth.uid
-        && request.resource.data.target.kind in ['post', 'block', 'comment', 'user']
-        && request.resource.data.reason in ['spam', 'hate', 'sexual', 'violence', 'impersonation', 'other']
+        && request.resource.data.target.kind in ['post', 'block', 'comment', 'user', 'shopListing']
+        && request.resource.data.reason in ['spam', 'hate', 'sexual', 'violence', 'impersonation', 'copyright', 'other']
         && (!('note' in request.resource.data) || request.resource.data.note.size() <= 500)
         && nowStamp('createdAt');
       allow read, update, delete: if false;

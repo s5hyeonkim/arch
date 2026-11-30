@@ -31,10 +31,10 @@ test("기록 더하기는 주인·편집만", () => {
   assert.equal(canAdd({ ...share, ended: true }, "ed"), false);
 });
 
-test("고치기·지우기: 주인은 모두, 편집은 자기 것만, 보기는 못 함, 나간 사람은 자기 것", () => {
+test("고치기·지우기: 주인·편집은 모두, 보기는 못 함, 나간 사람은 자기 것", () => {
   assert.equal(canEditBlock(share, "own", "ed"), true);
   assert.equal(canEditBlock(share, "ed", "ed"), true);
-  assert.equal(canEditBlock(share, "ed", "own"), false);
+  assert.equal(canEditBlock(share, "ed", "own"), true);
   assert.equal(canEditBlock(share, "vw", "vw"), false);
   assert.equal(canEditBlock(share, "left", "left"), true);
   assert.equal(canEditBlock(share, "left", "ed"), false);

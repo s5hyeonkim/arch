@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importValue, planImport, readImport, sameTitle, type ExistingBlock } from "./importBlocks.js";
+import { importValue, pickExisting, planImport, readImport, sameTitle, type ExistingBlock } from "./importBlocks.js";
 
 const whisky = {
   levels: ["위스키", "계열", "지역", "증류소", "위스키명"],
@@ -39,10 +39,10 @@ test("가져오기: 같은 경로의 위 단계는 한 번만 만들고 마지�
 
 test("가져오기: 이미 있는 내 기록은 같은 상위 아래일 때만 다시 쓴다", () => {
   const existing: ExistingBlock[] = [
-    { id: "a", keyword: "위스키", title: "싱글 몰트", parentId: null, hasChildren: true },
-    { id: "b", keyword: "계열", title: "스카치", parentId: "a", hasChildren: false },
-    { id: "x", keyword: "계열", title: "스카치", parentId: "다른곳", hasChildren: true },
-    { id: "c", keyword: "위스키명", title: "글렌파클라스 12년", parentId: "zzz", hasChildren: false },
+    { id: "a", keyword: "위스키", title: "싱글 몰트", parentId: null, at: 1 },
+    { id: "b", keyword: "계열", title: "스카치", parentId: "a", at: 1 },
+    { id: "x", keyword: "계열", title: "스카치", parentId: "다른곳", at: 9 },
+    { id: "c", keyword: "위스키명", title: "글렌파클라스 12년", parentId: "zzz", at: 1 },
   ];
   const plan = planImport(readImport(whisky), existing);
   assert.equal(plan.reused, 2); // 싱글몰트(띄어쓰기 무시), 스카치(a 아래 b)
@@ -57,10 +57,29 @@ test("가져오기: 같은 경로의 마지막 단계가 또 나오면 같은 �
     fields: [{ key: "점수", type: { kind: "score", max: 5 } }],
     rows: [{ path: ["라프로익 10"], values: [4] }, { path: ["라프로익 10"], values: [4.5] }],
   });
-  const plan = planImport(input, [{ id: "old", keyword: "시음", title: "라프로익10", parentId: null, hasChildren: false }]);
+  const plan = planImport(input, [{ id: "old", keyword: "시음", title: "라프로익10", parentId: null, at: 1 }]);
   assert.equal(plan.blocks.length, 2);
   assert.equal(plan.merged, 2);
   assert.ok(plan.blocks.every((b) => b.leaf && b.parent === null));
+});
+
+test("상위 회차: 줄 언제와 같은 날 · 없으면 최근 언제(하위 유무 무시)", () => {
+  const day2025 = Date.UTC(2025, 2, 12);
+  const day2026 = Date.UTC(2026, 2, 12);
+  const oldWithKids = { id: "old", keyword: "박람회", title: "서울카페쇼", parentId: null, at: day2025 };
+  const neu = { id: "neu", keyword: "박람회", title: "서울카페쇼", parentId: null, at: day2026 };
+  assert.equal(pickExisting([oldWithKids, neu])?.id, "neu");
+  assert.equal(pickExisting([oldWithKids, neu], day2025)?.id, "old");
+  assert.equal(pickExisting([oldWithKids, neu], day2026)?.id, "neu");
+  const input = readImport({
+    levels: ["박람회", "부스"],
+    fields: [{ key: "위치", type: { kind: "text" } }],
+    rows: [{ path: ["서울카페쇼", "지에스티"], values: ["A1"], at: day2026 }],
+  });
+  const plan = planImport(input, [oldWithKids, neu]);
+  assert.equal(plan.reused, 1);
+  assert.equal(plan.blocks[0].parent, "neu");
+  assert.equal(plan.blocks[0].keyword, "부스");
 });
 
 test("가져오기: 빈 계층 칸은 건너뛰고, 앞 줄의 마지막 단계도 위 단계로 다시 쓴다", () => {

@@ -5,7 +5,7 @@ initializeApp();
 export { createProfile } from "./profile.js";
 export { publishPost } from "./publishPost.js";
 export { deletePost } from "./deletePost.js";
-export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt, setPlanStatus, setSubtitle, renameRecord, moveSameRecords } from "./blockOps.js";
+export { createBlock, republishBlock, setBlockVisibility, deleteBlock, deleteGroup, setRecordedAt, setPlanStatus, setSubtitle, setBody, renameRecord, moveSameRecords } from "./blockOps.js";
 export { importBlocks } from "./importBlocks.js";
 export { seedSamples } from "./sample.js";
 export { inviteToShare, respondShare, cancelShareInvite, setShareRole, removeShareMember, leaveShare, endShare } from "./share.js";
@@ -14,6 +14,7 @@ export { dailyCleanup } from "./cleanup.js";
 export { blockUser, unblockUser } from "./blockUser.js";
 export { notifyFollow, notifyUnfollow, notifyLike, notifyUnlike, notifyComment } from "./notify.js";
 export { judgeReport, appealReport } from "./report.js";
+export { reviewShopSubmission, reportShopListing } from "./shop.js";
 export {
   countLike,
   uncountLike,

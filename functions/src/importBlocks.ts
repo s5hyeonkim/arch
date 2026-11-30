@@ -25,8 +25,8 @@ export type ImportStep = { keyword: string; title: string };
 export type ImportRow = { path: ImportStep[]; values: unknown[]; at?: number };
 export type ImportInput = { levels: string[]; fields: ImportField[]; rows: ImportRow[] };
 
-/** 이미 있는 내 기록(계층에 쓰는 종류만). */
-export type ExistingBlock = { id: string; keyword: string; title: string; parentId: string | null; hasChildren: boolean };
+/** 이미 있는 내 기록(계층에 쓰는 종류만). [at]은 언제(recordedAt)·없으면 만든 시각. */
+export type ExistingBlock = { id: string; keyword: string; title: string; parentId: string | null; at: number };
 
 /** 만들 기록 하나. parent는 이미 있는 블록 id이거나, 이번에 만들 기록의 ref(`new:n`). */
 export type PlannedBlock = {
@@ -145,10 +145,34 @@ function atOk(at: number | undefined, now: number): boolean {
   return at === undefined || (Number.isFinite(at) && at >= Date.UTC(2000, 0, 1) && at <= now + 365 * 86_400_000);
 }
 
+/** UTC 날짜 키(그날 0시 밀리초). 줄 `날짜`와 회차 언제를 같은 날로 맞출 때. */
+export function dayKey(ms: number): number {
+  const d = new Date(ms);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/**
+ * 같은 자리 회차 중 상위로 쓸 것(2026-11-20).
+ * - 줄에 언제([at])가 있으면: 같은 날 회차 → 없으면 그 시각 이하로 가장 최근 → 없으면 전체 중 최근
+ * - 없으면: 언제가 가장 최근인 회차
+ */
+export function pickExisting(cands: ExistingBlock[], at?: number): ExistingBlock | undefined {
+  if (cands.length === 0) return undefined;
+  const latest = (list: ExistingBlock[]) => list.reduce((a, b) => (b.at >= a.at ? b : a));
+  if (at == null) return latest(cands);
+  const day = dayKey(at);
+  const same = cands.filter((b) => dayKey(b.at) === day);
+  if (same.length) return latest(same);
+  const before = cands.filter((b) => b.at <= at);
+  if (before.length) return latest(before);
+  return latest(cands);
+}
+
 /**
  * 줄들을 만들 기록 목록으로 바꾼다(순수 함수).
  * 모델: 이미 있는 트리에 **경로로 조회·배치**. 위 단계는 자리(찾거나 없으면 만들고), 마지막만 새 잎+항목.
  * - 위 단계: 같은 상위 아래 같은 종류·타이틀이 이번 계획이나 이미 있는 기록에 있으면 다시 쓴다.
+ *   회차가 여럿이면 [pickExisting](줄 언제 · 최근 언제). 하위 유무는 보지 않는다(2026-11-20).
  * - 마지막 단계: 항상 새 기록. 같은 이름이 있으면 같은 기록으로 추가(merged). 항목 열은 여기에만.
  * - 계층 칸이 비면 그 단계를 건너뛰고 바로 위에 붙인다.
  */
@@ -159,12 +183,12 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
   let merged = 0;
   const nodeKey = (parent: string | null, keyword: string, title: string) => `${parent ?? ""}|${keyword}|${sameTitle(title)}`;
 
-  // 이미 있는 기록: 같은 자리에 여럿이면 하위가 있는 것, 그다음 먼저 나온 것.
-  const existingNodes = new Map<string, ExistingBlock>();
+  const existingByKey = new Map<string, ExistingBlock[]>();
   for (const b of existing) {
     const k = nodeKey(b.parentId, b.keyword, b.title);
-    const cur = existingNodes.get(k);
-    if (!cur || (!cur.hasChildren && b.hasChildren)) existingNodes.set(k, b);
+    const list = existingByKey.get(k);
+    if (list) list.push(b);
+    else existingByKey.set(k, [b]);
   }
   const plannedNodes = new Map<string, string>(); // 이번에 만든 위 단계 기록
   const plannedLeaves = new Map<string, string>(); // 이번에 만든 마지막 단계 이름 → 가장 먼저 만든 기록
@@ -199,7 +223,7 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
       const s = steps[i];
       const k = nodeKey(parent?.ref ?? null, s.keyword, s.title);
       const planned = plannedNodes.get(k) ?? plannedLeaves.get(k);
-      const found = planned ? null : existingNodes.get(k);
+      const found = planned ? null : pickExisting(existingByKey.get(k) ?? [], row.at);
       let ref: string;
       if (planned) ref = planned;
       else if (found) {
@@ -215,7 +239,7 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
 
     const leaf = steps[steps.length - 1];
     const lk = nodeKey(parent?.ref ?? null, leaf.keyword, leaf.title);
-    if (plannedLeaves.has(lk) || plannedNodes.has(lk) || existingNodes.has(lk)) merged++;
+    if (plannedLeaves.has(lk) || plannedNodes.has(lk) || (existingByKey.get(lk)?.length ?? 0) > 0) merged++;
     const leafRef = `new:${blocks.length}`;
     if (!plannedLeaves.has(lk)) plannedLeaves.set(lk, leafRef);
     blocks.push({
@@ -246,15 +270,19 @@ export const importBlocks = callable({ timeoutSeconds: 120 }, async (request) =>
   const db = getFirestore();
   const levelKeywords = [...new Set([...input.levels, ...input.rows.flatMap((r) => r.path.map((p) => p.keyword))])].slice(0, 30);
   const snap = await db.collection("blocks").where("ownerId", "==", uid).where("keyword", "in", levelKeywords)
-    .select("keyword", "title", "parentId").get();
-  const parentIds = new Set(snap.docs.map((d) => d.get("parentId") as string | null).filter((p): p is string => !!p));
-  const existing: ExistingBlock[] = snap.docs.map((d) => ({
-    id: d.id,
-    keyword: d.get("keyword") as string,
-    title: d.get("title") as string,
-    parentId: (d.get("parentId") as string | null) ?? null,
-    hasChildren: parentIds.has(d.id),
-  }));
+    .select("keyword", "title", "parentId", "recordedAt", "createdAt").get();
+  const existing: ExistingBlock[] = snap.docs.map((d) => {
+    const recorded = d.get("recordedAt") as { toMillis?: () => number } | null | undefined;
+    const created = d.get("createdAt") as { toMillis?: () => number } | null | undefined;
+    const at = recorded?.toMillis?.() ?? created?.toMillis?.() ?? 0;
+    return {
+      id: d.id,
+      keyword: d.get("keyword") as string,
+      title: d.get("title") as string,
+      parentId: (d.get("parentId") as string | null) ?? null,
+      at,
+    };
+  });
 
   const now = Date.now();
   const plan = planImport(input, existing, now);

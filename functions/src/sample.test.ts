@@ -159,3 +159,30 @@ test("여행·맛집 예시는 장소 보기용 좌표가 있다", () => {
   // 같은 좌표만 있으면 장소 보기에서 한 점으로 뭉친다.
   assert.ok(coords.size >= 5, "성수 장소 좌표가 서로 달라야 함");
 });
+
+test("선택 칸 예시: 주인 기록에 옵션·색·하위기록도 사용, 아래 기록은 값만", () => {
+  const kind = (f: { type: unknown }) => (f.type as { kind: string }).kind;
+  const travel = SAMPLE_SETS.find((x) => x.key === "travel")!.blocks("u1");
+  const seoul = travel.find((b) => b.title === "서울")!;
+  const theme = seoul.fields.find((f) => f.key === "테마")!;
+  const t = theme.type as { kind: string; options: string[]; scope: string; colors: Record<string, string> };
+  assert.equal(t.kind, "choices");
+  assert.equal(t.scope, "subtree");
+  assert.deepEqual(t.options, ["궁궐", "시장", "산책", "정원"]);
+  assert.equal(Object.keys(t.colors).length, 4);
+  const picks = travel.flatMap((b) => b.fields.filter((f) => f.key === "테마" && b !== seoul));
+  assert.ok(picks.length >= 4);
+  for (const p of picks) {
+    assert.equal(kind(p), "choices");
+    assert.equal((p.type as { options?: unknown }).options, undefined);
+    for (const v of p.value as string[]) assert.ok(t.options.includes(v), v);
+  }
+  const home = SAMPLE_SETS.find((x) => x.key === "home")!.blocks("u1");
+  const bag = home.find((b) => b.title === "생활비")!;
+  const def = bag.fields.find((f) => f.key === "구분")!;
+  assert.equal(kind(def), "choice");
+  for (const b of home.filter((x) => x.keyword === "지출")) {
+    const f = b.fields.find((x) => x.key === "구분")!;
+    assert.ok(((def.type as { options: string[] }).options).includes(f.value as string), b.title);
+  }
+});

@@ -114,7 +114,7 @@ test("언제: 2000년부터 지금 + 1년까지의 밀리초", () => {
   assert.throws(() => recordedAtValue("b1", "2025/04/03", now));
 });
 
-import { planStatusValue, subtitleValue } from "./blockOps.js";
+import { bodyValue, planStatusValue, recordedEndValue, subtitleValue } from "./blockOps.js";
 
 test("계획 상태: planned|held|done", () => {
   assert.equal(planStatusValue("b1", "planned"), "planned");
@@ -130,6 +130,25 @@ test("요약(subtitle): 상태와 무관, 40자까지", () => {
   assert.equal(subtitleValue("b1", undefined), null);
   assert.throws(() => subtitleValue("b1", 1));
   assert.throws(() => subtitleValue("b1", "가".repeat(41)));
+});
+
+test("기간 끝: 시작 뒤 1년 안, 비면 한때", () => {
+  const at = Date.UTC(2026, 10, 13, 6, 0);
+  assert.equal(recordedEndValue("b1", at, null), null);
+  assert.equal(recordedEndValue("b1", at, 0), null);
+  assert.equal(recordedEndValue("b1", at, at + 2 * 86_400_000), at + 2 * 86_400_000);
+  assert.throws(() => recordedEndValue("b1", at, at - 1));
+  assert.throws(() => recordedEndValue("b1", at, at + 400 * 86_400_000));
+  assert.throws(() => recordedEndValue("b1", at, "x"));
+});
+
+test("본문: 줄바꿈 맞추기, 빈 줄 셋 이상은 둘로, 5000자까지", () => {
+  assert.equal(bodyValue("b1", "  첫 줄\r\n둘째 줄\n\n\n\n셋째  "), "첫 줄\n둘째 줄\n\n셋째");
+  assert.equal(bodyValue("b1", " \n "), null);
+  assert.equal(bodyValue("b1", undefined), null);
+  assert.throws(() => bodyValue("b1", 1));
+  assert.equal(bodyValue("b1", "가".repeat(5000))?.length, 5000);
+  assert.throws(() => bodyValue("b1", "가".repeat(5001)));
 });
 
 test("group order: whole parent tree from the root, deepest first, cycles once", () => {

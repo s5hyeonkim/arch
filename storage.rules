@@ -34,6 +34,22 @@ service firebase.storage {
         || firestore.get(/databases/(default)/documents/blocks/$(blockId)).data.listable == true
       );
     }
+    // 꾸미기 토큰 미리보기(2026-11-23): shop/{uid}/{id}.jpg, 본인 올리기·읽기.
+    match /shop/{uid}/{file} {
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && file.matches('^[A-Za-z0-9_-]{1,64}[.]jpg$');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow read: if request.auth != null && request.auth.uid == uid;
+    }
+    // 승인 후 공개 미리보기. 로그인 읽기, 쓰기는 함수(Admin)만.
+    match /shop/public/{file} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     // 그 밖의 경로는 막는다.
     match /{allPaths=**} {
       allow read, write: if false;
