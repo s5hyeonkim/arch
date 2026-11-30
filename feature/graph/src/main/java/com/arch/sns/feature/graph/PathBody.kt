@@ -324,6 +324,7 @@ internal fun PathOrbitBody(
         } else null,
         graph = graph,
         shareCredit = { g -> if (g.latest.mine) author else null },
+        onPublic = { g, on, ch -> actions.setPublicLink(g.latest.id, on, ch) },
     )
 }
 

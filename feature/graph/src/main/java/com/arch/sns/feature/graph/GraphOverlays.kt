@@ -241,6 +241,7 @@ internal fun GraphRecordDetail(
         onCopy = { vm.copyRecord(block.id) },
         onReport = if (block.mine) null else ({ reason, note -> vm.reportRecord(block.id, reason, note) }),
         onFields = if (!state.canEdit(block)) null else ({ vm.openFields(block.id) }),
+        onPublic = if (block.mine) ({ on, ch -> vm.setPublicLink(block.id, on, ch) }) else null,
         onPaste = if (state.clipboard == null || !state.canAddUnder(block)) null else ({
             vm.pasteRecord(block.id)
         }),

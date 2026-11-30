@@ -127,6 +127,8 @@ internal fun Orbit(
     graph: ConnectionGraph? = null,
     /** `공유` 창의 SNS 이미지 카드 크레딧(2026-11-30). null이면 그 칸 없음(남의 기록). */
     shareCredit: ((RecordPath.Group) -> String?)? = null,
+    /** 링크로 공개(2026-12-01). null이면 없음. */
+    onPublic: ((RecordPath.Group, Boolean, Boolean) -> Unit)? = null,
 ) {
     // 햅틱(2026-11-18): 꾹 누르기 시작, 끌기 끝, 기준 넘음, 확정에 짧게.
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -164,9 +166,12 @@ internal fun Orbit(
     var imageGroup by remember(key) { mutableStateOf<RecordPath.Group?>(null) }
     hubGroup?.let { hg ->
         val credit = shareCredit?.invoke(hg)
+        // 공개 상태는 지금 그래프에서(시트가 열린 채 켜고 끄면 바로 보이게).
+        val live = graph?.byId?.get(hg.latest.id) ?: hg.latest
         ShareHubSheet(
-            hg.latest,
+            live,
             onDismiss = { hubGroup = null },
+            onPublic = if (live.mine && onPublic != null) ({ on, ch -> onPublic(hg, on, ch) }) else null,
             onInvite = if (hg.latest.mine) ({ onInvite(hg) }) else null,
             onImage = if (credit != null && graph != null) ({ imageGroup = hg }) else null,
             onExport = { onExport(hg) },

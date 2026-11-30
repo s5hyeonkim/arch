@@ -121,6 +121,7 @@ internal fun BoxScope.PathCenterHead(
                     onCopy = railCopy,
                     onPaste = railPaste,
                     onBolt = onBolt,
+                    onPublic = { on, ch -> actions.setPublicLink(inst.id, on, ch) },
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Spacer(Modifier.width(36.dp))
@@ -152,6 +153,7 @@ internal fun BoxScope.PathCenterHead(
                 onCopy = railCopy,
                 onPaste = railPaste,
                 onBolt = onBolt,
+                onPublic = { on, ch -> actions.setPublicLink(inst.id, on, ch) },
                 modifier = Modifier.align(Alignment.TopCenter).offset(y = spec.sideTop().dp),
             )
         }
@@ -174,6 +176,7 @@ internal fun BoxScope.PathCenterHead(
             onCopy = railCopy,
             onPaste = railPaste,
             onBolt = onBolt,
+            onPublic = { on, ch -> actions.setPublicLink(inst.id, on, ch) },
             modifier = Modifier.align(Alignment.TopCenter).offset(y = atomY - PathSizing.Vert.PHONE_ATOM_NUDGE.dp),
         )
         if (belowLine) {
@@ -211,6 +214,7 @@ private fun AtomWithRail(
     onCopy: () -> Unit,
     onPaste: () -> Unit,
     onBolt: (() -> Unit)? = null,
+    onPublic: (Boolean, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var hubOpen by remember(inst.id) { mutableStateOf(false) }
@@ -239,6 +243,7 @@ private fun AtomWithRail(
             ShareHubSheet(
                 inst,
                 onDismiss = { hubOpen = false },
+                onPublic = if (inst.mine) ({ on, ch -> onPublic(on, ch) }) else null,
                 onInvite = if (inst.mine) onInvite else null,
                 onImage = if (inst.mine) onShare else null,
                 onExport = onExport,

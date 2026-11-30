@@ -80,6 +80,9 @@ interface GraphRepository {
     /** 본문(2026-11-30). 빈 값이면 지움. 저장 칸 `body`. */
     suspend fun setBody(blockId: String, body: String?): GraphWriteResult = GraphWriteResult.Ok(blockId)
 
+    /** 링크로 공개 켜기·끄기(2026-12-01). [children]이면 같은 주인의 하위도 웹 페이지에. 기기 모드는 지원하지 않음. */
+    suspend fun setPublicLink(blockId: String, on: Boolean, children: Boolean): GraphWriteResult = GraphWriteResult.Err("unsupported")
+
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
 

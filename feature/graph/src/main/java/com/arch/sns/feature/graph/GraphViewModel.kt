@@ -719,6 +719,17 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
+    /** 링크로 공개 켜기·끄기(2026-12-01). 바뀐 값은 블록 구독으로 들어온다. */
+    fun setPublicLink(blockId: String, on: Boolean, children: Boolean) {
+        viewModelScope.launch {
+            when (val r = repo.setPublicLink(blockId, on, children)) {
+                is com.arch.sns.core.domain.graph.GraphWriteResult.Ok -> showToast(if (on) "링크로 공개했어요" else "공개를 껐어요")
+                is com.arch.sns.core.domain.graph.GraphWriteResult.Err ->
+                    showToast(if (r.reason == "unsupported") "이 모드에서는 공개할 수 없어요" else "공개를 바꾸지 못했어요")
+            }
+        }
+    }
+
     /** 남의 기록 신고(2026-11-30). */
     fun reportRecord(blockId: String, reason: String, note: String?) {
         val b = _state.value.graph.byId[blockId] ?: return

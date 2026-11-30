@@ -51,6 +51,8 @@ object GraphWire {
             // subtitle이 정식. 예전 planNote도 읽음.
             subtitle = RecordSubtitle.clean((data["subtitle"] as? String) ?: (data["planNote"] as? String)),
             body = RecordBody.clean(data["body"] as? String),
+            publicToken = ((data["publicLink"] as? Map<*, *>)?.get("token") as? String)?.takeIf { it.isNotBlank() },
+            publicChildren = (data["publicLink"] as? Map<*, *>)?.get("children") == true,
         )
     }
 

@@ -124,6 +124,8 @@ internal fun DetailSheet(
     onReport: ((reason: String, note: String?) -> Unit)? = null,
     /** 자료형 관리(2026-11-30, 꾹 메뉴에서 옮김). 고칠 권한이 없으면 null. */
     onFields: (() -> Unit)? = null,
+    /** 링크로 공개(2026-12-01). 내 기록이 아니면 null. */
+    onPublic: ((Boolean, Boolean) -> Unit)? = null,
 ) {
     var hubOpen by remember(block.id) { mutableStateOf(false) }
     var reportOpen by remember(block.id) { mutableStateOf(false) }
@@ -135,6 +137,7 @@ internal fun DetailSheet(
         onDismiss = { hubOpen = false },
         onInvite = onShare,
         onImage = if (shareCredit != null) ({ shareOpen = true }) else null,
+        onPublic = onPublic,
     )
     /** 고치는 링크 줄: 지금 이름(없으면 "")과 대상들. */
     var linkEdit by remember(block.id) { mutableStateOf<Pair<String, List<GraphBlock>>?>(null) }
@@ -256,7 +259,7 @@ internal fun DetailSheet(
         titleShown = scroll.value > 160,
         actions = {
             // 공유 하나로(2026-11-30): SNS 이미지·멤버는 `공유` 시트.
-            if (shareCredit != null || onShare != null) ToolIcon(GraphIcons.ShareOut, "공유", { hubOpen = true })
+            if (shareCredit != null || onShare != null || onPublic != null) ToolIcon(GraphIcons.ShareOut, "공유", { hubOpen = true })
             if (onCopy != null) ToolIcon(GraphIcons.Copy, "복사", onCopy)
             if (onPaste != null) ToolIcon(GraphIcons.Paste, "붙여넣기", onPaste)
             if (onFields != null) ToolIcon(GraphIcons.Tune, "자료형", onFields)

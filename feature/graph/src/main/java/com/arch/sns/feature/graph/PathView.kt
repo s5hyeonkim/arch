@@ -80,6 +80,8 @@ internal data class PathActions(
     /** 앱 상단 바 숨김/보이기(`⋯` 전체 화면, 2026-11-24). */
     val toggleImmersive: () -> Unit = {},
     val openShare: (String) -> Unit,
+    /** 링크로 공개 켜기·끄기(기록 id, 켬, 하위 포함, 2026-12-01). */
+    val setPublicLink: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
     val toggleOmni: () -> Unit,
     val setOmniHidden: (Boolean) -> Unit,
     /** 하위 줄을 궤도와 표 사이에서 바꾼다(2026-11-17). */

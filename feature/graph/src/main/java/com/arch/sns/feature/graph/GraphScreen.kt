@@ -587,6 +587,7 @@ fun GraphScreen(
                     ShareHubSheet(
                         atom.core,
                         onDismiss = { atomHub = false },
+                        onPublic = if (atom.core.mine) ({ on, ch -> vm.setPublicLink(atom.core.id, on, ch) }) else null,
                         onImage = if (atom.core.mine) ({ atomShare = true }) else null,
                         onExport = {
                             onExport(
@@ -619,6 +620,7 @@ fun GraphScreen(
             // 태블릿이면 상세를 오른쪽 칸에 둔다(2026-11-17, dualPane).
             !state.mapOpen -> {
                 val pathActions = PathActions(
+                    setPublicLink = vm::setPublicLink,
                     go = vm::go,
                     pathHome = vm::pathHome,
                     jump = vm::jump,

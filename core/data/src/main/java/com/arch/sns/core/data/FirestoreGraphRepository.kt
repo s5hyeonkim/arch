@@ -462,6 +462,9 @@ class FirestoreGraphRepository(
             blockId,
         )
 
+    override suspend fun setPublicLink(blockId: String, on: Boolean, children: Boolean): GraphWriteResult =
+        call("setPublicLink", mapOf("blockId" to blockId, "on" to on, "children" to children), blockId)
+
     // ---------- 공유 묶음(2026-11-13) ----------
 
     override val myUid: String get() = uid

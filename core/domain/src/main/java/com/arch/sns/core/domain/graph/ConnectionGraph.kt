@@ -40,6 +40,10 @@ data class GraphBlock(
     val endAt: Long? = null,
     /** 본문(2026-11-30). 긴 글 하나, 글자와 줄바꿈만. 저장 칸 `body`. */
     val body: String? = null,
+    /** 링크로 공개(2026-12-01): 켜져 있으면 토큰([PublicLink.url]). 저장 칸 `publicLink.token`. */
+    val publicToken: String? = null,
+    /** 링크 공개에 하위 기록도 넣었나. 저장 칸 `publicLink.children`. */
+    val publicChildren: Boolean = false,
 ) {
     /** 대표 사진(첫 장). */
     val cover: String? get() = photos.firstOrNull()
