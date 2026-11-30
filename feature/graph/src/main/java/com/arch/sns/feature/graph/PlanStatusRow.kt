@@ -55,9 +55,9 @@ internal fun PlanStatusRow(
             Text("상태", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.width(40.dp))
             Spacer(Modifier.width(4.dp))
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusChip("완료", status == PlanStatus.Done, Paper.ink, Paper.chip) { onStatus(PlanStatus.Done) }
-                StatusChip("예정", status == PlanStatus.Planned, StatusColors.plannedInk, StatusColors.soft(StatusColors.planned)) { onStatus(PlanStatus.Planned) }
-                StatusChip("보류", status == PlanStatus.Held, StatusColors.heldInk, StatusColors.soft(StatusColors.held)) { onStatus(PlanStatus.Held) }
+                StatusChip("완료", status == PlanStatus.Done, StatusColors.doneInk, StatusColors.done) { onStatus(PlanStatus.Done) }
+                StatusChip("예정", status == PlanStatus.Planned, StatusColors.plannedInk, StatusColors.planned) { onStatus(PlanStatus.Planned) }
+                StatusChip("보류", status == PlanStatus.Held, StatusColors.heldInk, StatusColors.held) { onStatus(PlanStatus.Held) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -94,12 +94,12 @@ internal fun PlanStatusRow(
 }
 
 @Composable
-private fun StatusChip(label: String, on: Boolean, fg: Color, bg: Color, onClick: () -> Unit) {
+private fun StatusChip(label: String, on: Boolean, fg: Color, accent: Color, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(if (on) bg else Color.Transparent)
-            .border(1.dp, if (on) bg else Paper.line, RoundedCornerShape(999.dp))
+            .background(if (on) StatusColors.soft(accent) else Color.Transparent)
+            .border(1.5.dp, if (on) accent else Paper.line, RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = "상태 $label" }
             .padding(horizontal = 12.dp, vertical = 7.dp),

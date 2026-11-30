@@ -2,7 +2,7 @@ package com.arch.sns.core.domain.graph
 
 /**
  * 공유 묶음(명세 "공유 묶음", 2026-11-13). 서버 `shares/{rootId}`와 받은 초대 `users/{uid}/shareInvites/{rootId}`.
- * 권한 판단은 서버(share.ts)와 같은 규칙: 주인은 모두, 편집은 더하기와 자기 기록 고치기, 보기는 보기만.
+ * 권한 판단은 서버(share.ts)와 같은 규칙: 주인·편집은 묶음 안 모두 고치기·더하기, 보기는 보기만(2026-11-23).
  */
 object ShareRole {
     const val OWNER = "owner"
@@ -37,12 +37,12 @@ data class ShareInfo(
     /** 기록을 더할 수 있나(주인·편집). */
     fun canAdd(uid: String): Boolean = roleOf(uid).let { it == ShareRole.OWNER || it == ShareRole.EDITOR }
 
-    /** 이 기록을 고치거나 지울 수 있나. 주인은 모두, 편집은 자기 것만, 보기는 못 함. 나간 사람은 자기 것. */
+    /** 이 기록을 고치거나 지울 수 있나. 주인·편집은 묶음 안 모두, 보기는 못 함. 나간 사람은 자기 것만(2026-11-23). */
     fun canEdit(uid: String, author: String): Boolean {
         val r = roleOf(uid)
-        if (r == ShareRole.OWNER) return true
-        if (author != uid) return false
-        return r != ShareRole.VIEWER
+        if (r == ShareRole.OWNER || r == ShareRole.EDITOR) return true
+        if (r == ShareRole.VIEWER) return false
+        return author == uid
     }
 
     /** 멤버 수(주인 포함, 대기 초대 제외). */

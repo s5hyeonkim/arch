@@ -163,6 +163,22 @@ internal val LocalHeadInk = androidx.compose.runtime.compositionLocalOf { Paper.
 
 
 internal class TableOps {
+    /** 정렬(2026-11-19): 표 열쇠 → 정렬. 앱을 쓰는 동안만. */
+    var sorts by mutableStateOf<Map<String, RecordTable.Sort>>(emptyMap())
+    fun sortOf(sheet: RecordTable.Sheet): RecordTable.Sort? = sorts[hideKey(sheet)]
+    fun setSort(sheet: RecordTable.Sheet, s: RecordTable.Sort?) {
+        sorts = if (s == null) sorts - hideKey(sheet) else sorts + (hideKey(sheet) to s)
+    }
+    /** 선택 열 거르기(2026-11-19): 표 열쇠([hideKey]) → 거르기. 표마다 열 하나, 앱을 쓰는 동안만. */
+    var filters by mutableStateOf<Map<String, RecordTable.ChoiceFilter>>(emptyMap())
+    /** 거르기 전 표의 선택 열 옵션과 줄 수(표 열쇠 → 열 → (옵션, 수)). */
+    var choiceCounts: Map<String, Map<String, List<Pair<String, Int>>>> = emptyMap()
+    fun filterOf(sheet: RecordTable.Sheet): RecordTable.ChoiceFilter? = filters[hideKey(sheet)]
+    fun setFilter(sheet: RecordTable.Sheet, f: RecordTable.ChoiceFilter?) {
+        filters = if (f == null || f.values.isEmpty()) filters - hideKey(sheet) else filters + (hideKey(sheet) to f)
+    }
+    /** 열지 물어볼 주소(2026-11-19): URL 칸 아이콘을 누르면. */
+    var askUrl by mutableStateOf<String?>(null)
     /** 열 숨기기(2026-11-19): 표 열쇠([hideKey]) → 숨긴 열 이름. 이 기기에만 저장. */
     var hidden by mutableStateOf<Map<String, Set<String>>>(emptyMap())
     var setHidden: (String, Set<String>) -> Unit = { _, _ -> }

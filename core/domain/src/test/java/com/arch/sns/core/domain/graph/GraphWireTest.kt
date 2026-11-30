@@ -56,6 +56,21 @@ class GraphWireTest {
     }
 
     @Test
+    fun withParentRewritesParentField() {
+        val day = GraphBlock("d1", "일정", "1일차")
+        val food = GraphBlock("f1", "맛집", "빈대떡", parentId = "seoul", wire = listOf(
+            GraphWire.parentField("여행", GraphBlock("seoul", "국내여행", "서울")),
+            GraphWire.field("메모", "text", "맛있음"),
+        ))
+        val wire = GraphWire.withParent(food, day)
+        assertEquals("parent", GraphWire.kindOf(wire[0]))
+        assertEquals("d1", GraphWire.refsOf(wire[0]["value"]).first()["blockId"])
+        assertEquals("메모", wire[1]["key"])
+        val shown = GraphWire.withWire(food, wire)
+        assertEquals("d1", shown.parentId)
+    }
+
+    @Test
     fun writesLinkFields() {
         val v = GraphBlock("v", "요리", "봉골레")
         val r = GraphBlock("r", "요리", "라구")

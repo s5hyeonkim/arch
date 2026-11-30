@@ -33,6 +33,8 @@ fun RemoteImage(
      * 없으면(예전 글) 원본으로 돌아간다.
      */
     thumb: Boolean = false,
+    /** 바탕 없이(2026-11-19, 크게 보기): 비율에 맞춰 남는 자리가 비쳐 보이게. */
+    bare: Boolean = false,
 ) {
     val context = LocalContext.current
     val thumbPath = if (thumb) thumbOf(path) else null
@@ -46,7 +48,7 @@ fun RemoteImage(
             ?: StorageUrls.resolve(path)
             ?: assetFile(context, path)
     }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+    Box(if (bare) modifier else modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
         val current = model
         if (current != null) {
             AsyncImage(

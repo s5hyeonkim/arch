@@ -45,7 +45,7 @@ object StatValues {
 
     /** 리스트 그대로(크기용). 리스트 자료형이 아니면 null. */
     fun list(b: GraphBlock, field: StatField): List<String>? =
-        if (field.kind != "items") null else (raw(b, field) as? List<*>)?.mapNotNull { it as? String }
+        if (field.kind != "items" && field.kind != "choices") null else (raw(b, field) as? List<*>)?.mapNotNull { it as? String }
 
     /** 기간 글자. */
     fun period(b: GraphBlock, field: StatField): String? = (raw(b, field) as? String)?.takeIf { it.isNotBlank() }

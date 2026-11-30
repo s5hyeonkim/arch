@@ -77,10 +77,8 @@ fun GraphRoute(
     author: String,
     /** 새 블록 만들기 화면 열기. 하위 블록 추가면 부모 id. */
     onNewBlock: (parentId: String?) -> Unit,
-    /** 입력줄에서 새 기록(2026-11-15): [sameAs]면 그 기록의 같은 기록 추가, [title]이면 타이틀을 적어 둔 새 기록. */
+    /** 입력줄·빠른 기록 추가(2026-11-15·30): [sameAs]면 같은 기록 추가, [title]이면 타이틀을 적어 둔 새 기록. */
     onNewRecord: (sameAs: String?, title: String?) -> Unit = { _, _ -> onNewBlock(null) },
-    /** 길 찾기 첫 화면의 바로 쓰기 칩(2026-11-16): 그 분류를 채운 새 기록. */
-    onNewKeyword: (keyword: String) -> Unit = { onNewBlock(null) },
     /** 표 추가 줄(2026-11-17): 상위·타이틀·분류를 채운 새 하위 기록. */
     onNewChild: (parentId: String, title: String?, keyword: String?) -> Unit = { p, _, _ -> onNewBlock(p) },
     /** 타임라인 날짜 옆 +(2026-11-17): 상위와 언제를 정해 둔 새 기록. */
@@ -129,13 +127,15 @@ fun GraphRoute(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalGraphPlaceSearch provides placeSearch) {
-    // 편집·상세 전체 페이지: 카메라 홀·상태바 뒤를 밤하늘이 아니라 종이색으로(2026-11-17).
+    // 편집·상세·자료형 관리 전체 페이지: 앱 상단 바 숨기고 카메라 홀·상태바 뒤를 종이색으로(2026-11-17·23).
     val lightPage = when {
         state.edit?.full == true -> Paper.bg
         state.sheetPage -> Paper.white
+        state.fields != null && state.fieldsPage -> Paper.bg
         else -> null
     }
-    // 전체 화면: 상단 바 숨김. 위 가장자리에서 내리면 잠깐 연다(2026-11-19: 상시 「메뉴」칸 없음).
+    // 앱 상단 바: 위로 쓸면 숨김, 위에서 내리면 다시 보임(2026-11-20). 표 전체보기로 가린 때는 잠깐 엿보기.
+    val tableHidesBar = state.focus == null && state.pathTable && state.pathTableFull && !state.mapOpen
     var topPeek by remember { mutableStateOf(false) }
     var menuHint by remember { mutableStateOf(false) }
     LaunchedEffect(state.immersive) {
@@ -158,18 +158,22 @@ fun GraphRoute(
             lightPage != null -> Unit
             !state.immersive || topPeek -> Box {
                 Column(
-                    Modifier.then(
-                        if (state.immersive) Modifier.pointerInput(Unit) {
-                            var dy = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { dy = 0f },
-                                onDragEnd = { if (dy < -40f) topPeek = false },
-                            ) { change, d ->
-                                dy += d
-                                if (d < 0) change.consume()
-                            }
-                        } else Modifier,
-                    ),
+                    Modifier.pointerInput(state.immersive) {
+                        var dy = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dy = 0f },
+                            onDragEnd = {
+                                // 위로 쓸기: 엿보기면 다시 숨김, 아니면 상단 바 숨김(전체 화면).
+                                if (dy < -40f) {
+                                    if (state.immersive) topPeek = false
+                                    else vm.setImmersive(true)
+                                }
+                            },
+                        ) { change, d ->
+                            dy += d
+                            if (d < 0) change.consume()
+                        }
+                    },
                 ) {
                     topBar { addMenu = true }
                 }
@@ -188,6 +192,20 @@ fun GraphRoute(
                                 .padding(6.dp),
                         ) {
                             AddMenuRow(GraphIcons.Plus, "새 기록", "분류와 타이틀부터 적어요", strong = true) { addMenu = false; onNewBlock(null) }
+                            if (state.clipboard != null) {
+                                val under = state.pathInstBlock
+                                val pasteOk = under == null || state.canAddUnder(under)
+                                if (pasteOk) {
+                                    AddMenuRow(
+                                        GraphIcons.Paste,
+                                        "붙여넣기",
+                                        if (under != null) "‘${under.title}’ 아래에 넣어요" else "복사한 기록을 맨 위에 넣어요",
+                                    ) {
+                                        addMenu = false
+                                        vm.pasteRecord(under?.id)
+                                    }
+                                }
+                            }
                             AddMenuRow(GraphIcons.Upload, "CSV로 가져오기", "여러 기록을 한 번에 넣어요") { addMenu = false; onImportCsv() }
                         }
                     }
@@ -197,7 +215,7 @@ fun GraphRoute(
         }
         Box(Modifier.weight(1f)) {
             GraphScreen(
-                state, vm, author, onNewBlock, onNewRecord = onNewRecord, onNewKeyword = onNewKeyword, onNewChild = onNewChild, onNewAt = onNewAt,
+                state, vm, author, onNewBlock, onNewRecord = onNewRecord, onNewChild = onNewChild, onNewAt = onNewAt,
                 // 내보내기(2026-11-17): 길 찾기 꾹 메뉴 내려받기.
                 onExport = { blocks, name ->
                     exportText = com.arch.sns.core.domain.graph.CsvExport.of(blocks)
@@ -216,8 +234,14 @@ fun GraphRoute(
             if (state.immersive && !topPeek && lightPage == null) {
                 ImmersiveTopEdge(
                     onReveal = {
-                        topPeek = true
                         menuHint = false
+                        // 표 전체보기가 바를 가리는 동안은 엿보기(손짓 universe도 같이 끔). 아니면 바로 되돌림.
+                        if (tableHidesBar) {
+                            if (state.universeImmersive) vm.setImmersive(false)
+                            topPeek = true
+                        } else {
+                            vm.setImmersive(false)
+                        }
                     },
                     hint = menuHint,
                 )
@@ -228,7 +252,7 @@ fun GraphRoute(
 }
 
 /**
- * 전체 화면에서 위 가장자리 스와이프(2026-11-19).
+ * 상단 바가 숨겨진 때 위 가장자리에서 내려 보이기(2026-11-19·20).
  * 상시 「메뉴」칸 없이 투명 영역만 두고, 처음 두 번만 짧은 안내를 띄운다.
  */
 @Composable
@@ -285,7 +309,6 @@ fun GraphScreen(
     onNewBlock: (String?) -> Unit,
     modifier: Modifier = Modifier,
     onNewRecord: (String?, String?) -> Unit = { _, _ -> onNewBlock(null) },
-    onNewKeyword: (String) -> Unit = { onNewBlock(null) },
     onNewChild: (parentId: String, title: String?, keyword: String?) -> Unit = { p, _, _ -> onNewBlock(p) },
     /** 타임라인 날짜 옆 +(2026-11-17): 상위와 언제를 정해 둔 새 기록. */
     onNewAt: (parentId: String?, at: Long) -> Unit = { p, _ -> onNewBlock(p) },
@@ -304,13 +327,17 @@ fun GraphScreen(
     val atomT = remember { mutableFloatStateOf(0f) }
     var size by remember { mutableStateOf(0f to 0f) }
     var fitted by remember { mutableStateOf(false) }
-    // 전체 화면을 켠 뒤 캔버스 크기가 바뀌면 전체를 맞춘다.
+    // 상단 바 숨김·지도 열기 뒤 캔버스 크기가 바뀌면 전체를 맞춘다.
     var fitPending by remember { mutableStateOf(false) }
+    LaunchedEffect(state.immersive, state.mapOpen, state.focus) {
+        if (state.immersive && state.mapOpen && state.focus == null) fitPending = true
+    }
     var counts by remember { mutableStateOf(Triple(0, 0, 0)) }
     var cardH by remember { mutableIntStateOf(0) }
     // 원자 꾹 메뉴·공유(2026-11-18).
     var atomMenu by remember { mutableStateOf(false) }
     var atomShare by remember { mutableStateOf(false) }
+    var atomHub by remember { mutableStateOf(false) }
     // 아래 입력줄이 펼쳐졌는가(2026-11-15): 펼친 동안 보기 버튼과 표시줄을 숨긴다.
     var typing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -424,7 +451,7 @@ fun GraphScreen(
     // 안드로이드 뒤로 가기: 직전 상태(보기·지도·경로·표 전체)로. 없으면 앱이 처리(2026-11-19).
     BackHandler(
         enabled = state.edit == null && state.sheet == null && state.stats == null && state.fields == null &&
-            (state.navStack.isNotEmpty() || state.mapOpen || state.pathCur != null || state.pathQuery != null || state.pathTableFull),
+            (state.pathCinema || state.navStack.isNotEmpty() || state.mapOpen || state.pathCur != null || state.pathQuery != null || state.pathTableFull),
     ) { vm.pathBack() }
 
     LaunchedEffect(state.toast) {
@@ -432,15 +459,45 @@ fun GraphScreen(
     }
 
     // 화면 크기 Spec을 한 번만 계산해 길 찾기·지도·통계가 공유(2026-11-17).
-    BoxWithConstraints(modifier.fillMaxSize().onSizeChanged { size = it.width.toFloat() to it.height.toFloat() }) {
+    // 두 손가락 왼쪽 → 오른쪽 = 이전, 오른쪽 → 왼쪽 = 다음(2026-11-19·20).
+    val canPathBack = state.pathCinema || state.navStack.isNotEmpty() || state.mapOpen || state.pathCur != null || state.pathQuery != null || state.pathTableFull
+    val canPathForward = state.navForward.isNotEmpty()
+    // 링크 이동으로 쌓인 상세: 스택 꼭대기에 다른 경로의 상세가 있으면 시트만 닫지 않고 한 단계 되돌림(2026-11-20).
+    val linkSheetBack = state.sheet != null && state.navStack.lastOrNull()?.let { top ->
+        top.sheet != null && (top.pathCur != state.pathCur || top.pathInst != state.pathInst || top.sheet != state.sheet)
+    } == true
+    val twoBack: () -> Unit = {
+        when {
+            state.pathCinema -> vm.closeCinema()
+            state.fields != null -> vm.closeFields()
+            linkSheetBack && canPathBack -> vm.pathBack()
+            state.sheet != null -> vm.closeSheet()
+            canPathBack -> vm.pathBack()
+        }
+    }
+    val twoForward: () -> Unit = {
+        // 자료형만 막음. 상세가 열린 채 링크 앞으로 가기는 허용(시트를 프레임이 바꿈).
+        if (state.fields == null) vm.pathForward()
+    }
+    BoxWithConstraints(
+        modifier.fillMaxSize().onSizeChanged { size = it.width.toFloat() to it.height.toFloat() }
+            .twoFingerBack(
+                enabled = state.edit == null && (state.fields != null || state.sheet != null || canPathBack || canPathForward),
+                onBack = twoBack,
+                onForward = twoForward,
+            ),
+    ) {
         ProvidePathSpec(maxWidth.value, maxHeight.value) {
-        val atom = atomOf(state)
+        // 상세에서 연 전체 페이지 편집(2026-11-30)은 원자 보기를 띄우지 않는다: 보던 보기(타임라인 등)가 뒤에 남는다.
+        val atom = atomOf(state).takeUnless { state.edit?.openedAsFull == true && !state.mapOpen }
         val pathSpec = LocalPathSpec.current ?: pathSpecOrCompute(maxWidth, maxHeight)
         val sheetBlock = state.sheet?.let { state.graph.byId[it] }
         // 태블릿 두 칸: 길 찾기 | 상세(2026-11-17). 지도·원자 보기·편집 중에는 쓰지 않는다.
         val dualDetail = pathSpec.dualPane && sheetBlock != null && !state.mapOpen && atom == null &&
             state.edit == null && !state.loading && state.graph.blocks.isNotEmpty()
-        BackHandler(enabled = dualDetail) { vm.closeSheet() }
+        BackHandler(enabled = dualDetail) {
+            if (linkSheetBack && canPathBack) vm.pathBack() else vm.closeSheet()
+        }
         when {
             atom != null -> {
                 LaunchedEffect(atom.core.id) { atomMenu = false; atomShare = false }
@@ -503,26 +560,42 @@ fun GraphScreen(
                             .semantics { contentDescription = "기록 메뉴" },
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        AtomMenuDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) {
+                            atomMenu = false
+                            vm.copyRecord(atom.core.id)
+                        }
+                        if (state.clipboard != null && state.canAddUnder(atom.core)) {
+                            AtomMenuDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) {
+                                atomMenu = false
+                                vm.pasteRecord(atom.core.id)
+                            }
+                        }
+                        // 꾹 메뉴 정리(2026-11-30): SNS 이미지·내려받기는 `공유` 시트로.
+                        AtomMenuDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) {
+                            atomMenu = false
+                            atomHub = true
+                        }
                         if (state.canEdit(atom.core)) {
                             AtomMenuDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White) {
                                 atomMenu = false
                                 vm.askDelete(atom.core.id)
                             }
                         }
-                        if (atom.core.mine) {
-                            AtomMenuDot(GraphIcons.ShareOut, "SNS로 공유", Glass.copy(alpha = 0.16f), GraphColors.label) {
-                                atomMenu = false
-                                atomShare = true
-                            }
-                        }
-                        AtomMenuDot(GraphIcons.Download, "내려받기", Glass.copy(alpha = 0.16f), GraphColors.label) {
-                            atomMenu = false
+                    }
+                }
+                if (atomHub) {
+                    ShareHubSheet(
+                        atom.core,
+                        onDismiss = { atomHub = false },
+                        onPublic = if (atom.core.mine) ({ on, ch -> vm.setPublicLink(atom.core.id, on, ch) }) else null,
+                        onImage = if (atom.core.mine) ({ atomShare = true }) else null,
+                        onExport = {
                             onExport(
                                 com.arch.sns.core.domain.graph.RecordPath.subtree(state.graph, atom.core, allInstances = true).reversed(),
                                 atom.core.title,
                             )
-                        }
-                    }
+                        },
+                    )
                 }
                 if (atomShare) {
                     RecordShareDialog(
@@ -547,6 +620,7 @@ fun GraphScreen(
             // 태블릿이면 상세를 오른쪽 칸에 둔다(2026-11-17, dualPane).
             !state.mapOpen -> {
                 val pathActions = PathActions(
+                    setPublicLink = vm::setPublicLink,
                     go = vm::go,
                     pathHome = vm::pathHome,
                     jump = vm::jump,
@@ -555,21 +629,30 @@ fun GraphScreen(
                     pathSearchEverywhere = vm::pathSearchEverywhere,
                     openSheet = { id, page -> vm.openSheet(id, page) },
                     pickInstance = vm::pickInstance,
+                    pickTableAll = vm::pickTableAll,
                     askTime = vm::askTime,
                     open = vm::open,
                     startEdit = vm::startEdit,
                     askDelete = vm::askDelete,
                     setPlanStatus = { id, st -> vm.setPlanStatus(id, st) },
                     moveChild = vm::moveChild,
+                    nestUnder = vm::nestUnder,
                     openStats = vm::openStats,
                     openMap = vm::openMap,
+                    toggleImmersive = vm::toggleImmersive,
                     openShare = vm::openShare,
                     toggleOmni = vm::toggleOmni,
                     setOmniHidden = vm::setOmniHidden,
                     toggleTable = vm::togglePathTable,
                     setView = vm::setPathView,
                     setViewSilent = { vm.setPathView(it, record = false) },
+                    setSkin = { vm.setUiSkin(it) },
+                    openShop = { vm.openShop(true) },
                     setTableFull = vm::setPathTableFull,
+                    setTimelineNewestFirst = vm::setTimelineNewestFirst,
+                    openTimelineAt = { d -> vm.openTimelineAt(d.toEpochDay()) },
+                    clearTimelineFocus = vm::clearTimelineFocus,
+                    openCinema = vm::openCinema,
                     quickAdd = vm::quickAdd,
                     saveCell = vm::saveCell,
                     saveDraft = vm::saveDraft,
@@ -577,6 +660,10 @@ fun GraphScreen(
                     renameTitle = vm::renameTitle,
                     showToast = vm::showToast,
                     openFields = vm::openFields,
+                    menuOpen = vm::menuOpen,
+                    copyRecord = vm::copyRecord,
+                    pasteRecord = vm::pasteRecord,
+                    pasteRecordAt = { p, at -> vm.pasteRecordAt(p, at) },
                 )
                 if (dualDetail && sheetBlock != null) {
                     Row(Modifier.fillMaxSize()) {
@@ -586,10 +673,8 @@ fun GraphScreen(
                             author = author,
                             onNewBlock = onNewBlock,
                             onNewRecord = onNewRecord,
-                            onNewKeyword = onNewKeyword,
                             onNewChild = onNewChild,
                             onNewAt = onNewAt,
-                            onFull = vm::toggleImmersive,
                             onExport = onExport,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
@@ -615,10 +700,8 @@ fun GraphScreen(
                         author = author,
                         onNewBlock = onNewBlock,
                         onNewRecord = onNewRecord,
-                        onNewKeyword = onNewKeyword,
                         onNewChild = onNewChild,
                         onNewAt = onNewAt,
-                        onFull = vm::toggleImmersive,
                         onExport = onExport,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -649,17 +732,47 @@ fun GraphScreen(
                 )
             }
         }
-        // 전체 지도: 최상위 부모 드롭박스 + 검색→위치로(2026-11-16·18).
+        // 전체 지도: 묶음 탭 + 보기(지도) 같은 줄, 아래 검색(2026-11-16·24).
         if (state.mapOpen && atom == null && state.edit == null && !state.loading && state.graph.blocks.isNotEmpty()) {
-            val mapTop = Modifier
-                .statusBarsPadding()
-                .padding(top = if (state.immersive) 12.dp else 8.dp)
-            MapTabs(
-                tabs = state.tabs,
-                selected = state.tab,
-                onSelect = vm::selectTab,
-                modifier = Modifier.align(Alignment.TopStart).then(mapTop),
-            )
+            val chromePad = pathSpec.chromePad.dp
+            Row(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    // 오른쪽 끝: `⋮` 점이 화면 끝에서 왼쪽 묶음 드롭(시작 12dp)과 같은 거리가 되게(2026-11-24). 아래 offset과 짝.
+                    .padding(top = if (state.immersive) 12.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapTabs(
+                    tabs = state.tabs,
+                    selected = state.tab,
+                    onSelect = vm::selectTab,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.weight(1f))
+                ViewModeButton(
+                    mode = PathMode.Atlas,
+                    onPick = vm::setPathView,
+                    showMap = true,
+                    showTable = true,
+                )
+                Spacer(Modifier.width(4.dp))
+                ViewButton(
+                    if (state.rotating) GraphIcons.Pause else GraphIcons.Play,
+                    if (state.rotating) "회전 중지" else "회전 시작",
+                    !state.rotating,
+                    vm::toggleRotate,
+                    showDot = false,
+                )
+                Spacer(Modifier.width(4.dp))
+                PathMoreMenu(
+                    immersive = state.immersive,
+                    onToggleImmersive = vm::toggleImmersive,
+                    // 36dp 칸 안 점(폭 약 3.5dp)이 가운데라 칸 오른쪽에서 점까지 약 16dp. 4dp 내밀어 점 오른쪽 = 화면 끝 12dp.
+                    modifier = Modifier.offset(x = 4.dp),
+                )
+            }
             MapSearch(
                 graph = state.graph,
                 onLocate = { id ->
@@ -669,7 +782,8 @@ fun GraphScreen(
                 },
                 // 화면 아래 가운데(2026-11-19): 엄지가 닿는 자리. 키보드가 올라오면 함께 올라간다.
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    // 좌우 12dp(길 찾기 찾기와 같음, 2026-11-24).
+                    .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
                 atBottom = true,
             )
         }
@@ -680,7 +794,6 @@ fun GraphScreen(
             typing = typing,
             cardH = cardH,
             context = context,
-            onRequestFitPending = { fitPending = true },
         )
         GraphHostSheets(
             state = state,

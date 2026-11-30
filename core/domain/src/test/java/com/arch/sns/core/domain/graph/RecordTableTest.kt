@@ -202,6 +202,8 @@ class RecordTableTest {
         assertEquals(true, RecordTable.newField(sheet, sheet.columns[2], "네")?.get("value"))
         assertEquals("number", RecordTable.guessKind("1,200"))
         assertEquals("text", RecordTable.guessKind("창가"))
+        assertEquals("url", RecordTable.guessKind("https://instagram.com/p/x"))
+        assertEquals("url", RecordTable.guessKind("http://example.com"))
         assertEquals(true, "check" in RecordTable.NEW_KINDS && "place" !in RecordTable.NEW_KINDS)
     }
 
@@ -331,5 +333,51 @@ class RecordTableTest {
         org.junit.Assert.assertEquals("합계" to "3", o.sums[0])
         org.junit.Assert.assertEquals(listOf("b", "a", "c"), RecordTable.moveKey(listOf("a", "b", "c"), "b", -1))
         org.junit.Assert.assertEquals(listOf("a", "b", "c"), RecordTable.moveKey(listOf("a", "b", "c"), "c", 1))
+    }
+
+    @Test
+    fun choiceFilter_passesAndCounts() {
+        fun b(id: String, v: Any?) = GraphWire.block(id, mapOf("keyword" to "맛집", "title" to id, "fields" to listOf(GraphWire.field("테마", "choices", v))), 1L, 1L)
+        val a = b("a", listOf("궁궐", "시장"))
+        val c = b("c", listOf("시장"))
+        val n = GraphWire.block("n", mapOf("keyword" to "맛집", "title" to "n"), 1L, 1L)
+        val f = RecordTable.ChoiceFilter("테마", setOf("궁궐"))
+        org.junit.Assert.assertTrue(RecordTable.passes(a, f))
+        org.junit.Assert.assertFalse(RecordTable.passes(c, f))
+        org.junit.Assert.assertFalse(RecordTable.passes(n, f))
+        org.junit.Assert.assertTrue(RecordTable.passes(n, null))
+        val sheet = RecordTable.Sheet("맛집", listOf(RecordTable.Column("테마", "choices")),
+            listOf(a, c).map { RecordTable.Row(RecordPath.Group(listOf(it), 1L), listOf(null)) }, listOf(null))
+        org.junit.Assert.assertEquals(listOf("시장" to 2, "궁궐" to 1), RecordTable.choiceCounts(sheet)["테마"])
+    }
+
+    @Test
+    fun listFilter_itemsAreChips() {
+        fun b(id: String, v: Any?) = GraphWire.block(id, mapOf("keyword" to "책", "title" to id, "fields" to listOf(GraphWire.field("장르", "items", v))), 1L, 1L)
+        val a = b("a", listOf("소설", " 고전 ", "소설"))
+        val c = b("c", listOf("에세이"))
+        org.junit.Assert.assertEquals(listOf("소설", "고전"), RecordTable.filterValues(a.wire.first()))
+        val f = RecordTable.ChoiceFilter("장르", setOf("고전"))
+        org.junit.Assert.assertTrue(RecordTable.passes(a, f))
+        org.junit.Assert.assertFalse(RecordTable.passes(c, f))
+        val sheet = RecordTable.Sheet("책", listOf(RecordTable.Column("장르", "items")),
+            listOf(a, c).map { RecordTable.Row(RecordPath.Group(listOf(it), 1L), listOf(null)) }, listOf(null))
+        org.junit.Assert.assertEquals(listOf("고전" to 1, "소설" to 1, "에세이" to 1), RecordTable.choiceCounts(sheet)["장르"])
+    }
+
+    @Test
+    fun sortRows_textNumberDate_blanksLast() {
+        fun b(t: String, price: Double?, day: String?) = GraphWire.block(t, mapOf("keyword" to "맛집", "title" to t, "fields" to listOfNotNull(
+            price?.let { GraphWire.moneyField("가격", "KRW", it) }, day?.let { GraphWire.field("날", "date", it) })), 1L, 1L)
+        val rows = listOf(b("다", 3000.0, "2025/04/05"), b("가", null, "2025/04/03~2025/04/04"), b("나", 1000.0, null))
+            .map { RecordTable.Row(RecordPath.Group(listOf(it), 1L), listOf(null, null)) }
+        val sheet = RecordTable.Sheet("맛집", listOf(RecordTable.Column("가격", "money"), RecordTable.Column("날", "date")), rows, listOf(null, null))
+        fun titles(s: RecordTable.Sort) = RecordTable.sortRows(sheet, s).rows.map { it.group.latest.title }
+        org.junit.Assert.assertEquals(listOf("가", "나", "다"), titles(RecordTable.Sort(RecordTable.TITLE_SORT, false)))
+        org.junit.Assert.assertEquals(listOf("다", "나", "가"), titles(RecordTable.Sort(RecordTable.TITLE_SORT, true)))
+        org.junit.Assert.assertEquals(listOf("나", "다", "가"), titles(RecordTable.Sort("가격", false)))
+        org.junit.Assert.assertEquals(listOf("다", "나", "가"), titles(RecordTable.Sort("가격", true)))
+        org.junit.Assert.assertEquals(listOf("가", "다", "나"), titles(RecordTable.Sort("날", false)))
+        org.junit.Assert.assertEquals(listOf("다", "가", "나"), titles(RecordTable.Sort("날", true)))
     }
 }

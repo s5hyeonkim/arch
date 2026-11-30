@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -24,6 +25,7 @@ import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.PathSizing
 import com.arch.sns.core.domain.graph.RecordPath
+import com.arch.sns.core.domain.graph.RecordTimeline
 
 /**
  * 표·타임라인·궤도 본문(2026-11-17). 위·아래 여백은 Spec 헬퍼.
@@ -63,8 +65,9 @@ internal fun BoxScope.PathTableOrTimeline(
         // 장소 보기(2026-11-18): 모든 회차·손자 장소. 줄 누르면 상세.
         PathPlaceMap(
             groups = placeGroups,
-            // 머리(2026-11-19): 지금 기록의 장소 보기임을 분명히.
-            head = { n -> viewHead(home, query, group?.latest ?: inst, "아래 장소 기록 ${n}개", "장소 기록 ${n}개") },
+            // 처음 화면은 `모든 기록` 머리 없음(2026-11-23). 기록 안·찾기만.
+            head = if (home && query == null) null
+            else ({ n -> viewHead(home, query, group?.latest ?: inst, "아래 장소 기록 ${n}개", "장소 기록 ${n}개") }),
             onItem = { actions.openSheet(it.latest.id, false) },
             modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
                 .padding(start = chromePad, end = chromePad, top = tableTop + topExtra, bottom = tableBottom)
@@ -72,27 +75,74 @@ internal fun BoxScope.PathTableOrTimeline(
                 .fillMaxWidth()
                 .fillMaxHeight(),
         )
+    } else if (state.pathCalendar) {
+        // 달력(2026-11-24): 타임라인과 같이 **잎만**(직속도 날짜가 어긋날 수 있음).
+        val within = (group?.latest ?: inst)?.takeIf { query == null }
+        val calGroups = remember(graph.blocks, items, query, within?.id) {
+            val slots = if (query != null) RecordTimeline.searchLeafSlots(graph, items)
+            else RecordTimeline.leafSlots(graph, within)
+            slots.map { it.show }
+        }
+        val calHead = if (home) null
+        else viewHead(home, query, group?.latest ?: inst, "아래 기록 ${calGroups.size}개", "기록 ${calGroups.size}개")
+        val focusDay = within?.let {
+            java.time.Instant.ofEpochMilli(it.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        }
+        PathCalendar(
+            groups = calGroups,
+            // 처음 화면은 `모든 기록`과 개수를 두지 않는다(2026-11-23).
+            head = calHead,
+            onItem = { actions.openSheet(it.latest.id, false) },
+            onMove = actions.moveTime,
+            onAddAt = { at -> onNewAt(within?.id, at) },
+            onSetStatus = actions.setPlanStatus,
+            canEdit = state::canEdit,
+            onOpenTimeline = actions.openTimelineAt,
+            focusDay = focusDay,
+            // 두 칸(달력 + 그날 목록)은 가로로 넓은 태블릿만.
+            wide = spec.isTablet && !spec.tall,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
+                .padding(start = chromePad, end = chromePad, bottom = tableBottom, top = tableTop + topExtra)
+                .navigationBarsPadding()
+                .fillMaxWidth()
+                .fillMaxHeight(),
+        )
     } else if (timelineOn) {
+        // 잎만 · 같은 기록 회차도 각각(2026-11-23). 범위는 지금 기록 아래(모든 회차·손자).
+        val within = (group?.latest ?: inst)?.takeIf { query == null }
+        val timelineSlots = remember(graph.blocks, items, query, within?.id) {
+            if (query != null) RecordTimeline.searchLeafSlots(graph, items)
+            else RecordTimeline.leafSlots(graph, within)
+        }
         PathTimelineList(
-            groups = items,
-            // 처음 화면은 최근이 위(역순). 그 밖은 오래된 것부터(2026-11-17).
-            newestFirst = home,
-            // 머리(2026-11-19): 지금 보는 기록(분류 색, @분류, 타이틀)과 `하위 기록 N개`.
-            head = viewHead(home, query, group?.latest ?: inst, "하위 기록 ${items.size}개", "기록 ${items.size}개"),
-            // 타임라인: 목록이 본편 → 절반 엿보기. `›`로 들어가기(2026-11-18).
+            slots = timelineSlots,
+            graph = graph,
+            within = within,
+            newestFirst = state.pathTimelineNewestFirst,
+            onNewestFirst = actions.setTimelineNewestFirst,
+            // 처음 화면은 `모든 기록` 머리 없음(2026-11-23). 기록 안·찾기만.
+            head = if (home && query == null) null
+            else viewHead(home, query, group?.latest ?: inst, "아래 기록 ${timelineSlots.size}개", "기록 ${timelineSlots.size}개"),
+            // 타임라인: 목록이 본편 → 절반 엿보기. 잎은 하위 없어 `›` 없음.
             onItem = { actions.openSheet(it.latest.id, false) },
             onEnter = { actions.go(it.latest.id) },
-            // 최근 회차 아래에만 하위가 있을 때 `›`(타임라인 기준과 같게, 2026-11-18).
             hasChildren = { g -> !graph.children[g.latest.id].isNullOrEmpty() },
             onTime = actions.askTime,
             onMove = actions.moveTime,
             onSetStatus = actions.setPlanStatus,
             // 새 기록 상위도 최근 회차(목록과 같게).
             onAddAt = { at -> onNewAt((group?.latest ?: inst)?.takeIf { query == null }?.id, at) },
+            // 날짜 옆 +로 붙여넣기(2026-11-30): 복사한 기록이 있고 여기 아래에 둘 수 있을 때.
+            onPasteAt = run {
+                val under = (group?.latest ?: inst)?.takeIf { query == null }
+                if (state.clipboard != null && (under == null || state.canAddUnder(under))) ({ at: Long -> actions.pasteRecordAt(under?.id, at) }) else null
+            },
             canEdit = state::canEdit,
             // 건 링크는 대상의 가장 최근 회차로(2026-11-18, 상세 보기와 같게).
             onLink = { actions.go(graph.repOf(it)) },
             onAdd = onAdd,
+            scrollToDay = state.timelineFocusDay?.let { java.time.LocalDate.ofEpochDay(it) },
+            onScrollToDayDone = actions.clearTimelineFocus,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
                 .padding(start = chromePad, end = chromePad, bottom = tableBottom, top = tableTop + topExtra)
                 .navigationBarsPadding()
@@ -103,7 +153,7 @@ internal fun BoxScope.PathTableOrTimeline(
         PathTable(
             groups = items,
             self = group,
-            key = "${inst?.id}|$query",
+            key = "${inst?.id}|$query|${state.pathTableAll}",
             addLabel = when { query != null -> "새 기록"; inst != null -> "하위 기록"; else -> "새 기록" },
             chipLimit = spec.tableChipLimit,
             tableFull = state.pathTableFull,
@@ -126,7 +176,15 @@ internal fun BoxScope.PathTableOrTimeline(
             },
             blockOf = { id -> graph.byId[id] },
             onAdd = onAdd,
-            onAddRow = { kw, title, fields -> actions.quickAdd(inst?.takeIf { query == null }?.id, kw, title, fields) },
+            // 회차 전체일 때 새 줄 상위는 최근 회차(2026-11-20).
+            onAddRow = { kw, title, fields ->
+                val parentId = when {
+                    query != null -> null
+                    state.pathTableAll && group != null -> group.latest.id
+                    else -> inst?.id
+                }
+                actions.quickAdd(parentId, kw, title, fields)
+            },
             onAddColumn = { editId, _ ->
                 val b = state.graph.byId[editId]
                 when {
@@ -153,6 +211,9 @@ internal fun PathOrbitStack(
     contentTop: Dp,
     floorItemY: Dp,
     clearance: Dp,
+    /** 궤도 가운데 아래 한계(2026-11-19): 넘으면 띠와의 여유를 [minClearance]까지 줄여 검색줄과 겹치지 않게. */
+    maxItemY: Dp = Dp.Infinity,
+    minClearance: Dp = clearance,
     band: @Composable () -> Unit,
     orbit: @Composable (itemY: Dp) -> Unit,
     modifier: Modifier = Modifier,
@@ -169,16 +230,21 @@ internal fun PathOrbitStack(
         val topPx = with(density) { contentTop.roundToPx() }
         val clearPx = with(density) { clearance.roundToPx() }
         val itemY = if (bandH > 0) {
-            with(density) { (topPx + bandH + clearPx).toDp() }
+            val full = with(density) { (topPx + bandH + clearPx).toDp() }
+            val tight = with(density) { (topPx + bandH + minClearance.roundToPx()).toDp() }
+            // 아래 한계를 넘으면 여유를 줄인다. 그래도 넘으면(띠가 아주 김) 띠와 겹치지 않는 자리까지만.
+            if (full <= maxItemY) full else maxOf(maxItemY, tight)
         } else {
-            floorItemY
+            minOf(floorItemY, maxItemY)
         }
         val orbitPlaceables = subcompose(itemY) {
             orbit(itemY)
         }.map { it.measure(constraints) }
         layout(constraints.maxWidth, constraints.maxHeight) {
-            bandPlaceables.forEach { it.placeRelative(0, topPx) }
             orbitPlaceables.forEach { it.placeRelative(0, 0) }
+            // 띠를 궤도 위에(2026-11-22): 궤도 칸(가운데 위 120dp까지 넓힌 손짓 칸)이 띠 아래쪽을 덮어
+            // 링크 쪽지·항목 칩을 눌러도 궤도가 먼저 받아 아무 일 없었다. 빈 자리는 그대로 궤도로 내려간다.
+            bandPlaceables.forEach { it.placeRelative(0, topPx, zIndex = 1f) }
         }
     }
 }
@@ -199,6 +265,8 @@ internal fun PathOrbitBody(
     onAdd: () -> Unit,
     onNewRecord: (String?, String?) -> Unit,
     onExport: (List<GraphBlock>, String) -> Unit,
+    /** SNS 이미지 카드 크레딧(내 기록일 때, 2026-11-30). */
+    author: String = "",
 ) {
     Orbit(
         slots = slots,
@@ -210,7 +278,13 @@ internal fun PathOrbitBody(
         itemY = itemY,
         large = spec.wide,
         addLabel = when { query != null -> "새 기록"; inst != null -> "하위 기록"; else -> "새 기록" },
-        onItem = { actions.go(it.latest.id) },
+        // 찾기: 탭=절반 상세(뒤 찾기 유지). 들어가기는 꾹 메뉴(2026-11-23).
+        onItem = if (query != null) {
+            { g -> actions.openSheet(g.faceForSearch(query, graph).id, false) }
+        } else {
+            { g -> actions.go(g.latest.id) }
+        },
+        onEnter = if (query != null) ({ g -> actions.go(g.faceForSearch(query, graph).id) }) else null,
         onAdd = onAdd,
         onAddSame = { g -> onNewRecord(g.latest.id, null) },
         onDelete = { g -> actions.askDelete(g.latest.id) },
@@ -225,16 +299,42 @@ internal fun PathOrbitBody(
             val head = graph.ancestors(b).lastOrNull() ?: b
             actions.openShare(b.shareId ?: head.shareId ?: head.id)
         },
+        onCopy = { g -> actions.copyRecord(g.latest.id) },
+        onPaste = if (state.clipboard == null) null else { g ->
+            if (!state.canAddUnder(g.latest)) actions.showToast("하위를 추가할 수 없어요")
+            else actions.pasteRecord(g.latest.id)
+        },
         onSetStatus = { g, st -> actions.setPlanStatus(g.latest.id, st) },
         onSettings = { g -> actions.openFields(g.latest.id) },
+        onMenuOpen = actions.menuOpen,
         canEdit = state::canEdit,
         onMove = if (orderKey == null) null else ({ from, to -> actions.moveChild(orderKey, items, from, to) }),
+        onNest = if (orderKey == null) null else ({ from, into ->
+            val child = items.getOrNull(from)
+            val under = items.getOrNull(into)
+            when {
+                child == null || under == null -> Unit
+                !state.canEdit(child.latest) -> actions.showToast("편집 권한이 없습니다.")
+                else -> actions.nestUnder(child, under)
+            }
+        }),
+        fieldHintQuery = query,
+        pathHint = if (query != null) {
+            { g -> graph.parentOf(g.faceForSearch(query, graph))?.title }
+        } else null,
+        graph = graph,
+        shareCredit = { g -> if (g.latest.mine) author else null },
+        onPublic = { g, on, ch -> actions.setPublicLink(g.latest.id, on, ch) },
     )
 }
 
-/** 타임라인·장소 머리(2026-11-19). 기록 안이면 그 기록, 처음 화면은 `모든 기록`, 찾는 중은 `'말' 찾은 기록`. */
+/**
+ * 타임라인·장소·달력 머리(2026-11-19).
+ * 기록 안이면 그 기록, 찾는 중은 `'말' 찾은 기록`.
+ * 처음 화면은 호출측에서 `null`(2026-11-23, `모든 기록` 문구 없음).
+ */
 internal fun viewHead(home: Boolean, query: String?, at: GraphBlock?, inSub: String, allSub: String): ViewHead = when {
     query != null -> ViewHead(null, "'$query' 찾은 기록", allSub)
-    home || at == null -> ViewHead(null, "모든 기록", allSub)
+    home || at == null -> ViewHead(null, "기록", allSub) // 폴백(호출측이 home이면 보통 null)
     else -> ViewHead(at, at.title, inSub)
 }

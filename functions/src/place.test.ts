@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowCall, cacheKey, parsePlaceRequest, toPlaces } from "./place.js";
+import { allowCall, cacheKey, googleArea, googleSearchBody, parsePlaceRequest, toGooglePlaces, toPlaces } from "./place.js";
 
 test("place: request needs a 2–40 char query and a page in 1–45", () => {
   assert.deepEqual(parsePlaceRequest({ query: " 을지면옥 " }), { query: "을지면옥", page: 1 });
@@ -71,4 +71,56 @@ test("place: stored value keeps only known fields; a bare name is an unverified 
     { name: "을지면옥", kakaoId: "123", x: 126.9, y: 37.5 },
   );
   assert.deepEqual(placeValue({ name: "가짜", kakaoId: "abc" }), { name: "가짜" });
+});
+
+// 2026-11-22: 카카오에 없을 때 구글.
+
+test("toGooglePlaces maps Places (New) response", () => {
+  const out = toGooglePlaces({
+    places: [{
+      id: "ChIJabc",
+      displayName: { text: "이치란 시부야" },
+      formattedAddress: "일본 도쿄도 시부야구 진난 1-22-7",
+      shortFormattedAddress: "시부야구 진난 1-22-7",
+      location: { latitude: 35.661, longitude: 139.700 },
+      googleMapsUri: "https://maps.google.com/?cid=1",
+      primaryTypeDisplayName: { text: "라멘 전문점" },
+      addressComponents: [
+        { longText: "도쿄도", types: ["administrative_area_level_1"] },
+        { longText: "시부야구", types: ["locality"] },
+        { longText: "진난", types: ["sublocality_level_1"] },
+      ],
+    }, { id: "x" }],
+  });
+  assert.equal(out.places.length, 1);
+  assert.deepEqual(out.places[0], {
+    id: "g:ChIJabc", name: "이치란 시부야", category: "라멘 전문점",
+    address: "일본 도쿄도 시부야구 진난 1-22-7", area: "도쿄도 시부야구 진난",
+    x: 139.700, y: 35.661, url: "https://maps.google.com/?cid=1",
+  });
+  assert.equal(out.hasMore, false);
+});
+
+test("googleArea: 한국은 카카오처럼 짧은 시도, 시, 구, 동", () => {
+  const c = (longText: string, type: string) => ({ longText, shortText: longText, types: [type, "political"] });
+  const kr = { longText: "대한민국", shortText: "KR", types: ["country", "political"] };
+  assert.equal(googleArea([kr, c("서울특별시", "administrative_area_level_1"), c("종로구", "sublocality_level_1"), c("예지동", "sublocality_level_2")]), "서울 종로구 예지동");
+  assert.equal(googleArea([kr, c("경기도", "administrative_area_level_1"), c("성남시", "locality"), c("분당구", "sublocality_level_1"), c("정자동", "sublocality_level_2")]), "경기 성남시 분당구 정자동");
+  assert.equal(googleArea([kr, c("서울특별시", "administrative_area_level_1"), c("서울특별시", "locality"), c("중구", "sublocality_level_1")]), "서울 중구");
+});
+
+test("googleArea skips missing and duplicate parts", () => {
+  assert.equal(googleArea([{ longText: "Paris", types: ["locality"] }, { longText: "Paris", types: ["administrative_area_level_1"] }]), "Paris");
+  assert.equal(googleArea(undefined), "");
+});
+
+test("googleSearchBody biases to coordinates", () => {
+  assert.deepEqual(googleSearchBody({ query: "라멘", page: 1 }), { textQuery: "라멘", languageCode: "ko", pageSize: 15 });
+  const b = googleSearchBody({ query: "라멘", page: 1, x: 139.7, y: 35.6 }) as any;
+  assert.equal(b.locationBias.circle.center.latitude, 35.6);
+});
+
+test("placeValue keeps google ids", () => {
+  assert.equal(placeValue({ name: "이치란", kakaoId: "g:ChIJabc-_1" })?.kakaoId, "g:ChIJabc-_1");
+  assert.equal(placeValue({ name: "이치란", kakaoId: "g:bad id" })?.kakaoId, undefined);
 });

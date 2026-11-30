@@ -73,7 +73,9 @@ class PathSizingTest {
         assertEquals(5, tabPortrait.visible)
         // 세로로 길어 세로 간격과 항목 구역을 더 쓴다(2026-11-17)
         assertTrue(tabPortrait.tall)
-        assertEquals(1.6f, tabPortrait.gap)
+        assertEquals(1.35f, tabPortrait.gap)
+        assertEquals(128f, tabPortrait.sideTop(), 0.01f)
+        assertEquals(80f, tabLandscape.sideTop(), 0.01f)
         assertEquals(260f, tabPortrait.fieldsMaxH)
         assertFalse(tabLandscape.tall)
         assertEquals(1f, tabLandscape.gap)
@@ -140,7 +142,7 @@ class PathSizingTest {
     fun lineDotsPerSize() {
         // lineDots는 화면 크기 표기용(줄 배치는 고정 길이·점만 나눔, 2026-11-18).
         assertEquals(4, PathSizing.of(320f, 700f).lineDots)
-        assertEquals(6, PathSizing.of(400f, 800f).lineDots)
+        assertEquals(7, PathSizing.of(400f, 800f).lineDots)
         assertEquals(8, PathSizing.of(704f, 933f).lineDots)
         assertEquals(8, PathSizing.of(800f, 1280f).lineDots)
         assertEquals(12, PathSizing.of(900f, 1280f).lineDots)
@@ -175,10 +177,10 @@ class PathSizingTest {
             phone.tableTop(home = false, hasQuery = true, tableImmersive = true),
             0.01f,
         )
-        assertEquals(83f, phone.tableBottom(omniHidden = false), 0.01f)
-        assertEquals(52f, phone.tableBottom(omniHidden = true), 0.01f)
+        assertEquals(112f, phone.tableBottom(omniHidden = false), 0.01f)
+        assertEquals(36f, phone.tableBottom(omniHidden = true), 0.01f)
         val fold = PathSizing.of(800f, 1280f)
-        assertEquals(PathSizing.Vert.SIDE_TOP + PathSizing.Vert.MID_SIDE_LINE * fold.gap, fold.midTop(sideLine = true), 0.01f)
+        assertEquals(fold.sideTop() + PathSizing.Vert.MID_SIDE_LINE * fold.gap, fold.midTop(sideLine = true), 0.01f)
         assertEquals(14f, phone.searchBottom(tableOn = true), 0.01f)
         assertEquals(28f, phone.searchBottom(tableOn = false), 0.01f)
     }
@@ -215,6 +217,20 @@ class PathSizingTest {
     }
 
     @Test
+    fun dotWindowShowsAtMostLineDots() {
+        val phone = PathSizing.of(400f, 800f) // 7
+        assertEquals(0 until 5, phone.dotWindow(5, 2))
+        // 12개, 지금이 맨 끝: 최근 7개.
+        assertEquals(5 until 12, phone.dotWindow(12, 11))
+        // 지금이 앞쪽이면 지금이 들어가게(가운데쯤).
+        assertEquals(0 until 7, phone.dotWindow(12, 1))
+        assertEquals(1 until 8, phone.dotWindow(12, 4))
+        // 넘긴 자리부터(지금이 빠져도 됨), 범위 밖은 끝으로.
+        assertEquals(0 until 7, phone.dotWindow(12, 11, start = 0))
+        assertEquals(5 until 12, phone.dotWindow(12, 0, start = 99))
+    }
+
+    @Test
     fun dotRowFixedLengthDividesDots() {
         // 줄 길이 고정(폭 − 양 끝 28), 점만 나눔. 밀기·최대 간격 없음.
         val phone = PathSizing.of(360f, 760f)
@@ -234,5 +250,12 @@ class PathSizingTest {
         assertEquals(w, many.content, 0.01f)
         assertEquals(false, many.scrolls)
         assertEquals(0f, phone.dotRow(1, w).length, 0.01f)
+    }
+
+    @Test
+    fun orbitFloorGap_searchOrHandle() {
+        val tab = PathSizing.of(1280f, 664f)
+        org.junit.Assert.assertEquals(112f + PathSizing.Vert.ORBIT_SLOT_BELOW, tab.orbitFloorGap(omniHidden = false), 0.01f)
+        org.junit.Assert.assertEquals(36f + PathSizing.Vert.ORBIT_SLOT_BELOW, tab.orbitFloorGap(omniHidden = true), 0.01f)
     }
 }

@@ -42,6 +42,10 @@ class LocalGraphRepository(
     private val statuses = MutableStateFlow<Map<String, String>>(emptyMap())
     /** 예정·보류 짧은 메모(id → 글, 2026-11-16). */
     private val notes = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** 본문(2026-11-30). */
+    private val bodies = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** 기간 끝(2026-11-30). */
+    private val ends = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val persistence = dao?.let { LocalGraphPersistence(it, store.currentUserId) }
     private val loadLock = kotlinx.coroutines.sync.Mutex()
     @Volatile private var loaded = false
@@ -60,6 +64,8 @@ class LocalGraphRepository(
                 times.value = st.times + times.value
                 statuses.value = st.statuses + statuses.value
                 notes.value = st.notes + notes.value
+                bodies.value = st.bodies + bodies.value
+                ends.value = st.ends + ends.value
                 st.deleted.forEach { LocalBlockOverrides.markDeleted(it) }
             }
             loaded = true
@@ -69,7 +75,7 @@ class LocalGraphRepository(
     }
 
     private suspend fun persist() {
-        persistence?.save(LocalGraphPersistence.State(edits.value, deleted.value, colors.value, times.value, statuses.value, notes.value, groupNames.value))
+        persistence?.save(LocalGraphPersistence.State(edits.value, deleted.value, colors.value, times.value, statuses.value, notes.value, groupNames.value, bodies.value, ends.value))
     }
 
     override fun observeMine(): Flow<List<GraphBlock>> = kotlinx.coroutines.flow.flow {
@@ -80,7 +86,8 @@ class LocalGraphRepository(
     private fun observeLoaded(): Flow<List<GraphBlock>> =
         combine(store.snapshot(), edits, deleted, times, statuses) { snap, changed, gone, at, st ->
             Triple(snap to changed, gone to at, st)
-        }.combine(notes) { pack, nt ->
+        }.combine(kotlinx.coroutines.flow.combine(notes, bodies, ends) { a, b, c -> Triple(a, b, c) }) { pack, nb ->
+            val (nt, bd, en) = nb
             val (snapChanged, goneAt, st) = pack
             val (snap, changed) = snapChanged
             val (gone, at) = goneAt
@@ -114,6 +121,8 @@ class LocalGraphRepository(
                 var b = at[it0.id]?.let { t -> it0.copy(createdAt = t) } ?: it0
                 st[it0.id]?.let { raw -> com.arch.sns.core.domain.graph.PlanStatus.parse(raw)?.let { s -> b = b.copy(planStatus = s) } }
                 nt[it0.id]?.let { n -> b = b.copy(subtitle = n) }
+                bd[it0.id]?.let { t -> b = b.copy(body = t) }
+                en[it0.id]?.let { t -> b = b.copy(endAt = t) }
                 if (b.parentId in gone || b.links.any { l -> l.targetIds.any { it in gone } }) {
                     b.copy(parentId = b.parentId.takeIf { it !in gone }, links = b.links.map { l -> l.copy(targetIds = l.targetIds.filterNot { it in gone }) })
                 } else b
@@ -141,6 +150,122 @@ class LocalGraphRepository(
     private val statsPrefs = MutableStateFlow(com.arch.sns.core.domain.graph.stats.StatsPrefs())
     override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = statsPrefs
     override suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) { statsPrefs.value = prefs }
+
+    private val uiSkin = MutableStateFlow(com.arch.sns.core.domain.graph.UiSkin.Default)
+    override fun observeUiSkin(): Flow<com.arch.sns.core.domain.graph.UiSkin> = uiSkin
+    override suspend fun saveUiSkin(id: com.arch.sns.core.domain.graph.UiSkinId) {
+        uiSkin.value = com.arch.sns.core.domain.graph.UiSkin.of(id)
+    }
+
+    private val uiShop = MutableStateFlow(com.arch.sns.core.domain.graph.UiShop.Default)
+    private val shopListings = MutableStateFlow<List<com.arch.sns.core.domain.graph.ShopListing>>(emptyList())
+    private val shopSubs = MutableStateFlow<List<com.arch.sns.core.domain.graph.ShopSubmission>>(emptyList())
+    override fun observeShop(): Flow<com.arch.sns.core.domain.graph.UiShop> = uiShop
+    override fun observeShopListings(): Flow<List<com.arch.sns.core.domain.graph.ShopListing>> = shopListings
+    override fun observeMyShopSubmissions(): Flow<List<com.arch.sns.core.domain.graph.ShopSubmission>> = shopSubs
+    override fun observePendingShopSubmissions(): Flow<List<com.arch.sns.core.domain.graph.ShopSubmission>> =
+        shopSubs.map { list -> list.filter { it.status == com.arch.sns.core.domain.graph.ShopSubmissionStatus.Pending } }
+    override val myUid: String get() = "local"
+
+    /** 기기 모드 시네마 하트(shareRoot → photo → uid 집합). */
+    private val cinemaHearts = MutableStateFlow<Map<String, Map<String, Set<String>>>>(emptyMap())
+
+    override fun observeCinemaHearts(shareRootId: String): Flow<Map<String, com.arch.sns.core.domain.graph.CinemaHearts.Stat>> =
+        cinemaHearts.map { all ->
+            val byPhoto = all[shareRootId].orEmpty()
+            com.arch.sns.core.domain.graph.CinemaHearts.tally(
+                byPhoto.flatMap { (photo, uids) -> uids.map { photo to it } },
+                byPhoto.keys,
+                myUid,
+            )
+        }
+
+    override suspend fun toggleCinemaHeart(shareRootId: String, photo: String): GraphWriteResult {
+        val p = photo.trim()
+        if (shareRootId.isBlank() || p.isEmpty()) return GraphWriteResult.Err("invalid_argument")
+        cinemaHearts.update { all ->
+            val root = all[shareRootId].orEmpty().toMutableMap()
+            val set = root[p].orEmpty().toMutableSet()
+            if (myUid in set) set.remove(myUid) else set.add(myUid)
+            if (set.isEmpty()) root.remove(p) else root[p] = set
+            all + (shareRootId to root)
+        }
+        return GraphWriteResult.Ok(shareRootId)
+    }
+    /** 기기 모드: 로그인 사용자=운영자로 검토 UI 확인용. */
+    override fun shopOpsUids(): Set<String> = setOf("local")
+    override suspend fun claimShopItem(id: String) {
+        val index = com.arch.sns.core.domain.graph.ShopIndex.merge(shopListings.value)
+        uiShop.update { it.withClaim(id, index) ?: it }
+    }
+    override suspend fun applyShopSlot(id: String) {
+        val index = com.arch.sns.core.domain.graph.ShopIndex.merge(shopListings.value)
+        uiShop.update { it.withApply(id, index) ?: it }
+    }
+    override suspend fun submitShopToken(
+        kind: com.arch.sns.core.domain.graph.ShopTokenKind,
+        title: String,
+        previewPath: String,
+        priceWon: Int,
+        attestOk: Boolean,
+    ): Result<String> {
+        val err = com.arch.sns.core.domain.graph.ShopSubmission.validate(title, kind, previewPath, priceWon, attestOk)
+        if (err != null) return Result.failure(IllegalArgumentException(err))
+        val id = "sub-${System.currentTimeMillis()}"
+        val sub = com.arch.sns.core.domain.graph.ShopSubmission(
+            id = id,
+            uid = "local",
+            kind = kind,
+            title = title.trim().take(com.arch.sns.core.domain.graph.ShopSubmission.TITLE_MAX),
+            previewPath = previewPath,
+            priceWon = priceWon.coerceAtLeast(0),
+            attestOk = true,
+            status = com.arch.sns.core.domain.graph.ShopSubmissionStatus.Pending,
+            createdAt = System.currentTimeMillis(),
+        )
+        shopSubs.update { listOf(sub) + it }
+        return Result.success(id)
+    }
+    override suspend fun reviewShopSubmission(id: String, approve: Boolean, rejectReason: String?): Result<Unit> {
+        val cur = shopSubs.value.firstOrNull { it.id == id }
+            ?: return Result.failure(IllegalArgumentException("missing"))
+        if (cur.status != com.arch.sns.core.domain.graph.ShopSubmissionStatus.Pending) {
+            return Result.failure(IllegalArgumentException("not_pending"))
+        }
+        if (approve) {
+            val listingId = "L-$id"
+            val publicPath = "shop/public/$listingId.jpg"
+            val listing = com.arch.sns.core.domain.graph.ShopListing.fromSubmission(
+                cur, listingId, publicPath, System.currentTimeMillis(),
+            )
+            shopListings.update { listOf(listing) + it }
+            shopSubs.update { list ->
+                list.map {
+                    if (it.id == id) it.copy(
+                        status = com.arch.sns.core.domain.graph.ShopSubmissionStatus.Approved,
+                        reviewerId = "local-ops",
+                    ) else it
+                }
+            }
+        } else {
+            shopSubs.update { list ->
+                list.map {
+                    if (it.id == id) it.copy(
+                        status = com.arch.sns.core.domain.graph.ShopSubmissionStatus.Rejected,
+                        rejectReason = rejectReason?.trim()?.take(200),
+                        reviewerId = "local-ops",
+                    ) else it
+                }
+            }
+        }
+        return Result.success(Unit)
+    }
+    override suspend fun reportRecord(blockId: String, ownerId: String, reason: String, note: String?): Result<Unit> = Result.success(Unit)
+
+    override suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> {
+        shopListings.update { it.filterNot { L -> L.id == listingId } }
+        return Result.success(Unit)
+    }
 
     // 길 찾기 줄 순서(2026-11-16): 기기 모드는 앱을 쓰는 동안만 기억한다.
     private val childOrders = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -224,6 +349,14 @@ class LocalGraphRepository(
         return GraphWriteResult.Ok(blockId)
     }
 
+    override suspend fun setPeriod(blockId: String, at: Long, end: Long?): GraphWriteResult {
+        ensureLoaded()
+        times.update { it + (blockId to at) }
+        ends.update { if (end == null) it - blockId else it + (blockId to end) }
+        persist()
+        return GraphWriteResult.Ok(blockId)
+    }
+
     override suspend fun setPlanStatus(blockId: String, status: com.arch.sns.core.domain.graph.PlanStatus): GraphWriteResult {
         ensureLoaded()
         statuses.update { it + (blockId to status.wire) }
@@ -235,6 +368,14 @@ class LocalGraphRepository(
         ensureLoaded()
         val cleaned = com.arch.sns.core.domain.graph.RecordSubtitle.clean(subtitle)
         notes.update { if (cleaned == null) it - blockId else it + (blockId to cleaned) }
+        persist()
+        return GraphWriteResult.Ok(blockId)
+    }
+
+    override suspend fun setBody(blockId: String, body: String?): GraphWriteResult {
+        ensureLoaded()
+        val cleaned = com.arch.sns.core.domain.graph.RecordBody.clean(body)
+        bodies.update { if (cleaned == null) it - blockId else it + (blockId to cleaned) }
         persist()
         return GraphWriteResult.Ok(blockId)
     }

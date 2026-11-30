@@ -852,8 +852,23 @@ export function recordedAtValue(blockId: string, value: unknown, now = Date.now(
   return Math.floor(value);
 }
 
+/** 기간 끝 한도: 시작 + 1년(2026-11-30). */
+const RECORDED_SPAN_MAX_MS = 366 * 86_400_000;
+
+/**
+ * 기간 끝(2026-11-30, 화면 말 `기간`). null이면 한때(끝 없음). 시작보다 앞서거나 1년을 넘으면 time_bad.
+ */
+export function recordedEndValue(blockId: string, at: number, value: unknown): number | null {
+  if (value === undefined || value === null || value === 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < at || value - at > RECORDED_SPAN_MAX_MS) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "recordedEnd", problem: "time_bad" }] });
+  }
+  return Math.floor(value);
+}
+
 /**
  * 언제 바꾸기(2026-11-11). 회차 줄 점을 꾹 눌러 고친다.
+ * 기간(2026-11-30): `end`가 오면 끝도 적는다(null·0이면 지움). `end`가 없으면 끝은 그대로(예전 앱).
  * `recordedAt`(Timestamp)을 적고, 앱은 이 값이 있으면 만든 시각 대신 쓴다(회차 줄 순서, 통계).
  */
 export const setRecordedAt = callable({}, async (request) => {
@@ -862,15 +877,26 @@ export const setRecordedAt = callable({}, async (request) => {
   }
   await rateLimit(request.auth.uid, "setRecordedAt", [perMinute(30), perDay(1000)]);
   const uid = request.auth.uid;
-  const data = (request.data ?? {}) as { blockId?: string; at?: unknown };
+  const data = (request.data ?? {}) as { blockId?: string; at?: unknown; end?: unknown };
   const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
   const at = recordedAtValue(ref.id, data.at);
-  await ref.set({ recordedAt: Timestamp.fromMillis(at), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  return { blockId: ref.id, recordedAt: at };
+  const hasEnd = Object.prototype.hasOwnProperty.call(data, "end");
+  const end = hasEnd ? recordedEndValue(ref.id, at, data.end) : undefined;
+  await ref.set(
+    {
+      recordedAt: Timestamp.fromMillis(at),
+      ...(hasEnd ? { recordedEnd: end === null || end === undefined ? FieldValue.delete() : Timestamp.fromMillis(end) } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  return { blockId: ref.id, recordedAt: at, ...(hasEnd ? { recordedEnd: end ?? null } : {}) };
 });
 
 const PLAN_STATUSES = new Set(["planned", "held", "done"]);
 const SUBTITLE_MAX = 40;
+/** 본문(2026-11-30) 글자 수 한도. 글자와 줄바꿈만. */
+const BODY_MAX = 5000;
 
 /** 계획 상태 읽기(2026-11-16). planned|held|done. */
 export function planStatusValue(blockId: string, value: unknown): string {
@@ -893,6 +919,24 @@ export function subtitleValue(blockId: string, value: unknown): string | null {
   if (!t) return null;
   if ([...t].length > SUBTITLE_MAX) {
     throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "subtitle", problem: "subtitle_long" }] });
+  }
+  return t;
+}
+
+/**
+ * 본문(2026-11-30). 기록마다 긴 글 하나, 글자와 줄바꿈만(서식 없음). 빈 글이면 null(지움).
+ * 저장 칸 `body`. 줄바꿈을 \n으로 맞추고, 앞뒤 공백을 지우고, 빈 줄 셋 이상은 둘로 줄인다. 5000자까지.
+ * 아니면 body_bad / body_long.
+ */
+export function bodyValue(blockId: string, value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "body", problem: "body_bad" }] });
+  }
+  const t = value.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!t) return null;
+  if ([...t].length > BODY_MAX) {
+    throw fail("invalid-argument", "invalid_block", { items: [{ blockId, key: "body", problem: "body_long" }] });
   }
   return t;
 }
@@ -939,4 +983,23 @@ export const setSubtitle = callable({}, async (request) => {
     { merge: true },
   );
   return { blockId: ref.id, subtitle };
+});
+
+/**
+ * 본문 바꾸기(2026-11-30). 빈 값이면 지움.
+ */
+export const setBody = callable({}, async (request) => {
+  if (!request.auth?.uid) {
+    throw fail("unauthenticated", "unauthenticated");
+  }
+  await rateLimit(request.auth.uid, "setBody", [perMinute(60), perDay(2000)]);
+  const uid = request.auth.uid;
+  const data = (request.data ?? {}) as { blockId?: string; body?: unknown };
+  const { ref } = await requireOwnedBlock(uid, data.blockId ?? "");
+  const body = bodyValue(ref.id, data.body);
+  await ref.set(
+    { body: body === null ? FieldValue.delete() : body, updatedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  return { blockId: ref.id, body };
 });

@@ -3,6 +3,7 @@ package com.arch.sns.feature.graph
 import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.GraphLayout
+import com.arch.sns.core.domain.graph.RecordClip
 import com.arch.sns.core.domain.graph.ShareInfo
 import com.arch.sns.core.domain.graph.ShareInvite
 import com.arch.sns.core.domain.graph.SharePerson
@@ -23,6 +24,24 @@ data class GraphUiState(
     val layout: GraphLayout = GraphLayout(ConnectionGraph(emptyList())),
     /** 통계 페이지(2026-11-11): 연 기록 id와 처음 범위. */
     val stats: Pair<String, StatsScope>? = null,
+    /** 통계 설정(2026-11-20): 숨긴 줄 등. 계정마다 저장. */
+    val statsPrefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
+    /** 보기 공통 스킨(2026-11-23). 계정마다 하나. */
+    val uiSkin: com.arch.sns.core.domain.graph.UiSkin = com.arch.sns.core.domain.graph.UiSkin.Default,
+    /** 꾸미기 샵 보유·적용(2026-11-23). */
+    val uiShop: com.arch.sns.core.domain.graph.UiShop = com.arch.sns.core.domain.graph.UiShop.Default,
+    /** 승인된 원격 토큰 리스팅(번들과 merge). */
+    val shopListings: List<com.arch.sns.core.domain.graph.ShopListing> = emptyList(),
+    /** 내 토큰 신청. */
+    val myShopSubmissions: List<com.arch.sns.core.domain.graph.ShopSubmission> = emptyList(),
+    /** 운영자: pending 신청. */
+    val pendingShopSubmissions: List<com.arch.sns.core.domain.graph.ShopSubmission> = emptyList(),
+    /** 운영자 allowlist에 포함되면 검토 UI. */
+    val isShopOps: Boolean = false,
+    /** 꾸미기 샵 시트 열림. */
+    val shopOpen: Boolean = false,
+    /** 운영자 토큰 검토 시트. */
+    val shopReviewOpen: Boolean = false,
     /** 묶음 이름(2026-11-11): 핵 기록 id → 이름. */
     val groupNames: Map<String, String> = emptyMap(),
     /** 고른 탭(2026-11-11). null이면 전체. */
@@ -40,8 +59,12 @@ data class GraphUiState(
     /** 위치 보기로 이 블록 가까이 확대해 달라는 요청(화면이 처리하고 지운다). */
     val locate: String? = null,
     val toast: String? = null,
+    /** 붙여넣은 기록 id(2026-11-30): 3초 동안 `붙여넣었어요 [편집]`. 누르면 그 기록 전체 편집. */
+    val pastedId: String? = null,
     val alert: String? = null,
     val error: String? = null,
+    /** 기록 복사 클립(앱 안, 2026-11-24). 하위는 안 넣고 붙여넣을 때 상위를 정한다. */
+    val clipboard: RecordClip? = null,
     /** 관심사 예시를 넣는 중(2026-11-16). */
     val seeding: Boolean = false,
     /** 아래 "기록하거나 찾기" 입력줄을 숨겼는가(2026-11-16). */
@@ -51,10 +74,26 @@ data class GraphUiState(
     val pathTable: Boolean = false,
     /** 길 찾기 하위 줄을 타임라인으로 보나(2026-11-17). [pathTable]과 함께 켜지지 않는다. 앱을 쓰는 동안 유지(하위로 들어가도 그대로). */
     val pathTimeline: Boolean = false,
+    /** 달력 보기(2026-11-23). */
+    val pathCalendar: Boolean = false,
+    /** 타임라인 최근이 위(역순). 화면에서 바꿔 씀(2026-11-23). */
+    val pathTimelineNewestFirst: Boolean = true,
+    /** 달력에서 두 번 눌러 타임라인으로 올 때 스크롤할 날(epoch day). 스크롤 후 비움(2026-11-23). */
+    val timelineFocusDay: Long? = null,
+    /** 시네마(캠코더 사진 테이프) 열림(2026-11-23). */
+    val pathCinema: Boolean = false,
+    /** 시네마 하트 묶음 id(공유 루트, 2026-11-24). 없으면 하트 없음·초대만. */
+    val cinemaShareRoot: String? = null,
+    /** 시네마를 이 장면에서(멈춘 채) 다시 연다(2026-12-01, `기록 보기` 뒤 상세를 닫으면). 0이면 처음부터. */
+    val cinemaStart: Int = 0,
+    /** 시네마 사진 경로 → 하트 집계. */
+    val cinemaHearts: Map<String, com.arch.sns.core.domain.graph.CinemaHearts.Stat> = emptyMap(),
     /** 장소 보기(2026-11-18, 지도 위 점). 표·타임라인과 함께 켜지지 않는다. */
     val pathMap: Boolean = false,
     /** 표 한 장을 전체로(2026-11-18). 표 머리 오른쪽 버튼. 앱 상단 바 전체 화면과 별개. */
     val pathTableFull: Boolean = false,
+    /** 표에서 회차 「전체」(2026-11-20). 모든 회차 직속 하위를 한 표에. 표 모드에서만. */
+    val pathTableAll: Boolean = false,
     /** 방금 넣은 예시의 맨 위 기록(처음 고른 관심사). 예시 안내의 "예시 보기"가 연다. */
     val sampleFirst: String? = null,
 
@@ -74,6 +113,11 @@ data class GraphUiState(
      * [go]/보기 전환·지도 열기 직전에 한 장씩 쌓고, 뒤로 가기는 상위 트리가 아니라 여기로 되돌린다.
      */
     val navStack: List<PathNavFrame> = emptyList(),
+    /**
+     * 길 찾기 앞으로 가기 스택(2026-11-20).
+     * 뒤로 가기로 빠져나온 자리를 쌓고, 새 이동([go]·점프 등)이면 비운다.
+     */
+    val navForward: List<PathNavFrame> = emptyList(),
 
     // —— 편집 / 원자 보기 ([GraphEditSession]) ——
     /** 원자 보기의 핵 블록 id. 새 블록이면 [EditDraft.blockId]. 길 찾기에서는 편집할 때만 쓴다. */
@@ -83,7 +127,7 @@ data class GraphUiState(
     val sheet: String? = null,
     /** 기록 시트를 전체 페이지로 올렸나(카메라 홀·상단 바를 페이지색으로, 2026-11-17). */
     val sheetPage: Boolean = false,
-    /** 엿보기(절반)로 연 뒤 전체로 올렸나. 뒤로 가기는 다시 절반으로(2026-11-19). */
+    /** 엿보기(절반)로 열었나(2026-11-19). 위로 끌어 올리면 전체 페이지(2026-11-23). */
     val sheetFromPeek: Boolean = false,
     /** 자료형 관리를 연 기록 id(꾹 메뉴 설정, 2026-11-18). [fieldsPage]면 관리 전체 화면(입구), false면 추가 시트만(거의 안 씀). */
     val fields: String? = null,
@@ -113,8 +157,11 @@ data class GraphUiState(
     val pathInstBlock: GraphBlock?
         get() = pathInst?.let { graph.byId[it] } ?: pathCur?.let { graph.byId[it] }
 
-    /** 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive]. */
-    val immersive: Boolean get() = if (focus != null) atomImmersive else universeImmersive
+    /**
+     * 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive].
+     * 표 전체보기(표 한 장 펼침)도 앱 상단 바를 숨기는 전체 화면으로 본다(2026-11-19). 접으면 원래대로.
+     */
+    val immersive: Boolean get() = if (focus != null) atomImmersive else (universeImmersive || (pathTable && pathTableFull && !mapOpen))
 
     /** 지금 그리는 배치: 탭을 골랐으면 그 묶음만, 아니면 전체. */
     val shown: GraphLayout get() = tabLayout ?: layout

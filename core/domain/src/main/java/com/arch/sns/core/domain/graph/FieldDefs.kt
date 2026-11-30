@@ -43,6 +43,18 @@ object FieldDefs {
     }
 
     /**
+     * URL 칸 자동 이름(2026-11-20): 화면에서는 이름을 받지 않고 `URL` · `URL2` · `URL3`….
+     * CSV는 열 이름을 그대로 쓴다.
+     */
+    fun nextUrlKey(used: Iterable<String>): String {
+        val set = used.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if ("URL" !in set) return "URL"
+        var n = 2
+        while ("URL$n" in set) n++
+        return "URL$n"
+    }
+
+    /**
      * 새 칸 정의(값 비움). [options]·[colors]·[subtree]는 선택 칸만, [code]는 금액만, [max]는 점수만.
      */
     fun newDef(

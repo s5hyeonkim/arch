@@ -24,8 +24,9 @@ class ShareTest {
     fun editRules() {
         val mineAsEditor = GraphBlock("a", "식사", "도시락", ownerId = "ed", shareId = "r", mine = true)
         val othersBlock = GraphBlock("b", "식사", "국밥", ownerId = "own", shareId = "r", mine = false)
+        // 편집은 묶음 안 모두 고침(2026-11-23).
         assertTrue(ShareRules.canEdit(mineAsEditor, "ed", shares))
-        assertFalse(ShareRules.canEdit(othersBlock, "ed", shares))
+        assertTrue(ShareRules.canEdit(othersBlock, "ed", shares))
         assertTrue(ShareRules.canEdit(mineAsEditor, "own", shares))
         assertFalse(ShareRules.canEdit(GraphBlock("c", "식사", "x", ownerId = "vw", shareId = "r"), "vw", shares))
         // 하위 더하기: 편집은 남의 기록 아래에도, 보기는 못 함

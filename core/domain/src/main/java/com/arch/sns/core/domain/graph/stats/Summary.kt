@@ -123,7 +123,8 @@ object Summary {
             if (role == Role.Sum) listOf(Method.Sum, Method.Average, Method.Min, Method.Max, Method.Median)
             else listOf(Method.Average, Method.Min, Method.Max, Method.Median, Method.Sum)
         field.kind == "check" -> listOf(Method.CheckRate, Method.CheckCount)
-        field.kind == "items" -> listOf(Method.Top, Method.Distinct, Method.Filled, Method.ListAverage)
+        field.kind == "items" || field.kind == "choices" -> listOf(Method.Top, Method.Distinct, Method.Filled, Method.ListAverage)
+        field.kind == "choice" -> listOf(Method.Top, Method.Distinct, Method.Filled)
         field.kind == "text" -> listOf(Method.Top, Method.Distinct, Method.Filled)
         field.kind == "date" -> listOf(Method.TotalDays, Method.AverageDays, Method.FirstLast, Method.AverageGap)
         field.kind == "place" -> listOf(Method.TopRegion, Method.Regions)
@@ -302,7 +303,7 @@ object Summary {
         if (records.map { it.keyword }.toSet().size > 1) add(GroupBy.Keyword)
         if (records.any { StatsPage.regionOf(it) != null }) add(GroupBy.Region)
         for (r in rows) {
-            if (r.field.kind !in setOf("text", "items", "check")) continue
+            if (r.field.kind !in setOf("text", "items", "check", "choice", "choices")) continue
             val f = Series.relativeFrequency(records.mapNotNull { StatValues.values(it, r.field) })
             if (f.rows.size >= 2 && f.rows.first().count >= 2) add(GroupBy.Field(r.field))
         }

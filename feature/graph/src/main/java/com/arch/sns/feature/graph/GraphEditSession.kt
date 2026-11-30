@@ -43,6 +43,7 @@ internal class GraphEditSession(
         val active = row ?: if (upFirst) rows.indexOfFirst { it.kind == "parent" } else null
         val status = PlanStatus.of(b)
         val sub = b.subtitle.orEmpty()
+        val body = b.body.orEmpty()
         // 상세 시트에서 연 편집이면 시트를 남겨 둔다(같은 기록 회차 포함).
         val keepSheet = s.sheet != null && (
             s.sheet == id || s.graph.sameRecords(b).any { it.id == s.sheet }
@@ -57,6 +58,7 @@ internal class GraphEditSession(
                 initial = b.title to rows,
                 photos = b.photos.map { PhotoSlot(id = it, path = it) }, initialPhotos = b.photos,
                 planStatus = status, subtitle = sub, initialPlanStatus = status, initialSubtitle = sub,
+                body = body, initialBody = body,
             ),
         )
     }
@@ -72,6 +74,9 @@ internal class GraphEditSession(
     }
 
     fun setPlanStatus(status: PlanStatus) = updateEdit { it.copy(planStatus = status, error = null) }
+    fun setBody(body: String) = updateEdit {
+        it.copy(body = com.arch.sns.core.domain.graph.RecordBody.limit(body), error = null)
+    }
     fun setSubtitle(subtitle: String) = updateEdit {
         it.copy(subtitle = subtitle.replace('\n', ' ').take(com.arch.sns.core.domain.graph.RecordSubtitle.MAX), error = null)
     }
@@ -81,7 +86,16 @@ internal class GraphEditSession(
     fun editKey(i: Int, v: String) = updateRow(i) { it.copy(key = v) }
     fun editText(i: Int, v: String) = updateRow(i) { it.copy(text = v) }
     fun editRow(i: Int, v: EditRow) = updateRow(i) { v }
-    fun editKind(i: Int, kind: String) = updateRow(i) { if (it.isLink) it else it.copy(kind = kind, original = null) }
+    fun editKind(i: Int, kind: String) = updateEdit { d ->
+        val row = d.rows.getOrNull(i) ?: return@updateEdit d
+        if (row.isLink) return@updateEdit d
+        val next = row.copy(kind = kind, original = null)
+        val withKey = if (kind == "url" && row.kind != "url") {
+            val used = d.rows.mapIndexedNotNull { j, r -> if (j == i) null else r.key }
+            next.copy(key = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(used))
+        } else next
+        d.copy(rows = d.rows.mapIndexed { j, r -> if (j == i) withKey else r }, error = null, errorKey = null)
+    }
 
     /** 같은 기록이 여럿이면 자료형 바꾸기 확인(2026-11-18). */
     private fun askOrSetKind(i: Int, kind: String) {
@@ -137,6 +151,9 @@ internal class GraphEditSession(
         override fun appendRow(row: EditRow) = updateEdit { it.copy(rows = it.rows + row) }
         override fun addLink() = this@GraphEditSession.addRow("block")
         override fun removeRow(i: Int) = this@GraphEditSession.removeRow(i)
+        override fun moveRow(from: Int, to: Int) = updateEdit { d ->
+            d.copy(rows = com.arch.sns.core.domain.graph.ReorderDrop.move(d.rows, from, to), active = null)
+        }
         override fun pick(i: Int, id: String) = pickTarget(i, id)
         override fun unpick(i: Int, id: String) = removeTarget(i, id)
         override fun setPlace(i: Int, value: EditRow) = updateEdit { it.copy(rows = fillFromPlace(it.rows, i, value), error = null, errorKey = null) }
@@ -283,11 +300,14 @@ internal class GraphEditSession(
             if (saved is GraphWriteResult.Ok) {
                 val needStatus = d.isNew || d.planStatus != d.initialPlanStatus
                 val needSub = d.isNew || d.subtitle != d.initialSubtitle
-                if (needStatus || needSub) {
+                // 본문(2026-11-30): 새 기록은 적었을 때만.
+                val needBody = if (d.isNew) d.body.isNotBlank() else d.body != d.initialBody
+                if (needStatus || needSub || needBody) {
                     val errs = kotlinx.coroutines.coroutineScope {
                         listOfNotNull(
                             if (needStatus) async { repo.setPlanStatus(saved.blockId, d.planStatus) } else null,
                             if (needSub) async { repo.setSubtitle(saved.blockId, d.subtitle) } else null,
+                            if (needBody) async { repo.setBody(saved.blockId, d.body) } else null,
                         ).map { it.await() }
                     }
                     errs.firstOrNull { it is GraphWriteResult.Err }?.let { result = it }

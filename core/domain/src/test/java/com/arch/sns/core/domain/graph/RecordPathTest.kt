@@ -48,18 +48,26 @@ class RecordPathTest {
 
     @Test
     fun notesHeadQuickAndSearch() {
-        // 들어오는 링크는 어느 회차로 와도 묶음에 붙고, 방향 없이 이름과 기록.
-        assertEquals(listOf("근처 맛집" to "palace"), RecordPath.notes(g, id("bin1")).map { it.key to it.block.id })
+        // 상대만 건 링크는 이름 빈 글자. 우리가 건 링크는 칸 이름(2026-11-23).
+        assertEquals(listOf("" to "palace"), RecordPath.notes(g, id("bin1")).map { it.key to it.block.id })
         assertEquals(listOf("근처 맛집" to "bin2"), RecordPath.notes(g, id("palace")).map { it.key to it.block.id })
         assertEquals(RecordPath.Head(9, 6), RecordPath.head(g, now = 10 * day))
-        // 최근 추가(맛집 day9·명소 day8) 둘 + 많은 순(국내여행 2·숙박, 맛집·명소 제외).
+        // 이번 달(2026-11-24): 모두 1970년 1월.
+        assertEquals(9, RecordPath.thisMonth(g, now = 10 * day, zone = java.time.ZoneOffset.UTC))
+        // 예전 분류 칩 호환: 왼쪽부터 최근 만든(맛집 day9·명소 day8) 둘 → 많은 순(국내여행 2·숙박).
         assertEquals(listOf("맛집", "명소", "국내여행", "숙박"), RecordPath.quickKeywords(g))
-        assertEquals(listOf("bin2"), RecordPath.search(g, "빈대떡").map { it.id })
-        // 지금 기록 아래만: 종로 아래에서는 빈대떡, 서울 밖 부산은 안 나옴.
-        assertEquals(listOf("bin2"), RecordPath.search(g, "빈대떡", within = id("jongno")).map { it.id })
-        assertEquals(listOf("bin2"), RecordPath.search(g, "빈대떡", within = id("seoul")).map { it.id })
+        // 빠른 추가: 최근 만든 묶음 4(bin2 day9, palace day8, stay day7, seol day6), 상위 타이틀.
+        val quick = RecordPath.quickRecords(g)
+        assertEquals(listOf("bin2", "palace", "stay", "seol"), quick.map { it.group.id })
+        assertEquals(listOf("종로", "종로", "종로", "종로"), quick.map { it.parentTitle })
+        assertEquals(listOf("bin2", "palace"), RecordPath.search(g, "빈대떡").map { it.id })
+        // 지금 기록 아래만: 종로 아래에서는 빈대떡(+링크 건 경복궁), 서울 밖 부산은 안 나옴.
+        assertEquals(listOf("bin2", "palace"), RecordPath.search(g, "빈대떡", within = id("jongno")).map { it.id })
+        assertEquals(listOf("bin2", "palace"), RecordPath.search(g, "빈대떡", within = id("seoul")).map { it.id })
         assertTrue(RecordPath.search(g, "부산", within = id("jongno")).isEmpty())
         assertEquals(listOf("busan"), RecordPath.search(g, "부산", within = null).map { it.id })
+        // 링크 칸 이름에도 걸림(경복궁 → `근처 맛집`).
+        assertEquals(listOf("palace"), RecordPath.search(g, "근처").map { it.id })
     }
 
     @Test
@@ -78,6 +86,36 @@ class RecordPathTest {
         assertEquals(listOf("newfood", "oldfood"), RecordPath.search(g2, "집", within = id2("jongno1")).map { it.id })
         assertEquals(listOf("newfood"), RecordPath.search(g2, "집", within = id2("jongno1"), allInstances = false).map { it.id })
         assertEquals(listOf("newfood"), RecordPath.children(g2, id2("jongno1")).map { it.id })
+    }
+
+    @Test
+    fun childrenAllMergesDirectKidsAcrossVisits() {
+        // 종로 두 회차: 옛 회차만의 맛집 + 새 회차만의 맛집 + 양쪽에 같은 이름(합쳐짐).
+        val g2 = ConnectionGraph(
+            listOf(
+                b("seoul", "국내여행", "서울", at = 1 * day),
+                b("j0", "지역", "종로", parent = "seoul", at = 2 * day),
+                b("old", "맛집", "옛집", parent = "j0", at = 3 * day),
+                b("shared1", "맛집", "공유집", parent = "j0", at = 3 * day + 1),
+                b("j1", "지역", "종로", parent = "seoul", at = 4 * day),
+                b("neu", "맛집", "새집", parent = "j1", at = 5 * day),
+                b("shared2", "맛집", "공유집", parent = "j1", at = 5 * day + 1),
+            ),
+        )
+        fun id2(x: String) = g2.byId.getValue(x)
+        val group = RecordPath.groupOf(g2, id2("j1"))
+        assertEquals(listOf("j0", "j1"), group.instances.map { it.id })
+        // 한 회차만: 새 회차 직속
+        assertEquals(listOf("shared2", "neu"), RecordPath.children(g2, id2("j1")).map { it.id })
+        // 전체: 옛·새 직속을 합치고 같은 기록은 한 묶음
+        val all = RecordPath.childrenAll(g2, group)
+        assertEquals(listOf("shared2", "neu", "old"), all.map { it.id })
+        val shared = all.first { it.latest.title == "공유집" }
+        assertEquals(listOf("shared1", "shared2"), shared.instances.map { it.id })
+        assertEquals(
+            listOf("neu", "old", "shared2"),
+            RecordPath.childrenAll(g2, group, listOf("neu", "old")).map { it.id },
+        )
     }
 
     @Test
@@ -154,10 +192,11 @@ class RecordPathTest {
         // 같은 기록은 막대 하나(최근 회차 15,000원), 큰 값부터.
         assertEquals(listOf("토속촌 삼계탕" to "20,000원", "광장시장 빈대떡" to "15,000원", "이문설농탕" to "12,000원"), price.bars.map { it.title to it.text })
         assertEquals("평균은 4점입니다.", lines.getValue("점수").sentence)
-        // 평균과 비율은 그 항목이 있는 기록끼리만: 장소는 둘에만 있다.
+        // 장소는 자주 방문한 곳(2026-11-30): 그 항목이 있는 기록끼리만(둘), 곳마다 횟수 막대.
         val where = lines.getValue("장소")
         assertEquals(2, where.compared)
-        assertEquals("2회 / 100%", where.note)
+        assertEquals("자주 방문한 곳은 광장시장입니다.", where.sentence)
+        assertEquals(listOf("광장시장" to "2회"), where.bars.map { it.title to it.text })
         assertEquals("네인 기록은 4개 중 3개입니다.", lines.getValue("재방문").sentence)
     }
 
@@ -206,18 +245,19 @@ class RecordPathTest {
     }
 
     @Test
-    fun notesTellIncomingFromOutgoing() {
+    fun notesUnifyLinksBlankNameWhenOnlyIncoming() {
+        // 2026-11-23: 링크 하나로. 우리가 건 것은 이름, 상대만 건 것은 이름 빈 글자.
         val shop = GraphBlock("shop", "가게", "광장시장")
         val bin = GraphWire.withWire(GraphBlock("bin", "맛집", "빈대떡"), listOf(GraphWire.linkField("가게", listOf(shop))))
         val gb = GraphWire.withWire(GraphBlock("gb", "명소", "경복궁"), listOf(GraphWire.linkField("근처 맛집", listOf(bin))))
         val g = ConnectionGraph(listOf(shop, bin, gb))
         val notes = RecordPath.notes(g, bin)
-        assertEquals(listOf("가게" to false, "근처 맛집" to true), notes.map { it.key to it.incoming })
+        assertEquals(listOf("가게" to false, "" to true), notes.map { it.key to it.incoming })
     }
 
     @Test
     fun outgoingGoesToTargetLatestIncomingToSourceInstance() {
-        // 2026-11-18: 건 링크는 대상의 최근 회차, 받은 링크는 링크가 적힌 회차.
+        // 건 링크는 대상의 최근 회차, 상대만 건 것은 링크가 적힌 회차.
         val bin1 = GraphBlock("bin1", "맛집", "빈대떡", createdAt = 1)
         val bin2 = GraphBlock("bin2", "맛집", "빈대떡", createdAt = 5)
         val gb1 = GraphWire.withWire(GraphBlock("gb1", "명소", "경복궁", createdAt = 2), listOf(GraphWire.linkField("근처 맛집", listOf(bin1))))
@@ -227,5 +267,23 @@ class RecordPathTest {
         assertEquals("bin2", RecordPath.notes(g, me).single().block.id)
         val inc = RecordPath.notes(g, bin2).filter { it.incoming }
         assertEquals(setOf("gb1", "me"), inc.map { it.block.id }.toSet())
+        assertTrue(inc.all { it.key.isEmpty() })
+    }
+
+    @Test
+    fun faceForSearchPrefersFieldHitInstance() {
+        val a = GraphWire.withWire(
+            GraphBlock("a", "캐스크", "올로로소", parentId = "w", createdAt = 1, updatedAt = 1),
+            listOf(GraphWire.field("역할", "choice", "숙성"), GraphWire.field("크기", "choice", "호그스헤드")),
+        )
+        val b = GraphWire.withWire(
+            GraphBlock("b", "캐스크", "올로로소", parentId = "w", createdAt = 2, updatedAt = 9),
+            listOf(GraphWire.field("역할", "choice", "피니시"), GraphWire.field("크기", "choice", "배럴")),
+        )
+        val g = RecordPath.groups(ConnectionGraph(listOf(a, b)), listOf(a, b)).single()
+        assertEquals("b", g.latest.id)
+        assertEquals("a", g.faceForSearch("숙성").id)
+        assertEquals("b", g.faceForSearch("배럴").id)
+        assertEquals("b", g.faceForSearch("올로로소").id)
     }
 }

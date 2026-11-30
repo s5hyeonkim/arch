@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -51,7 +55,6 @@ internal fun BoxScope.GraphBoxOverlays(
     typing: Boolean,
     cardH: Int,
     context: Context,
-    onRequestFitPending: () -> Unit,
 ) {
         // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
         if (atom == null && state.edit == null) {
@@ -64,32 +67,24 @@ internal fun BoxScope.GraphBoxOverlays(
                 )
             }
         }
-        // 보기 버튼(2026-11-15 다시): 배경 없는 작은 아이콘을 가로로, 오른쪽 위. 우주 보기는 기록 모음 버튼과 같은 줄,
-        // 원자 보기는 카드 바로 아래 오른쪽. 켜진 것은 하늘색 아이콘 + 아래 작은 점.
-        // 길 찾기는 자기 버튼을 쓴다(2026-11-16). 이 줄은 전체 지도와 원자 보기에서만.
-        val showControls = !typing && state.edit == null && state.graph.blocks.isNotEmpty() && !state.loading && (state.mapOpen || atom != null)
+        // 보기 버튼: 원자 보기만(전체 지도 도구는 GraphScreen 상단 한 줄, 2026-11-24).
+        // 켜진 것은 하늘색 아이콘 + 아래 작은 점.
+        val showControls = !typing && state.edit == null && state.graph.blocks.isNotEmpty() && !state.loading && atom != null
         if (showControls) {
             val density = LocalDensity.current
-            val topPad = if (atom != null) with(density) { cardH.toDp() } + 12.dp + 4.dp else 12.dp
-            // 길 찾기와 같은 오른쪽 여백·간격(GraphScreen LocalPathSpec, 2026-11-17).
+            val topPad = with(density) { cardH.toDp() } + 12.dp + 4.dp
             val chromePad = pathSpecOrCompute().chromePad
             Row(
                 Modifier.align(Alignment.TopEnd).padding(top = topPad, end = chromePad.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 전체 지도(2026-11-16): 켜진 지도 버튼을 누르면 길 찾기로. 아래 점 없음(2026-11-18).
-                val mapDots = atom != null
-                if (atom == null && state.mapOpen) ViewButton(GraphIcons.Map, "길 찾기로", true, { vm.pathBack() }, showDot = false)
-                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate, showDot = mapDots)
-                if (atom != null) {
-                    ViewButton(GraphIcons.Eye, if (state.hideOthers) "연관 기록 켜기" else "연관 기록 끄기", state.hideOthers, vm::toggleHide)
-                }
-                // 전체 화면(2026-11-10): 켜면 상단 바까지 가리고(우주 보기면 전체를 맞춰 보임), 다시 누르면 상단 바가 돌아온다.
-                ViewButton(if (state.immersive) GraphIcons.Shrink else GraphIcons.Fit, if (state.immersive) "전체 화면 끄기" else "전체 화면", state.immersive, {
-                    if (!state.immersive && atom == null) onRequestFitPending()
-                    vm.toggleImmersive()
-                }, showDot = mapDots)
+                ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate, showDot = true)
+                ViewButton(GraphIcons.Eye, if (state.hideOthers) "연관 기록 켜기" else "연관 기록 끄기", state.hideOthers, vm::toggleHide)
+                PathMoreMenu(
+                    immersive = state.immersive,
+                    onToggleImmersive = vm::toggleImmersive,
+                )
             }
         }
         // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
@@ -123,7 +118,7 @@ internal fun BoxScope.GraphBoxOverlays(
             )
         }
         state.editTime?.let { id ->
-            state.graph.byId[id]?.let { b -> RecordTimeDialog(b, state.graph, onCancel = vm::cancelTime, onSave = { at -> vm.saveTime(id, at) }) }
+            state.graph.byId[id]?.let { b -> RecordTimeDialog(b, state.graph, onCancel = vm::cancelTime, onSave = { at, end -> vm.savePeriod(id, at, end) }) }
         }
         // 공유 시트(2026-11-13)
         state.shareSheet?.let { rootId ->
@@ -156,6 +151,29 @@ internal fun BoxScope.GraphBoxOverlays(
         }
         // 지우기 알림(2026-11-16): 입력줄 위. 지우는 중은 0.7초가 지나도 안 끝났을 때만 보인다(금방 끝나면 완료만).
         state.deleteNote?.let { note -> DeleteNoteBar(note, vm::deleteNoteShown, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp)) }
+        // 붙여넣기 알림(2026-11-30): `붙여넣었어요` + `편집`, 3초 뒤 사라짐.
+        state.pastedId?.let { id ->
+            androidx.compose.runtime.LaunchedEffect(id) { kotlinx.coroutines.delay(3000); vm.pastedShown() }
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (state.mapOpen) 84.dp else 56.dp)
+                    .shadow(8.dp, RoundedCornerShape(999.dp)).clip(RoundedCornerShape(999.dp)).background(Paper.ink)
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("붙여넣었어요", color = Paper.onInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                Text(
+                    "편집",
+                    color = Paper.accentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.accent)
+                        .clickable { vm.editPasted() }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .semantics { contentDescription = "붙여넣은 기록 편집" },
+                )
+            }
+        }
         state.toast?.let {
             Text(
                 it,
@@ -172,7 +190,7 @@ internal fun BoxScope.GraphBoxOverlays(
 /** 통계·상세·편집 시트(2026-11-16). */
 /**
  * 기록 상세 본문(2026-11-17). 절반 시트·전체 페이지·태블릿 옆 칸이 같이 쓴다.
- * [embedFullEdit]: 편집을 처음부터 전체 페이지로(옆 칸·페이지에서 true).
+ * [embedFullEdit]: 전체 페이지·옆 칸이면 true(위아래 당겨 넘기기). 편집은 어디서 열든 전체 페이지(2026-11-30).
  */
 @Composable
 internal fun GraphRecordDetail(
@@ -184,6 +202,26 @@ internal fun GraphRecordDetail(
     onClose: () -> Unit,
     embedFullEdit: Boolean = false,
 ) {
+    // 주소 열기 전에 묻는다(2026-11-19): 누르자마자 밖 앱으로 나가지 않게.
+    var askUrl by remember(block.id) { mutableStateOf<String?>(null) }
+    UrlOpenDialog(askUrl) { askUrl = null }
+    // 상세는 PathView 밖(시트·옆 칸)에서도 뜨므로 여기서 스킨·샵 꾸밈을 넣는다(2026-11-23).
+    val shop = if (GraphFeatures.skinShop) state.uiShop else com.arch.sns.core.domain.graph.UiShop()
+    val skinId = if (GraphFeatures.skins) state.uiSkin.id else com.arch.sns.core.domain.graph.UiSkinId.Default
+    val skinTokens = remember(skinId, shop.handFontId, shop.titleFontId, shop.stampPackId, shop.stickerPackId) {
+        com.arch.sns.core.designsystem.ArchSkin.ofWire(
+            skinId.wire,
+            com.arch.sns.core.designsystem.ArchSkinDecor(
+                handFontId = shop.handFontId,
+                titleFontId = shop.titleFontId,
+                stampPackId = shop.stampPackId,
+                stickerPackId = shop.stickerPackId,
+            ),
+        )
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.arch.sns.core.designsystem.LocalArchSkin provides skinTokens,
+    ) {
     DetailSheet(
         graph = state.graph,
         block = block,
@@ -193,25 +231,49 @@ internal fun GraphRecordDetail(
         onClose = onClose,
         onEdit = if (!state.canEdit(block)) null else ({
             // 상세는 남기고 편집만 올림. 취소·저장 뒤 상세로(2026-11-19).
-            vm.startEdit(full = embedFullEdit, blockId = block.id)
+            // 상세에서 연 편집은 늘 전체 페이지(2026-11-30): 절반 엿보기(타임라인·장소·달력)에서 열어도
+            // 뒤에 원자 보기(지도)로 건너가지 않고, 보던 화면 위에 종이 한 장이 올라온다.
+            vm.startEdit(full = true, blockId = block.id)
         }),
         onDelete = if (!state.canEdit(block)) null else ({
             vm.closeSheet(); vm.askDelete(block.id)
         }),
+        onCopy = { vm.copyRecord(block.id) },
+        onReport = if (block.mine) null else ({ reason, note -> vm.reportRecord(block.id, reason, note) }),
+        onFields = if (!state.canEdit(block)) null else ({ vm.openFields(block.id) }),
+        onPublic = if (block.mine) ({ on, ch -> vm.setPublicLink(block.id, on, ch) }) else null,
+        onPaste = if (state.clipboard == null || !state.canAddUnder(block)) null else ({
+            vm.pasteRecord(block.id)
+        }),
         onShare = if (state.graph.parentOf(block) == null && (block.shareId != null || !state.graph.children[block.id].isNullOrEmpty()))
             ({ vm.closeSheet(); vm.openShare(block.shareId ?: block.id) }) else null,
         onGo = { id ->
-            vm.closeSheet()
-            // 상위 머리글이면 트리 점프, 하위·링크는 들어가기(스택)(2026-11-19).
+            // 상위 머리글이면 트리 점프, 하위·링크는 들어가기(스택에 지금 상세도 남김, 2026-11-19·20).
             val parentId = state.graph.parentOf(block)?.let { state.graph.repOf(it.id) }
-            if (parentId != null && state.graph.repOf(id) == parentId) vm.jump(id) else vm.go(id)
+            if (parentId != null && state.graph.repOf(id) == parentId) {
+                vm.closeSheet()
+                vm.jump(id)
+            } else {
+                val page = state.sheetPage
+                vm.go(id)
+                vm.openSheet(id, page = page)
+            }
         },
         onPick = { id -> vm.pickInstance(id); vm.openSheet(id) },
-        onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+        onOpenUrl = { url -> askUrl = url },
         onFlip = { id -> vm.openSheet(id) },
+        pullFlip = state.sheetPage || embedFullEdit,
         // 다른 SNS로 공유는 내 기록만. 밖으로 나가는 결과물이라 카드에는 늘 크레딧.
         shareCredit = if (block.mine) author else null,
+        onSaveWire = if (!state.canEdit(block)) null else ({ wire -> vm.saveCell(block.id, wire) }),
+        linkSearch = { q ->
+            val path = com.arch.sns.core.domain.graph.RecordPath
+            if (q.isBlank()) path.groups(state.graph, state.graph.byId.values).take(30).map { it.latest }
+            else path.search(state.graph, q, null).map { it.latest }
+        },
+        onToast = vm::showToast,
     )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -225,11 +287,44 @@ internal fun GraphHostSheets(
     sheetSideBySide: Boolean = false,
 ) {
 
+    // 꾸미기 샵(향후 업데이트, 2026-11-23).
+    if (GraphFeatures.skinShop && state.shopOpen) {
+        ShopSheet(
+            skin = state.uiSkin,
+            shop = state.uiShop,
+            listings = state.shopListings,
+            mySubmissions = state.myShopSubmissions,
+            isShopOps = state.isShopOps,
+            onClose = { vm.openShop(false) },
+            onClaim = vm::claimShopItem,
+            onApply = vm::applyShopSlot,
+            onSubmit = { kind, title, preview, price, attest ->
+                vm.submitShopToken(kind, title, preview, price, attest)
+            },
+            onReport = vm::reportShopListing,
+            onOpenReview = {
+                vm.openShop(false)
+                vm.openShopReview(true)
+            },
+        )
+    }
+    if (GraphFeatures.skinShop && state.shopReviewOpen && state.isShopOps) {
+        ShopReviewSheet(
+            pending = state.pendingShopSubmissions,
+            onClose = { vm.openShopReview(false) },
+            onApprove = { id -> vm.reviewShopSubmission(id, approve = true) },
+            onReject = { id, reason -> vm.reviewShopSubmission(id, approve = false, rejectReason = reason) },
+        )
+    }
+
     // 통계 페이지(2026-11-11): 전체 화면 창. 기록을 누르면 닫고 그 기록의 원자 보기.
     state.stats?.let { (id, scope) ->
         state.graph.byId[id]?.let { b ->
             // 길 찾기 통계(2026-11-16, 5단계): 이 기록과 하위 기록 두 탭. 예전 통계 화면은 쓰지 않는다.
-            PathStatsScreen(state.graph, b, kids = scope == com.arch.sns.core.domain.graph.StatsScope.Children, onClose = vm::closeStats)
+            PathStatsScreen(
+                state.graph, b, kids = scope == com.arch.sns.core.domain.graph.StatsScope.Children,
+                prefs = state.statsPrefs, onHide = vm::hideStatLine, onShow = vm::showStatLine, onClose = vm::closeStats,
+            )
         } ?: LaunchedEffect(id) { vm.closeStats() }
     }
 
@@ -255,14 +350,21 @@ internal fun GraphHostSheets(
             enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)),
             exit = slideOutVertically(tween(240)) { it / 3 } + fadeOut(tween(160)),
         ) {
-            // 엿보기에서 올린 전체면 뒤로 가기 → 절반(2026-11-19).
+            // 링크 이동으로 온 상세면 스택 한 단계(2026-11-19·20). 절반에서 올려 온 전체도 여기.
             BackHandler {
-                if (state.sheetFromPeek) vm.setSheetPage(false) else vm.closeSheet()
+                val top = state.navStack.lastOrNull()
+                val linkBack = top?.sheet != null &&
+                    (top.pathCur != state.pathCur || top.pathInst != state.pathInst || top.sheet != state.sheet)
+                when {
+                    linkBack -> vm.pathBack()
+                    else -> vm.closeSheet()
+                }
             }
             // 카메라 홀·상태바 뒤까지 종이색(2026-11-17).
             LightPageHost(color = Paper.white, zIndex = 24f) { detailBody() }
         }
         if (!detailPage) {
+            // 절반 시트. 위로 끌어 올리면 전체 페이지로(2026-11-23: 검색·목록 엿보기).
             val sheetState = rememberModalBottomSheetState(
                 skipPartiallyExpanded = false,
                 confirmValueChange = { next ->
@@ -278,24 +380,18 @@ internal fun GraphHostSheets(
                 containerColor = Paper.white,
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
                 scrimColor = Color.Black.copy(alpha = 0.25f),
-                // 절반=엿보기임을 드러냄(2026-11-19). 위로 올리면 Expanded → 전체 페이지.
                 dragHandle = {
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             Modifier
-                                .padding(bottom = 8.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(Paper.line)
                                 .padding(horizontal = 18.dp, vertical = 2.dp),
-                        )
-                        Text(
-                            "엿보기 · 위로 올리면 전체",
-                            color = Paper.sub,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
                         )
                     }
                 },
@@ -345,6 +441,7 @@ internal fun GraphHostSheets(
             askTime = vm::askTime,
             setPlanStatus = { vm.setPlanStatus(it) },
             setSubtitle = vm::setSubtitle,
+            setBody = vm::setBody,
             form = vm.form,
         )
         AnimatedVisibility(
@@ -379,6 +476,37 @@ internal fun GraphHostSheets(
             ) {
                 EditorContent(draft = draft, graph = state.graph, actions = editActions)
             }
+        }
+    }
+
+    // 시네마(2026-11-23): 현재 기록 아래 사진 테이프. 공유 멤버 하트·초대(2026-11-24).
+    if (state.pathCinema) {
+        val within = state.pathInstBlock
+        val frames = remember(state.graph, within?.id) {
+            com.arch.sns.core.domain.graph.RecordCinema.playlist(state.graph, within)
+        }
+        if (frames.isEmpty()) {
+            LaunchedEffect(Unit) { vm.closeCinema() }
+        } else {
+            val root = state.cinemaShareRoot
+            val share = root?.let { state.shares[it] }
+            val canHeart = share?.roleOf(state.myUid) != null
+            val canInvite = root != null && (share == null || share.isOwner(state.myUid))
+            PathCinema(
+                graph = state.graph,
+                frames = frames,
+                title = within?.title ?: "내 기록",
+                onClose = vm::closeCinema,
+                hearts = state.cinemaHearts,
+                canHeart = canHeart,
+                onToggleHeart = vm::toggleCinemaHeart,
+                canInvite = canInvite,
+                onInvite = vm::inviteCinemaShare,
+                keywordOf = { id -> state.graph.byId[id]?.keyword.orEmpty() },
+                writerName = { uid -> if (uid.isEmpty() || uid == state.myUid) author else state.people[uid]?.handle ?: "" },
+                onOpenRecord = { id, at -> vm.openCinemaRecord(id, at) },
+                startScene = state.cinemaStart,
+            )
         }
     }
 }

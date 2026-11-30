@@ -74,10 +74,12 @@ internal fun BoltButton(label: String, onClick: () -> Unit) {
     ) { Icon(GraphIcons.Bolt, contentDescription = null, tint = com.arch.sns.core.designsystem.ArchColors.starGold, modifier = Modifier.size(GraphIcons.toolSize(GraphIcons.Bolt).dp)) }
 }
 
-/** 처음 화면 머리: `sohyeon의 기록`, 아래 `기록 34  이번 주 13`. */
+/** 처음 화면 머리: `sohyeon의 기록`, 아래 `기록 34  이번 주 13`. 달력 보기면 `이번 달 21`(2026-11-24). */
 @Composable
 internal fun HomeHead(state: GraphUiState, author: String, modifier: Modifier) {
     val head = remember(state.graph) { RecordPath.head(state.graph, System.currentTimeMillis()) }
+    val month = state.pathCalendar
+    val thisMonth = remember(state.graph, month) { if (month) RecordPath.thisMonth(state.graph, System.currentTimeMillis()) else 0 }
     val name = author.removePrefix("@").ifBlank { "나" }
     Column(modifier) {
         Text("${name}의 기록", color = GraphColors.label, fontSize = 22.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -86,8 +88,8 @@ internal fun HomeHead(state: GraphUiState, author: String, modifier: Modifier) {
             buildAnnotatedString {
                 append("기록 ")
                 withStyle(SpanStyle(color = GraphColors.label, fontWeight = FontWeight.Bold)) { append(head.records.toString()) }
-                append("   이번 주 ")
-                withStyle(SpanStyle(color = GraphColors.label, fontWeight = FontWeight.Bold)) { append(head.thisWeek.toString()) }
+                append(if (month) "   이번 달 " else "   이번 주 ")
+                withStyle(SpanStyle(color = GraphColors.label, fontWeight = FontWeight.Bold)) { append((if (month) thisMonth else head.thisWeek).toString()) }
             },
             color = GraphColors.muted, fontSize = 11.5.sp,
         )

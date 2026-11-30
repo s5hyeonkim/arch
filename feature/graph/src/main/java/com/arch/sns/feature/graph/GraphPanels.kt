@@ -76,18 +76,26 @@ internal object Paper {
     val onKeyword get() = com.arch.sns.core.designsystem.ArchPaper.onKeyword
 }
 
-/** 상태·위험 색(2026-11-18, 화면마다 따로 있던 값을 한 곳으로). */
+/**
+ * 상태·위험 색(2026-11-18, 화면마다 따로 있던 값을 한 곳으로).
+ * 2026-11-23: 예정·보류·완료가 밤하늘·종이 위에서 서로 잘 구분되게.
+ * 완료는 강조 하늘색과 겹치지 않도록 초록([ArchColors.ok]).
+ */
 internal object StatusColors {
-    // 브랜드 결(2026-11-18): 예정은 별자리 큰 별 금빛(43°)과 구별되는 호박색(36°), 완료는 강조색 하늘색, 위험 빨강은 차분하게.
-    val planned = Color(0xFFD99A3E)
-    /** 종이 위 `예정` 글자(다크는 호박색 그대로). */
-    val plannedInk get() = if (com.arch.sns.core.designsystem.ArchPaper.dark) planned else Color(0xFF855714)
-    val held = Color(0xFFE57373)
-    /** 종이 위 `보류` 글자(다크는 밝은 빨강 그대로). */
-    val heldInk get() = if (com.arch.sns.core.designsystem.ArchPaper.dark) held else Color(0xFF9A3B3B)
-    /** 종이 위 상태 칩 바탕(옅게). */
-    fun soft(c: Color) = c.copy(alpha = if (com.arch.sns.core.designsystem.ArchPaper.dark) 0.18f else 0.14f)
-    val done = com.arch.sns.core.designsystem.ArchColors.accentGlow
+    /** 밤하늘·타임라인용 밝은 호박(예정). */
+    val planned = Color(0xFFF0B84A)
+    /** 종이 위 `예정` 글자(다크는 밝은 호박 그대로). */
+    val plannedInk get() = if (com.arch.sns.core.designsystem.ArchPaper.dark) planned else Color(0xFF7A4E08)
+    /** 보류: 예정 호박·완료 초록과 떨어진 장미색. */
+    val held = Color(0xFFF27878)
+    /** 종이 위 `보류` 글자(다크는 밝은 장미 그대로). */
+    val heldInk get() = if (com.arch.sns.core.designsystem.ArchPaper.dark) held else Color(0xFF9A2E2E)
+    /** 완료: 브랜드 성공 초록(하늘색 강조와 구별). */
+    val done = com.arch.sns.core.designsystem.ArchColors.ok
+    /** 종이 위 `완료` 글자(다크는 초록 그대로). */
+    val doneInk get() = if (com.arch.sns.core.designsystem.ArchPaper.dark) done else Color(0xFF1A6B48)
+    /** 상태 칩·pill 옅은 바탕(대비를 위해 이전보다 진하게). */
+    fun soft(c: Color) = c.copy(alpha = if (com.arch.sns.core.designsystem.ArchPaper.dark) 0.28f else 0.20f)
     /** 밤하늘·검은 바탕 위 위험(삭제, 실패). 흰 바탕은 [Paper.error]. */
     val dangerOnDark = com.arch.sns.core.designsystem.ArchPaperDark.error
 }
@@ -228,6 +236,8 @@ internal data class EditActions(
     val setPlanStatus: (com.arch.sns.core.domain.graph.PlanStatus) -> Unit,
     val setSubtitle: (String) -> Unit,
     val form: RecordForm,
+    /** 본문(2026-11-30). */
+    val setBody: (String) -> Unit = {},
 )
 
 /**
@@ -267,24 +277,8 @@ internal fun EditorContent(
             )
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            // 언제·상태(2026-11-16): 고치는 일은 편집에 모은다. 새 기록도 상태를 고른다.
+            // 상태(2026-11-16). 기간은 양식 안 장소 아래로 옮김(2026-11-30).
             val saved = graph.byId[draft.blockId]
-            if (!draft.isNew && saved != null) {
-                val at = java.time.Instant.ofEpochMilli(saved.createdAt).atZone(java.time.ZoneId.systemDefault())
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp)).background(Paper.white)
-                        .border(1.dp, Paper.line, RoundedCornerShape(12.dp))
-                        .clickable { actions.askTime(draft.blockId) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(GraphIcons.Calendar, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("언제", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("%02d.%02d.%02d %02d:%02d".format(at.year % 100, at.monthValue, at.dayOfMonth, at.hour, at.minute), color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("  ›", color = Paper.sub, fontSize = 14.sp)
-                }
-            }
             PlanStatusRow(draft.planStatus, draft.subtitle, actions.setPlanStatus, actions.setSubtitle)
             RecordFormCard(
                 RecordFormState(
@@ -294,7 +288,12 @@ internal fun EditorContent(
                     askRetypeKind = draft.askRetypeKind,
                 ),
                 actions.form,
+                period = if (!draft.isNew && saved != null) ({
+                    PeriodLine(com.arch.sns.core.domain.graph.RecordTimeline.periodLabel(saved.createdAt, saved.endAt)) { actions.askTime(draft.blockId) }
+                }) else null,
             )
+            Spacer(Modifier.height(12.dp))
+            RecordBodyField(draft.body, actions.setBody)
         }
     }
 }
@@ -375,7 +374,7 @@ internal fun RecordLine(
                         Modifier.size(28.dp).clip(CircleShape).combinedClickable(
                             onClickLabel = "이 기록 보기",
                             onLongClickLabel = "언제 바꾸기",
-                            onLongClick = { onEditTime(b.id) },
+                            onLongClick = withBuzz { onEditTime(b.id) },
                             onClick = { if (!cur) onOpen(b.id) },
                         ),
                         contentAlignment = Alignment.Center,

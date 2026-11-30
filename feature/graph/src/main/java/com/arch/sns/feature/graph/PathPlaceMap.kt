@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,7 +39,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.domain.graph.PlaceAreas
 import com.arch.sns.core.domain.graph.RecordPath
 
@@ -56,7 +58,8 @@ internal fun PathPlaceMap(
 ) {
     val spots = remember(groups) { groups.mapNotNull { PlaceAreas.spotOf(it) } }
     val uri = LocalUriHandler.current
-    fun openMap(q: String) = runCatching { uri.openUri("https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")) }
+    // 한국 밖 좌표면 구글 지도로 찾기(2026-11-22).
+    fun openMap(q: String, at: Pair<Double, Double>? = null) = runCatching { uri.openUri(com.arch.sns.core.domain.graph.MapLinks.search(q, at)) }
     if (spots.isEmpty()) {
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
             head?.let { ViewHeadRow(it(0), Modifier.fillMaxWidth()) }
@@ -112,9 +115,9 @@ internal fun PathPlaceMap(
             ) {
                 // 머리: 순위(자주 간 동네), 동네 이름(누르면 카카오맵 검색), 위 단계, 오른쪽 기록 수.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (area.key != PlaceAreas.UNKNOWN) Text("$rank", color = if (rank <= 3) com.arch.sns.core.designsystem.ArchColors.accent else GraphColors.muted, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                    if (area.key != PlaceAreas.UNKNOWN) Text("$rank", color = if (rank <= 3) PathPaint.current.accentText else GraphColors.muted, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
                     Text(
-                        area.name, color = GraphColors.label, fontSize = 15.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        area.name, color = GraphColors.label, fontSize = 15.sp, fontFamily = com.arch.sns.core.designsystem.LocalArchSkin.current.titleFamily, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).combinedClickable(enabled = area.key != PlaceAreas.UNKNOWN, onClick = { openMap(area.key) })
                             .semantics { contentDescription = "${area.name} 지도에서 보기" },
                     )
@@ -125,10 +128,11 @@ internal fun PathPlaceMap(
                     Text("기록 ${area.visits}개", color = GraphColors.muted, fontSize = 11.5.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                // 지도 썸네일(2026-11-18): 랭킹 위에서부터 좌표 있는 곳 5개를 카카오 정적 지도 핀으로.
-                val pins = remember(ranked) { PlaceAreas.pins(ranked) }
+                // 지도 썸네일(2026-11-18): 랭킹 위에서부터 좌표 있는 곳 5개.
+                // 숫자 핀(2026-11-30): 핀 번호 = 아래 랭킹 번호.
+                val pins = remember(ranked) { PlaceAreas.numberedPins(ranked) }
                 if (pins.isNotEmpty()) {
-                    AreaMap(pins, onClick = { openMap(area.key) })
+                    AreaMap(pins, onClick = { openMap(area.key, pins.firstOrNull()?.second) })
                     Spacer(Modifier.height(8.dp))
                 }
                 if (ranked.isEmpty()) {
@@ -138,7 +142,7 @@ internal fun PathPlaceMap(
                 shown.forEachIndexed { i, r ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(onClick = { onItem(r.spot.group) }, onLongClick = { openMap(r.spot.mapQuery) })
+                            .combinedClickable(onClick = { onItem(r.spot.group) }, onLongClick = withBuzz { openMap(r.spot.mapQuery, r.spot.lngLat) })
                             .padding(vertical = 7.dp)
                             .semantics { contentDescription = "${i + 1}위 ${r.spot.group.latest.title} ${r.text}" },
                         verticalAlignment = Alignment.CenterVertically,
@@ -148,21 +152,53 @@ internal fun PathPlaceMap(
                             Text(r.spot.group.latest.title, color = GraphColors.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (r.spot.place != r.spot.group.latest.title) Text(r.spot.place, color = GraphColors.muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(r.text, color = GraphColors.label, fontSize = 13.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End)
+                        Text(r.text, color = GraphColors.label, fontSize = 13.sp, fontFamily = com.arch.sns.core.designsystem.LocalArchSkin.current.titleFamily, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End)
                     }
                 }
                 if (ranked.size > 5) {
                     Text(
-                        if (more) "접기" else "${ranked.size - 5}곳 더 보기", color = com.arch.sns.core.designsystem.ArchColors.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                        if (more) "접기" else "${ranked.size - 5}곳 더 보기", color = PathPaint.current.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp))
                             .combinedClickable(onClick = { open.value = if (more) open.value - area.key else open.value + area.key }).padding(vertical = 4.dp),
                     )
+                }
+                // 기준 값이 없는 기록(2026-11-30): 순위에서 빠진 것을 한 묶음으로, 처음엔 접어 둔다.
+                val missing = remember(area, ranked, metric) {
+                    if (metric.key == null) emptyList() else area.spots.filter { s -> ranked.none { it.spot == s } }
+                }
+                if (missing.isNotEmpty()) {
+                    val mk = "m:" + area.key
+                    val mOpen = mk in open.value
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Glass.copy(alpha = 0.05f))
+                            .combinedClickable(onClick = { open.value = if (mOpen) open.value - mk else open.value + mk })
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .semantics { contentDescription = "${metric.label} 없는 기록 ${missing.size}개, " + if (mOpen) "접기" else "펼치기" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${metric.label} 없는 기록 ${missing.size}개", color = GraphColors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(if (mOpen) "▴" else "▾", color = GraphColors.muted, fontSize = 11.sp)
+                    }
+                    if (mOpen) missing.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(onClick = { onItem(s.group) }, onLongClick = withBuzz { openMap(s.mapQuery, s.lngLat) })
+                                .padding(start = 22.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.group.latest.title, color = GraphColors.label.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (s.place != s.group.latest.title) Text(s.place, color = GraphColors.muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
         }
         if (!showAll && filtered.size > 8) item {
             Text(
-                "${level.label} ${filtered.size - 8}곳 더 보기", color = com.arch.sns.core.designsystem.ArchColors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                "${level.label} ${filtered.size - 8}곳 더 보기", color = PathPaint.current.accentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { showAll = true }).padding(vertical = 10.dp),
             )
@@ -185,40 +221,106 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
 /** 정적 지도 PNG를 이 앱이 켜져 있는 동안 기억(같은 핀 조합은 서버도 저장해 둠). */
 private object StaticMapCache {
     val images = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    /** 숫자 핀 자리(이미지 논리 px). 없으면 숫자 없는 지도. */
+    val pins = HashMap<String, List<Pair<Float, Float>>>()
     val failed = HashSet<String>()
 }
 
+private const val MapW = 640
+private const val MapH = 240
+
 /**
- * 동네 지도 썸네일(2026-11-18): 서버 staticMap(카카오 정적 지도, 핀 5개, 이름표 없음). 받는 동안 옅은 유리 칸,
- * 못 받으면(키 없음·무료량 초과) 칸을 접는다. 누르면 카카오맵에서 그 동네.
+ * 동네 지도 썸네일(2026-11-18, 숫자 핀 2026-11-30). 서버가 가운데·축척을 정해 **핀 없는** 지도와 핀 자리를 주면
+ * 그 자리에 랭킹 번호 핀(`1`~`5`)을 그린다. 숫자 핀을 못 받으면(예전 서버) 서버 핀 지도로.
+ * 받는 동안 옅은 유리 칸, 못 받으면(키 없음·무료량 초과) 칸을 접는다. 누르면 지도 앱에서 그 동네.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AreaMap(pins: List<Pair<Double, Double>>, onClick: () -> Unit) {
+internal fun AreaMap(
+    numbered: List<Pair<Int, Pair<Double, Double>>>,
+    onClick: () -> Unit,
+    /** 칸 높이(장소 보기 120, 시네마 끝 240, 2026-12-01). */
+    height: androidx.compose.ui.unit.Dp = 120.dp,
+) {
     val search = LocalGraphPlaceSearch.current
-    val key = remember(pins) { pins.joinToString(";") { "%.5f,%.5f".format(it.first, it.second) } }
+    val coords = remember(numbered) { numbered.map { it.second } }
+    val key = remember(coords) { coords.joinToString(";") { "%.5f,%.5f".format(it.first, it.second) } }
     var image by remember(key) { mutableStateOf(StaticMapCache.images[key]) }
+    var pins by remember(key) { mutableStateOf(StaticMapCache.pins[key]) }
     var gone by remember(key) { mutableStateOf(key in StaticMapCache.failed) }
     androidx.compose.runtime.LaunchedEffect(key) {
         if (image != null || gone) return@LaunchedEffect
-        val bytes = search.staticMap(pins, 640, 240)
+        val n = search.staticMapNumbered(coords, MapW, MapH)
+        val bytes = n?.png ?: search.staticMap(coords, MapW, MapH)
         val bmp = bytes?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
         if (bmp == null) { StaticMapCache.failed += key; gone = true }
-        else { val ib = bmp.asImageBitmap(); StaticMapCache.images[key] = ib; image = ib }
+        else {
+            val ib = bmp.asImageBitmap()
+            StaticMapCache.images[key] = ib
+            n?.pins?.let { StaticMapCache.pins[key] = it }
+            pins = n?.pins
+            image = ib
+        }
     }
     if (gone) return
     val shape = RoundedCornerShape(12.dp)
-    androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxWidth().height(120.dp).clip(shape).background(Glass.copy(alpha = 0.06f))
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().height(height).clip(shape).background(Glass.copy(alpha = 0.06f))
             .combinedClickable(onClick = onClick)
-            .semantics { contentDescription = "동네 지도, 상위 ${pins.size}곳" },
+            .semantics { contentDescription = "동네 지도, 상위 ${numbered.size}곳" + if (pins != null) ", 번호 핀" else "" },
     ) {
         image?.let {
             androidx.compose.foundation.Image(
                 it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(120.dp),
+                modifier = Modifier.fillMaxWidth().height(height),
             )
         }
+        val at = pins
+        if (image != null && at != null) {
+            // Crop과 같은 계산: 칸을 채우는 큰 쪽 배율, 가운데 맞춤.
+            val boxW = maxWidth.value
+            val boxH = maxHeight.value
+            val sc = maxOf(boxW / MapW, boxH / MapH)
+            val ox = (boxW - MapW * sc) / 2
+            val oy = (boxH - MapH * sc) / 2
+            // 뒤 순위부터 그려 1위가 맨 위에 오게.
+            numbered.indices.reversed().forEach { i ->
+                val p = at.getOrNull(i) ?: return@forEach
+                NumberPin(numbered[i].first, x = (ox + p.first * sc).dp, y = (oy + p.second * sc).dp)
+            }
+        }
+    }
+}
+
+private val PinD = 22.dp
+private val PinTail = 6.dp
+
+/** 번호 핀: 동그라미 안 숫자, 아래 꼬리 끝이 그 장소([x], [y]). 1위는 진한 하늘색, 나머지는 먹색. */
+@Composable
+private fun NumberPin(rank: Int, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp) {
+    val fill = if (rank == 1) com.arch.sns.core.designsystem.ArchColors.accentInk else Color(0xFF2A2C30)
+    androidx.compose.foundation.layout.Box(
+        Modifier.offset(x = x - PinD / 2, y = y - PinD - PinTail).size(width = PinD, height = PinD + PinTail),
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r = PinD.toPx() / 2
+            val tail = androidx.compose.ui.graphics.Path().apply {
+                moveTo(size.width / 2 - r * 0.45f, r * 1.6f)
+                lineTo(size.width / 2, size.height)
+                lineTo(size.width / 2 + r * 0.45f, r * 1.6f)
+                close()
+            }
+            drawPath(tail, fill)
+            drawCircle(Color.White, radius = r, center = androidx.compose.ui.geometry.Offset(size.width / 2, r))
+            drawCircle(fill, radius = r - 1.5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width / 2, r))
+        }
+        Text(
+            "$rank",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 3.dp),
+        )
     }
 }
 
@@ -259,9 +361,9 @@ private fun MetricDrop(metrics: List<PlaceAreas.Metric>, current: PlaceAreas.Met
 private fun SmallChip(label: String, on: Boolean, onClick: () -> Unit) {
     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Text(
-        label, color = if (on) com.arch.sns.core.designsystem.ArchColors.accent else GraphColors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        label, color = if (on) PathPaint.current.accentText else GraphColors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier.pressScale(src).clip(RoundedCornerShape(999.dp))
-            .border(1.dp, if (on) com.arch.sns.core.designsystem.ArchColors.accent.copy(alpha = 0.7f) else Glass.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+            .border(1.dp, if (on) PathPaint.current.accentText.copy(alpha = 0.7f) else Glass.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
             .pressClick(src, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }

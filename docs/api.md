@@ -76,14 +76,16 @@
 | `importBlocks` | 연결 화면 | CSV 가져오기(2026-11-13, 계층 열). 아래 | 아래 |
 | `inviteToShare` · `respondShare` · `cancelShareInvite` · `setShareRole` · `removeShareMember` · `leaveShare` · `endShare` | 연결 화면 | 공유 묶음(2026-11-13). 아래 | 아래 |
 | `renameRecord` | 연결 화면 | 종류·타이틀 바꾸기(2026-11-14). 입력 `{ blockId, keyword, title, all }`. all이면 같은 기록(쓴 사람·종류·타이틀·상위가 같은 것, 띄어쓰기·대소문자 무시) 모두. 종류가 바뀌면 새 종류 아카이브 번호를 오래된 것부터 다시 매기고, 이름 표는 가장 최근 기록, 링크한 글 요약도 고친다. 권한은 republishBlock과 같다. 500개 넘으면 `too_many`. 1분 20번·하루 300번. 돌려줌 `{ changed, keyword, title }` | |
+| `reviewShopSubmission` | 꾸미기 샵 | 토큰 신청 승인/거절(2026-11-23). 운영자만(`SHOP_OPS_UIDS`). 입력 `{ id, approve, rejectReason? }`. 승인 시 `shopListings` 생성·Storage `shop/public/{listingId}.jpg` 복사·submission `approved`. 거절 시 status·reason. 돌려줌 `{ ok, listingId? }` | `shop.ts` |
+| `reportShopListing` | 꾸미기 샵 | 승인 리스팅 신고(2026-11-23). 입력 `{ listingId, reason, note? }`. `reports`에 `target.kind=shopListing`, listing 삭제, submission `removed`. 본인 작품 신고 불가(`self`) | `shop.ts` |
 | `moveSameRecords` | 연결 화면 | 같은 기록 모두 옮기기(2026-11-16). 입력 `{ blockId, fromParentId }`: blockId는 republishBlock으로 상위를 이미 바꾼 기록, fromParentId는 바꾸기 전 상위(없었으면 null). 쓴 사람·종류·타이틀이 같고 상위가 fromParentId인 다른 기록의 상위 칸과 `parentId`를 blockId와 같게, 공유 묶음 안팎도 같이(밖으로 나가면 "멤버만"은 비공개). 순환이나 단계 한도에 걸리면 그 기록은 건너뛴다. 500개까지(`too_many`). 돌려줌 `{ moved, skipped }` | 고칠 권한은 republishBlock과 같다 |
 | `republishBlock` | 4, 10 | 블록 다시 발행(원자 보기의 편집) | 아래 |
 | `setBlockVisibility` | 4 | 블록 공개 바꾸기 | 4단계에서 |
 | `deleteBlock` | 4 | 블록 삭제와 연쇄. 이 블록을 상위로 둔 내 블록들의 상위 칸은 확인 안 됨(글자만)으로 바꾸고 `parentId`를 비움 | 4단계에서 |
 | `deleteGroup` | 연결 화면 | 묶음(상위·하위로 추가한 기록)의 내 기록 모두 삭제(2026-11-12). 입력 `{ coreId, preview?, subtree? }`, 묶음 안 어느 기록이든 맨 위로 올라가 전체. `subtree`(2026-11-16)면 올라가지 않고 coreId와 그 아래만(공유 묶음 주인이면 멤버 기록까지, 공유 자체는 맨 위를 지울 때만 없앰). 아래부터 기록마다 deleteBlock과 같은 정리(글에서 빼기, 이름 표, 버전, 사진, 삭제 요청). 50개씩 나눠 쓰고, 멈추면 다시 불러 남은 것만. 500개 넘으면 `too_many`. 묶음 이름도 지움. 돌려줌 `{ coreId, deleted, foreignLinkCount }` | 아래 |
 | `searchToken` | 6 검색 | 검색 엔진용 사용자별 토큰(1시간) | [search.md](search.md) |
-| `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. 키는 함수 비밀값 | 아래 |
-| `staticMap` | 장소 보기 (동네 카드 지도) | 카카오 "정적 지도"를 대신 받아 Storage `staticmaps/`에 저장, 같은 핀이면 저장본. 키는 `KAKAO_REST_KEY` | 아래 |
+| `searchPlace` | 2 작성 (장소 자료형) | 카카오 "키워드로 장소 검색"을 대신 부름. **첫 쪽에 결과가 없거나 카카오가 실패하면 구글 Places "Text Search (New)"로 한 번 더**(2026-11-22, 해외 등. 한국어 이름, 좌표 있으면 50km bias, 다음 쪽 없음). 구글 장소 id는 `g:` + id. 키는 함수 비밀값 `KAKAO_REST_KEY`·`GOOGLE_MAPS_KEY` | 아래 |
+| `staticMap` | 장소 보기 (동네 카드 지도) | 카카오 "정적 지도"를 대신 받아 Storage `staticmaps/`에 저장, 같은 핀이면 저장본. **핀이 하나라도 한국 밖이면 구글 Static Maps**(2026-11-22, 640까지). 키는 `KAKAO_REST_KEY`·`GOOGLE_MAPS_KEY` | 아래 |
 | `updateProfile` | 7 계정 | 이름·아이디·사진·소개 | 7단계에서 |
 | `requestAccountDeletion` | 7 | 계정 삭제 요청(30일 유예) | 7단계에서 |
 | `restoreAccount` | 7 | 30일 안에 삭제 요청 취소 | 7단계에서 |
@@ -133,6 +135,7 @@
 | 응답 | `{ key, png }`(png는 base64) |
 | 오류 | `static_map_invalid`, `static_map_rate_limited`(새로 받는 것만 1분 20번), `static_map_quota`(카카오 400·429: 하루 무료 1,000번 초과 등), `static_map_unavailable` |
 | 앱 | `PlaceSearch.staticMap`(서버 모드만, 그 밖에는 null) → 실패하면 썸네일 칸을 접는다. 켜져 있는 동안 메모리에 기억 |
+| 숫자 핀 (2026-11-30) | 요청에 `numbered: true`면 핀 없이 **가운데·축척만** 정한 지도를 받고(카카오 `center=x,y&level=L`, 구글 `center=lat,lng&zoom=z`), 응답에 `pins: [{x, y}]`(요청 크기 기준 이미지 논리 px, 왼쪽 위 0, `markers` 순서)를 더한다. 축척: 핀을 모두 담는 가장 자세한 단계(여백 좌우 28, 위 34, 아래 14px). 구글은 웹 메르카토르로 정확히, 카카오는 레벨 3 = 1m/px(한 단계마다 두 배, `KAKAO_M_PER_PX_L3`)로 계산. 열쇠 끝에 `|n`. 핀 하나 하나가 한국 안이면 카카오, 하나라도 밖이면 카드 전체를 구글 |
 
 ## searchPlace
 
@@ -340,6 +343,10 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 **하는 일.** 내 블록인지 보고 `recordedAt`(Timestamp)과 `updatedAt`을 적는다. 범위 밖이면 `invalid_block`(key `recordedAt`, problem `time_bad`). 돌려주는 값: `{ blockId, recordedAt }`.
 
+## setRecordedAt 기간 끝 (2026-11-30)
+
+`setRecordedAt`에 `end`(밀리초)를 함께 보내면 기간 끝 `recordedEnd`(Timestamp)도 적는다. `end`가 `null`·`0`이면 끝을 지운다(한때). `end`를 아예 보내지 않으면 끝은 그대로(예전 앱). 끝이 시작보다 앞서거나 시작 + 1년을 넘으면 `invalid_block`(key `recordedEnd`, problem `time_bad`). 돌려주는 값에 `recordedEnd`.
+
 ## setPlanStatus (2026-11-16)
 
 계획 상태만 바꾸기. 새 기록·편집의 상태 칩, 또는 하위 줄 상태 드롭. 요약은 [setSubtitle](#setsubtitle-2026-11-16).
@@ -362,6 +369,25 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 **하는 일.** 내 블록인지 보고 `subtitle`·`updatedAt`을 적고 예전 `planNote`는 지운다. 길거나 글자가 아니면 `invalid_block`(key `subtitle`, problem `subtitle_long`/`subtitle_bad`). 돌려주는 값: `{ blockId, subtitle }`.
 
+## setBody (2026-11-30)
+
+본문(기록마다 긴 글 하나) 바꾸기. 새 기록·편집의 `본문` 칸, 붙여넣기. 저장 칸 이름은 `body`. 새 기록은 createBlock 뒤에 따로 부른다(본문을 적었을 때만).
+
+| 입력 | 타입 | 설명 |
+| --- | --- | --- |
+| blockId | string | 내 블록 |
+| body | string | 본문(글자와 줄바꿈만, 5,000자). 빈 값이면 지움 |
+
+**하는 일.** 내 블록인지 보고 줄바꿈을 `\n`으로 맞추고, 빈 줄 셋 이상은 둘로, 앞뒤 공백을 지운 뒤 `body`·`updatedAt`을 적는다. 길거나 글자가 아니면 `invalid_block`(key `body`, problem `body_long`/`body_bad`). 돌려주는 값: `{ blockId, body }`.
+
+## setPublicLink (2026-12-01)
+
+주인만. 입력 `{ blockId, on: boolean, children: boolean }`. 켜면 블록 `publicLink {token, children, at}`와 `publicLinks/{token}`을 쓰고 `{ blockId, token, children, url }`, 끄면 둘 다 지우고 `token: null`. 오류: `unauthenticated`, `block_invalid`, `block_missing`, `not_owner`, `rate_limited`(분 20·하루 300).
+
+## publicRecord (2026-12-01, HTTP)
+
+호스팅 `/r/{token}/` rewrite. GET은 공개 페이지 HTML(명세 share.md `링크로 공개`), POST `/r/{token}/report/`(form `reason`, `note`)는 `reports`에 쓰고 같은 페이지에 `신고를 받았어요`. 없는·꺼진·가린 기록은 404 페이지. 앱이 부르지 않는다.
+
 ## 횟수 제한과 App Check (2026-11-12)
 
 모든 호출 함수는 `common.ts`의 `callable()`로 만든다. 리전(서울)과 App Check를 한곳에서 정한다.
@@ -377,7 +403,7 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 |---|---|---|
 | createBlock | 20 | 500 |
 | republishBlock · setBlockVisibility · setRecordedAt | 30 | 1,000 |
-| setPlanStatus · setSubtitle | 60 | 2,000 |
+| setPlanStatus · setSubtitle · setBody | 60 | 2,000 |
 | deleteBlock | 30 | 500 |
 | deleteGroup | 3 | 20 |
 | inviteToShare | 10 | 50 |

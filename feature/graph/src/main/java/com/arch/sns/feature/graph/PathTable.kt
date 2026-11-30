@@ -121,9 +121,16 @@ internal fun PathTable(
     ops.setOrder = { k, keys -> ops.order = ops.order + (k to keys); saveOrder(context, k, keys) }
     val hidden = ops.hidden
     val order = ops.order
-    val all = remember(groups, self?.instances?.map { it.id }, aggs, hidden, order) {
-        RecordTable.sheets(groups, self, aggs = aggs, backlinks = backlinks)
-            .map { s -> RecordTable.hideColumns(RecordTable.orderColumns(s, order[hideKey(s)].orEmpty()), hidden[hideKey(s)].orEmpty()) }
+    // 선택 열 거르기(2026-11-19): 열 머리를 눌러 옵션을 고르면 그 분류 표는 고른 옵션의 줄만(합계도 그 줄로).
+    val filters = ops.filters
+    val raw = remember(groups, self?.instances?.map { it.id }, aggs) { RecordTable.sheets(groups, self, aggs = aggs, backlinks = backlinks) }
+    ops.choiceCounts = remember(raw) { raw.associate { hideKey(it) to RecordTable.choiceCounts(it) } }
+    // 정렬(2026-11-19): 열 머리·타이틀 머리를 눌러 가나다·숫자·날짜 순. 거른 뒤에 세운다.
+    val sorts = ops.sorts
+    val all = remember(raw, groups, aggs, hidden, order, filters, sorts) {
+        val base = if (filters.isEmpty()) raw
+        else RecordTable.sheets(groups.filter { g -> RecordTable.passes(g.latest, filters["kw:" + g.latest.keyword]) }, self, aggs = aggs, backlinks = backlinks)
+        base.map { s -> RecordTable.sortRows(RecordTable.hideColumns(RecordTable.orderColumns(s, order[hideKey(s)].orEmpty()), hidden[hideKey(s)].orEmpty()), sorts[hideKey(s)]) }
     }
     // 맨 아래 줄의 칸을 누르면 그 항목만 합계 ↔ 평균.
     val toggle: (String, String, String) -> Unit = { keyword, column, now ->
@@ -147,6 +154,8 @@ internal fun PathTable(
         return
     }
     TableDialogs(ops)
+    // URL 칸 아이콘: 열기 전에 묻는다(2026-11-19, 상세·기록 화면과 같게).
+    UrlOpenDialog(ops.askUrl) { ops.askUrl = null }
     androidx.compose.runtime.CompositionLocalProvider(LocalOps provides ops) {
     // 두 손가락(2026-11-18): 벌리면 표 펼치기(전체 보기면 첫 분류 표를), 모으면 접기, 접힌 표에서 모으면 이전 화면으로.
     val pinchHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current

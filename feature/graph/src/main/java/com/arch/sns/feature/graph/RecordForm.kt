@@ -137,9 +137,11 @@ interface RecordForm {
     fun appendRow(row: EditRow) {}
     fun addLink()
     fun removeRow(i: Int)
+    /** 항목 순서 바꾸기(2026-11-30): [from] 줄을 [to] 줄 자리로. 둘 다 [EditDraft.rows] 번호. */
+    fun moveRow(from: Int, to: Int) {}
     fun pick(i: Int, id: String)
     fun unpick(i: Int, id: String)
-    /** 장소 자리에 장소를 고름(2026-11-11): 이름·주소 항목을 채운다. */
+    /** 장소 자리에 장소를 고름(2026-11-11): 주소 항목을 채운다. */
     fun setPlace(i: Int, value: EditRow)
     /** 기록 사진(2026-11-10): 고른 사진 더하기(3장까지), 빼기, 대표로. */
     fun addPhotos(locals: List<String>)

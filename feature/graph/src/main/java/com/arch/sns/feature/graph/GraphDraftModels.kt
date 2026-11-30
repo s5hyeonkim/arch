@@ -87,11 +87,15 @@ data class EditDraft(
     val initialPlanStatus: PlanStatus? = null,
     /** 편집을 열 때의 요약. */
     val initialSubtitle: String = "",
+    /** 본문(2026-11-30). 글자와 줄바꿈만. */
+    val body: String = "",
+    /** 편집을 열 때의 본문. */
+    val initialBody: String = "",
 ) {
     val dirty: Boolean get() =
         initial == null || initial.first != title || initial.second != rows || photoPaths != initialPhotos ||
             (initialPlanStatus != null && planStatus != initialPlanStatus) ||
-            subtitle != initialSubtitle
+            subtitle != initialSubtitle || body != initialBody
     val photoPaths: List<String> get() = photos.mapNotNull { it.path }
 
     /** 저장을 막는 사진 문제(올리는 중, 실패). 없으면 null. */
@@ -120,8 +124,8 @@ internal fun withPlaceSlot(rows: List<EditRow>): List<EditRow> {
 }
 
 /**
- * 장소를 고르면 항목의 "이름"과 "주소"를 채운다(2026-11-11). 같은 키 항목이 있으면 값만 바꾸고(텍스트로),
- * 없으면 빈 항목 줄을 먼저 쓰고, 그것도 없으면 새 줄을 더한다.
+ * 장소를 고르면 항목의 "주소"만 채운다(2026-11-11, 2026-11-24: "이름"은 안 넣음 — 타이틀·장소 칸으로 충분).
+ * 같은 키 항목이 있으면 값만 바꾸고(텍스트로), 없으면 빈 항목 줄을 먼저 쓰고, 그것도 없으면 새 줄을 더한다.
  */
 internal fun fillFromPlace(rows: List<EditRow>, i: Int, slot: EditRow): List<EditRow> {
     var out = rows.mapIndexed { j, r -> if (j == i) slot else r }
@@ -137,7 +141,6 @@ internal fun fillFromPlace(rows: List<EditRow>, i: Int, slot: EditRow): List<Edi
             }
         }
     }
-    upsert("이름", (p["name"] as? String).orEmpty())
     upsert("주소", (p["address"] as? String).orEmpty())
     return out
 }

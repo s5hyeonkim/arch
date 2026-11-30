@@ -124,7 +124,8 @@ export function placeValue(value: unknown): Record<string, unknown> | null {
   const name = typeof v.name === "string" ? v.name.trim().slice(0, 100) : "";
   if (!name) return null;
   const out: Record<string, unknown> = { name };
-  if (typeof v.kakaoId === "string" && /^\d{1,20}$/.test(v.kakaoId)) out.kakaoId = v.kakaoId;
+  // 카카오 숫자 id, 또는 구글 장소 `g:` + id(2026-11-22).
+  if (typeof v.kakaoId === "string" && (/^\d{1,20}$/.test(v.kakaoId) || /^g:[A-Za-z0-9_-]{1,300}$/.test(v.kakaoId))) out.kakaoId = v.kakaoId;
   if (typeof v.address === "string") out.address = v.address.slice(0, 200);
   if (typeof v.area === "string") out.area = v.area.slice(0, 100);
   if (typeof v.category === "string") out.category = v.category.slice(0, 100);

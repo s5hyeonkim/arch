@@ -8,9 +8,12 @@ import androidx.compose.ui.unit.dp
 
 /** 연결 화면 아이콘(24 격자 경로). material-icons-core에 없는 것들. */
 object GraphIcons {
-    private fun icon(name: String, d: String): ImageVector =
+    private fun icon(name: String, d: String, evenOdd: Boolean = false): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-            .addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))
+            .addPath(
+                PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black),
+                pathFillType = if (evenOdd) androidx.compose.ui.graphics.PathFillType.EvenOdd else androidx.compose.ui.graphics.PathFillType.NonZero,
+            )
             .build()
 
     val Back = icon("back", "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z")
@@ -79,6 +82,17 @@ object GraphIcons {
     val Home = icon("home", "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z")
     /** 링크(2026-11-17, 표·타임라인의 링크 칸). Material "link". */
     val Link = icon("link", "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z")
+    /** URL 호스트 아이콘(2026-11-20): Instagram · YouTube · 그 밖은 [Link]. */
+    val Instagram = icon(
+        "instagram",
+        "M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm5 4.2A4.8 4.8 0 1 0 12 16.8 4.8 4.8 0 0 0 12 6.2zm0 1.8a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm5.35-2.55a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3z",
+    )
+    val YouTube = icon(
+        "youtube",
+        "M23 12.2c0-1.7-.2-3-.4-3.7-.2-.8-.8-1.4-1.6-1.6C19.4 6.5 12 6.5 12 6.5s-7.4 0-9 .4c-.8.2-1.4.8-1.6 1.6C1.2 9.2 1 10.5 1 12.2s.2 3 .4 3.7c.2.8.8 1.4 1.6 1.6 1.6.4 9 .4 9 .4s7.4 0 9-.4c.8-.2 1.4-.8 1.6-1.6.2-.7.4-2 .4-3.7zM10 15.5v-6.6l5.7 3.3-5.7 3.3z",
+        // 한 색으로 칠해도 재생 삼각형이 뚫려 보이게(2026-11-22). 같은 방향 경로라 NonZero면 꽉 찬 네모가 됐다.
+        evenOdd = true,
+    )
     /** 타임라인으로 보기(2026-11-17): 세로 선 위 점 셋과 옆 줄. */
     val Timeline = icon("timeline", "M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5.25 6h1.5v12h-1.5zM10 4h10v2H10zm0 7h10v2H10zm0 7h10v2H10z")
     /** 표로 보기(2026-11-17, 길 찾기). Material "grid_on". */
@@ -87,8 +101,19 @@ object GraphIcons {
     val Map = icon("map", "M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z")
     /** 꾹 위·아래 힌트(2026-11-17). Material "keyboard_arrow_up" / "keyboard_arrow_down". */
     /** 열 왼쪽·오른쪽으로(2026-11-19). */
+    /** 스킨 설정(2026-11-30, 팔레트). */
+    val Palette = icon("palette", "M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z")
+    /** 거르기(2026-11-19). */
+    /** 신고 깃발(2026-11-30). */
+    val Flag = icon("flag", "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z")
+    /** 본문(줄글) 배지(2026-11-30). */
+    val Notes = icon("notes", "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z")
+    val Filter = icon("filter", "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z")
     val ChevronLeft = icon("chevron_left", "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z")
     val ChevronRight = icon("chevron_right", "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z")
     val ArrowUp = icon("arrow_up", "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z")
     val ArrowDown = icon("arrow_down", "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z")
+    /** 기록 복사·붙여넣기(2026-11-24). Material content_copy / content_paste. */
+    val Copy = icon("copy", "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z")
+    val Paste = icon("paste", "M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z")
 }

@@ -213,7 +213,7 @@ object CsvImport {
         return CsvField(key, "text")
     }
 
-    /** 칸 글자를 서버 값으로. 빈 칸이면 [Empty], 맞지 않으면 [Bad]. */
+    /** 칸 글자를 서버 값으로. 빈 칸이면 [Empty](그 항목 생략), 맞지 않으면 [Bad]. */
     fun value(f: CsvField, raw: String): Any? {
         val v = raw.trim()
         if (v.isEmpty()) return Empty
@@ -349,15 +349,32 @@ object CsvImport {
 
     private fun sameTitle(t: String) = ConnectionGraph.normalize(t)
 
+    /** UTC 그날 0시. 서버 [pickExisting]과 같게 줄 언제·회차를 같은 날로 맞춘다. */
+    private fun dayKey(ms: Long): Long {
+        val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        return d.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    /** 같은 자리 회차 중 상위(2026-11-20): 줄 언제와 같은 날 → 그 시각 이하 최근 → 전체 최근. */
+    private fun pickExisting(cands: List<GraphBlock>, at: Long?): GraphBlock? {
+        if (cands.isEmpty()) return null
+        fun latest(list: List<GraphBlock>) = list.maxBy { it.createdAt }
+        if (at == null) return latest(cands)
+        val day = dayKey(at)
+        val same = cands.filter { dayKey(it.createdAt) == day }
+        if (same.isNotEmpty()) return latest(same)
+        val before = cands.filter { it.createdAt <= at }
+        if (before.isNotEmpty()) return latest(before)
+        return latest(cands)
+    }
+
     /** 미리보기: 서버와 같은 규칙으로 새로 생길 기록, 다시 쓸 기록, 같은 기록으로 추가할 기록을 센다. */
     fun preview(sheet: CsvSheet, mine: List<GraphBlock>): CsvPreview {
         fun key(parent: String?, k: String, t: String) = "${parent.orEmpty()}|$k|${sameTitle(t)}"
-        val hasChildren = mine.mapNotNull { it.parentId }.toSet()
-        val existing = HashMap<String, GraphBlock>()
+        val existingByKey = HashMap<String, MutableList<GraphBlock>>()
         for (b in mine) {
             val k = key(b.parentId, b.keyword, b.title)
-            val cur = existing[k]
-            if (cur == null || (cur.id !in hasChildren && b.id in hasChildren)) existing[k] = b
+            existingByKey.getOrPut(k) { mutableListOf() }.add(b)
         }
         val planned = HashMap<String, String>()
         val leaves = HashMap<String, String>()
@@ -379,7 +396,7 @@ object CsvImport {
                 var fresh = false
                 if (!leaf) {
                     val p = planned[k] ?: leaves[k]
-                    val found = if (p == null) existing[k] else null
+                    val found = if (p == null) pickExisting(existingByKey[k].orEmpty(), r.at) else null
                     ref = when {
                         p != null -> p
                         found != null -> { reused += found.id; found.id }
@@ -387,9 +404,9 @@ object CsvImport {
                     }
                     planned[k] = ref
                 } else {
-                    if (k in leaves || k in planned || k in existing) merged++
+                    if (k in leaves || k in planned || (existingByKey[k]?.isNotEmpty() == true)) merged++
                     created++
-                    fresh = k !in leaves && k !in planned && k !in existing
+                    fresh = k !in leaves && k !in planned && existingByKey[k].isNullOrEmpty()
                     ref = leaves.getOrPut(k) { "new:$k" }
                 }
                 val lineKey = k
@@ -410,11 +427,11 @@ object CsvImport {
         return CsvPreview(created, reused.size, merged, roots.flatMap { walk(it) })
     }
 
-    /** 안내 페이지의 예시 CSV. */
+    /** 안내 페이지의 예시 CSV. 캐스크·피트는 단일 선택(셀 값으로 옵션 수집). */
     val SAMPLE: String = Csv.write(
         listOf(
-            listOf("@위스키", "@계열", "@지역", "@증류소", "@위스키명", "캐스크", "NCF:체크", "ABV:백분율", "숙성년수:숫자", "Peated", "보유여부:체크", "날짜"),
-            listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 10년", "버번", "아니요", "40", "10", "약피트", "네", "2026-03-04"),
+            listOf("@위스키", "@계열", "@지역", "@증류소", "@위스키명", "캐스크:단일 선택", "NCF:체크", "ABV:백분율", "숙성년수:숫자", "피트:단일 선택", "보유여부:체크", "날짜"),
+            listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 10년", "버번", "아니요", "40", "10", "약피트", "네", "2026/03/04"),
             listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 쿼터캐스크", "버번", "네", "48", "", "피트", "아니요", ""),
             listOf("싱글몰트", "스카치", "스페이사이드", "글렌파클라스", "글렌파클라스 12년", "셰리", "아니요", "43", "12", "논피트", "네", ""),
         ),
