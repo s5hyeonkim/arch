@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,7 +59,8 @@ internal fun MapSearch(
         if (q.isBlank()) emptyList()
         else RecordPath.search(graph, q, within = null).take(8)
     }
-    val shape = RoundedCornerShape(12.dp)
+    // 길 찾기 찾기와 같은 모양(2026-11-24): 종이색 바 50dp, 모서리 14, `×`. 결과 목록도 같은 종이 칸.
+    val shape = RoundedCornerShape(14.dp)
     val results: @Composable () -> Unit = {
         if (focused && hits.isNotEmpty()) HitList(hits, shape, Modifier.padding(top = if (atBottom) 0.dp else 6.dp, bottom = if (atBottom) 6.dp else 0.dp)) { id ->
             q = ""
@@ -69,38 +72,37 @@ internal fun MapSearch(
         if (atBottom) results()
         Row(
             Modifier
-                .shadow(8.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .fillMaxWidth()
+                .height(50.dp)
+                .shadow(8.dp, shape)
                 .clip(shape)
-                .background(ArchColors.panel)
-                .border(1.dp, ArchColors.starFaint, shape)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .background(Paper.bg)
+                .padding(start = 14.dp, end = 6.dp)
                 .semantics { contentDescription = "전체 지도에서 찾기" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(GraphIcons.Search, contentDescription = null, tint = GraphColors.label.copy(alpha = 0.7f), modifier = Modifier.size(16.dp).padding(end = 6.dp))
+            Icon(GraphIcons.Search, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(18.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
             BasicTextField(
                 value = q,
                 onValueChange = { q = it },
                 singleLine = true,
-                textStyle = TextStyle(color = GraphColors.label, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                cursorBrush = SolidColor(Paper.accent),
+                textStyle = TextStyle(color = Ink, fontSize = 15.sp),
+                cursorBrush = SolidColor(Ink),
                 modifier = Modifier
                     .weight(1f)
                     .onFocusChanged { focused = it.isFocused },
                 decorationBox = { inner ->
-                    if (q.isEmpty()) Text("기록 찾기", color = GraphColors.muted, fontSize = 13.sp)
+                    if (q.isEmpty()) Text("기록 찾기", color = Paper.faint, fontSize = 15.sp)
                     inner()
                 },
             )
             if (q.isNotEmpty()) {
                 Text(
-                    "지우기",
-                    color = GraphColors.muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { q = "" }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    "×", color = Paper.sub, fontSize = 17.sp,
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { q = "" }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .semantics { contentDescription = "지우기" },
                 )
             }
         }
@@ -114,10 +116,9 @@ private fun HitList(hits: List<RecordPath.Group>, shape: androidx.compose.ui.gra
                 modifier
                     .fillMaxWidth()
                     .heightIn(max = 240.dp)
-                    .shadow(12.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .shadow(12.dp, shape)
                     .clip(shape)
-                    .background(ArchColors.panelSolid)
-                    .border(1.dp, ArchColors.starFaint, shape)
+                    .background(Paper.bg)
                     .verticalScroll(rememberScrollState()),
             ) {
                 hits.forEach { g ->
@@ -130,16 +131,16 @@ private fun HitList(hits: List<RecordPath.Group>, shape: androidx.compose.ui.gra
                     ) {
                         Text(
                             b.title.ifBlank { "제목 없음" },
-                            color = GraphColors.label,
-                            fontSize = 13.sp,
+                            color = Ink,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             "@${b.keyword}",
-                            color = GraphColors.muted,
-                            fontSize = 11.sp,
+                            color = Paper.sub,
+                            fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

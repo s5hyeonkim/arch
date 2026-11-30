@@ -20,7 +20,8 @@ class CsvSheetTest {
         val sheet = CsvImport.read(CsvImport.SAMPLE, zone = seoul)
         assertEquals(null, sheet.error)
         assertEquals(listOf("위스키", "계열", "지역", "증류소", "위스키명"), sheet.levels)
-        assertEquals(listOf("text", "check", "percent", "number", "text", "check"), sheet.fields.map { it.kind })
+        assertEquals(listOf("choice", "check", "percent", "number", "choice", "check"), sheet.fields.map { it.kind })
+        assertEquals(listOf(listOf("버번", "셰리"), emptyList(), emptyList(), emptyList(), listOf("약피트", "피트", "논피트"), emptyList()), sheet.fields.map { it.options })
         assertEquals(3, sheet.goodRows.size)
         val req = CsvImport.requests(sheet).single().first
         @Suppress("UNCHECKED_CAST")
@@ -28,6 +29,16 @@ class CsvSheetTest {
         assertEquals(listOf("싱글몰트", "스카치", "아일라", "라프로익", "라프로익 10년"), first["path"])
         assertEquals(listOf("버번", false, 40.0, 10.0, "약피트", true), first["values"])
         assertEquals(java.time.LocalDate.of(2026, 3, 4).atStartOfDay(seoul).toInstant().toEpochMilli(), first["at"])
+    }
+
+    @Test
+    fun emptyCellOmitsFieldIncludingCheck() {
+        assertEquals(CsvImport.Empty, CsvImport.value(CsvField("a", "check"), ""))
+        assertEquals(CsvImport.Empty, CsvImport.value(CsvField("a", "text"), ""))
+        val sheet = CsvImport.read("@시음,NCF:체크,메모\na,,메모값")
+        @Suppress("UNCHECKED_CAST")
+        val values = (CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>)[0]["values"] as List<*>
+        assertEquals(listOf(null, "메모값"), values)
     }
 
     @Test

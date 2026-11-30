@@ -338,22 +338,28 @@ private fun CsvGuide(onBundled: (String) -> Unit) {
         Spacer(Modifier.height(6.dp))
         Column(Modifier.horizontalScroll(rememberScrollState())) {
             listOf(
-                "@위스키,@계열,@지역,@증류소,@위스키명,NCF:체크,ABV:백분율,숙성년수",
-                "싱글몰트,스카치,아일라,라프로익,라프로익 10년,아니요,40,10",
-                "싱글몰트,스카치,아일라,라프로익,쿼터캐스크,네,48,",
-                "싱글몰트,스카치,스페이사이드,글렌파클라스,12년,아니요,43,12",
+                "@위스키,@계열,@지역,@증류소,@위스키명,캐스크:단일 선택,NCF:체크,ABV:백분율,피트:단일 선택",
+                "싱글몰트,스카치,아일라,라프로익,라프로익 10년,버번,아니요,40,약피트",
+                "싱글몰트,스카치,아일라,라프로익,쿼터캐스크,버번,네,48,피트",
+                "싱글몰트,스카치,스페이사이드,글렌파클라스,12년,셰리,아니요,43,논피트",
             ).forEachIndexed { i, line ->
                 Text(line, color = if (i == 0) Paper.accentInk else Paper.ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace, softWrap = false)
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("→ @위스키 싱글몰트 › @계열 스카치 › @지역 아일라 › @증류소 라프로익 › @위스키명 라프로익 10년 (#NCF ☐ #ABV 40% #숙성년수 10)", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
+        Text("→ @위스키 싱글몰트 › @계열 스카치 › @지역 아일라 › @증류소 라프로익 › @위스키명 라프로익 10년 (#캐스크 버번 #NCF ☐ #ABV 40% #피트 약피트)", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+    Card {
+        Text("자료형 예시", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text("열 이름 뒤에 `:자료형`을 붙이거나, 미리보기 칩에서 고르세요. 없으면 값으로 짐작해요(단일·다중 선택은 짐작 안 함).", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(8.dp))
+        KindExampleTable()
     }
     Card {
         GuideRow("@분류 열", "왼쪽이 상위, 오른쪽이 하위. 칸 값이 그 기록의 타이틀")
         GuideRow("항목 열", "@ 없는 열. 맨 오른쪽 계층 기록에 들어가요")
-        GuideRow("자료형", "열 이름 뒤에 :체크 :리스트 :단일 선택 :다중 선택 :점수(5) :통화(원). 미리보기에서 바꾸고, 다중 선택은 a; b 값을 옵션으로 모아요")
-        GuideRow("날짜 열", "이름이 '날짜'인 열은 언제(2026-11-12)")
+        GuideRow("날짜 열", "이름이 '날짜'인 열은 언제(2026/11/12). 항목의 날짜·기간도 / 로 적어요")
         GuideRow("이미 있으면", "같은 상위 아래 같은 분류·타이틀이면 그 기록을 써요. 맨 아래 기록은 같은 기록으로 추가돼요")
         GuideRow("빈 칸", "@분류 칸이 비면 그 단계를 건너뛰어요. 항목 칸이 비면 그 항목만 빠져요")
         GuideRow("종류가 여럿", "맛집·숙박·명소처럼 같은 깊이면 @맛집,@숙박,@명소 열을 나누고, 줄마다 하나만 채워요", last = true)
@@ -362,6 +368,43 @@ private fun CsvGuide(onBundled: (String) -> Unit) {
         "엑셀은 'CSV UTF-8'로 저장하면 가장 좋아요(그냥 CSV도 읽어요). 사진과 기록 링크는 가져오지 않아요.",
         color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp,
     )
+}
+
+/** 안내: 자료형별 열 머리·칸 값 예(2026-11-20). */
+private val KIND_EXAMPLES = listOf(
+    Triple("텍스트", "메모:텍스트", "한 줄 메모"),
+    Triple("숫자", "숙성년수:숫자", "10"),
+    Triple("백분율", "ABV:백분율", "40 또는 40%"),
+    Triple("통화", "가격:통화(원)", "₩12,000 · 12000원"),
+    Triple("점수", "점수:점수(5)", "4 또는 4/5"),
+    Triple("체크", "재방문:체크", "네 · 아니요 · TRUE (빈 칸=생략)"),
+    Triple("날짜", "다녀온날:날짜", "2026/11/12"),
+    Triple("기간", "기간:날짜", "2025/04/03~2025/04/05"),
+    Triple("URL", "링크:URL", "https://…"),
+    Triple("리스트", "메뉴:리스트", "빈대떡; 막걸리"),
+    Triple("단일 선택", "캐스크:단일 선택", "버번"),
+    Triple("다중 선택", "테마:다중 선택", "궁궐; 정원"),
+)
+
+@Composable
+private fun KindExampleTable() {
+    val tableW = 72.dp + 128.dp + 240.dp
+    Column(Modifier.horizontalScroll(rememberScrollState()).width(tableW)) {
+        Row(Modifier.padding(bottom = 6.dp)) {
+            Text("자료형", color = Paper.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
+            Text("열 머리", color = Paper.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(128.dp))
+            Text("칸 값 예", color = Paper.sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(240.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+        KIND_EXAMPLES.forEachIndexed { i, (kind, header, sample) ->
+            Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(kind, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(72.dp))
+                Text(header, color = Paper.accentInk, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(128.dp))
+                Text(sample, color = Paper.ink, fontSize = 12.sp, modifier = Modifier.width(240.dp))
+            }
+            if (i < KIND_EXAMPLES.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line.copy(alpha = 0.7f)))
+        }
+    }
 }
 
 @Composable

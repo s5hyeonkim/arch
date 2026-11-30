@@ -50,15 +50,48 @@ object GraphWire {
             planStatus = PlanStatus.parse(data["planStatus"] as? String),
             // subtitle이 정식. 예전 planNote도 읽음.
             subtitle = RecordSubtitle.clean((data["subtitle"] as? String) ?: (data["planNote"] as? String)),
+            body = RecordBody.clean(data["body"] as? String),
         )
     }
 
     /**
      * 칸 목록만 바꾼 기록(2026-11-17, 표에서 고친 값을 서버보다 먼저 보여 줄 때). 링크·상위·글자 칸도 다시 읽는다.
+     * wire에 parent 칸이 있으면 그 대상을 쓰고(궤도 하위로 넣기, 2026-11-23), 없으면 기존 parentId를 유지한다.
      */
     fun withWire(b: GraphBlock, wire: List<Map<String, Any?>>): GraphBlock {
-        val p = block(b.id, mapOf("fields" to wire, "keyword" to b.keyword, "title" to b.title, "parentId" to b.parentId), b.createdAt, b.updatedAt, b.mine)
+        val parentField = wire.firstOrNull { kindOf(it) == "parent" }
+        val data = mutableMapOf<String, Any?>(
+            "fields" to wire,
+            "keyword" to b.keyword,
+            "title" to b.title,
+        )
+        if (parentField != null) {
+            (refsOf(parentField["value"]).firstOrNull()?.get("blockId") as? String)?.let { data["parentId"] = it }
+        } else {
+            b.parentId?.let { data["parentId"] = it }
+        }
+        val p = block(b.id, data, b.createdAt, b.updatedAt, b.mine)
         return b.copy(wire = p.wire, fields = p.fields, links = p.links, parentKey = p.parentKey ?: b.parentKey, parentId = p.parentId)
+    }
+
+    /**
+     * 상위만 바꾼 칸 목록(2026-11-23). [parent]가 null이면 상위 칸을 뺀다.
+     * 있던 parent 칸 이름·자리는 유지하고, 없으면 맨 앞에 상위 칸을 둔다.
+     */
+    fun withParent(b: GraphBlock, parent: GraphBlock?): List<Map<String, Any?>> {
+        val wire = b.wire.toMutableList()
+        val i = wire.indexOfFirst { kindOf(it) == "parent" }
+        val key = when {
+            i >= 0 -> (wire[i]["key"] as? String)?.takeIf { it.isNotBlank() }
+            else -> null
+        } ?: parent?.keyword?.takeIf { it.isNotBlank() } ?: "상위"
+        val field = parent?.let { parentField(key, it) }
+        when {
+            i >= 0 && field != null -> wire[i] = field
+            i >= 0 && field == null -> wire.removeAt(i)
+            i < 0 && field != null -> wire.add(0, field)
+        }
+        return wire
     }
 
     /** 기록 사진은 3장까지(2026-11-10). */

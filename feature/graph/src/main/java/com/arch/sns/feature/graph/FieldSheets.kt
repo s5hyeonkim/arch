@@ -83,6 +83,7 @@ import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.GraphWire
 import com.arch.sns.core.domain.graph.OptionColors
 import com.arch.sns.core.domain.graph.RecordPath
+import com.arch.sns.core.domain.graph.ReorderDrop
 import com.arch.sns.core.domain.graph.ScopeFields
 import kotlin.math.roundToInt
 
@@ -97,6 +98,9 @@ internal fun optionColor(hex: String): Color = hexColor(if (ArchPaper.dark) Opti
 /** 분류 색 → `#RRGGBB`. */
 private fun keywordHex(keyword: String): String =
     "#%06X".format(GraphColors.keyword(keyword.trim()).toArgb() and 0xFFFFFF)
+
+/** 밤하늘 화면(통계)용 옵션 색: 밝은 저장 색 그대로(어두운 바탕 위 파스텔). */
+internal fun skyOptionColor(hex: String): Color = hexColor(hex)
 
 private fun hexColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
 
@@ -474,15 +478,25 @@ internal fun FieldManagePage(block: GraphBlock, state: GraphUiState, vm: GraphVi
     var dragY by remember { mutableFloatStateOf(0f) }
     val rowPx = with(LocalDensity.current) { ROW_H.toPx() }
     val kids = graph.children[block.id].orEmpty()
+    val listScroll = rememberScrollState()
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable(onClick = vm::closeFields).semantics { contentDescription = "뒤로" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(GraphIcons.Back, contentDescription = null, tint = Paper.ink, modifier = Modifier.size(20.dp)) }
-            Text("자료형 관리", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(44.dp))
-        }
+        // 상단 바(2026-11-24): 상세와 같은 [PaperTopBar]. 가운데 `자료형 관리`, 오른쪽 편집·삭제. 목록을 내리면 그림자.
+        PaperTopBar(
+            tint = GraphColors.keyword(block.keyword),
+            title = "자료형 관리",
+            onBack = vm::closeFields,
+            scrolled = listScroll.value > 0,
+            centerTitle = true,
+            actions = {
+                if (state.canEdit(block)) {
+                    ToolIcon(GraphIcons.Edit, "편집", { vm.closeFields(); vm.startEdit(full = true, blockId = block.id) }, Paper.accentInk)
+                    ToolIcon(GraphIcons.Trash, "삭제", { vm.closeFields(); vm.askDelete(block.id) }, Paper.error)
+                } else {
+                    Spacer(Modifier.width(34.dp))
+                }
+            },
+        )
+        Spacer(Modifier.height(12.dp))
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "@${block.keyword}", color = Paper.onKeyword, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
@@ -492,24 +506,33 @@ internal fun FieldManagePage(block: GraphBlock, state: GraphUiState, vm: GraphVi
             if (kids.isNotEmpty()) Text("하위 기록 ${kids.size}개", color = Paper.faint, fontSize = 11.5.sp)
         }
         HorizontalDivider(color = Paper.line)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(listScroll).padding(horizontal = 16.dp)) {
             if (fields.isEmpty()) {
                 Text("아직 자료형이 없어요", color = Paper.sub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 20.dp))
             }
+            val dragFrom = fields.indexOfFirst { (it["key"] as? String) == dragKey }
+            val dragTo = if (dragFrom >= 0) ReorderDrop.indexByDelta(dragFrom, dragY, rowPx, fields.size) else -1
             fields.forEachIndexed { i, f ->
                 val key = f["key"] as? String ?: return@forEachIndexed
                 val moving = dragKey == key
+                val gap = if (dragFrom >= 0 && dragTo >= 0) ReorderDrop.gapSlots(dragFrom, dragTo, i) else 0
                 FieldLine(
                     field = f,
                     canUp = graph.ancestors(block).isNotEmpty(),
                     canDown = kids.isNotEmpty(),
                     modifier = Modifier
-                        .then(if (moving) Modifier.zIndex(1f).offset { IntOffset(0, dragY.roundToInt()) }.background(Paper.white) else Modifier),
+                        .then(
+                            when {
+                                moving -> Modifier.zIndex(1f).offset { IntOffset(0, dragY.roundToInt()) }.background(Paper.white)
+                                gap != 0 -> Modifier.offset { IntOffset(0, (gap * rowPx * 0.92f).roundToInt()) }
+                                else -> Modifier
+                            },
+                        ),
                     handle = Modifier.pointerInput(key, i, fields.size) {
                         detectDragGestures(
                             onDragStart = { dragKey = key; dragY = 0f },
                             onDragEnd = {
-                                val to = (i + (dragY / rowPx).roundToInt()).coerceIn(0, fields.size - 1)
+                                val to = ReorderDrop.indexByDelta(i, dragY, rowPx, fields.size)
                                 if (to != i) vm.reorderField(block.id, key, to)
                                 dragKey = null; dragY = 0f
                             },
@@ -897,3 +920,41 @@ internal fun ChoiceValueChips(def: Map<String, Any?>?, values: List<String>, sma
         ) { values.forEach { Chip(it) } }
     }
 }
+
+/** 리스트 값(2026-11-30). 칸에서 항목 하나하나. 앞뒤 공백 지우고 빈 것 뺌. */
+internal fun listItemsOf(field: Map<String, Any?>?): List<String> = when (val v = field?.get("value")) {
+    is List<*> -> v.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+    is String -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    else -> emptyList()
+}
+
+/**
+ * 리스트 값을 알약으로(2026-11-30). [small]이면 한 줄(표 칸·궤도 띠): 들어가는 만큼 두 개까지 + `+N`.
+ * [onSky]면 밤하늘·종이 길 찾기 화면 색(유리 바탕, 화면 글자색), 아니면 종이 시트 색.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun ListValuePills(values: List<String>, small: Boolean = false, onSky: Boolean = false) {
+    if (values.isEmpty()) return
+    val bg = if (onSky) Glass.copy(alpha = 0.14f) else Paper.chip
+    val fg = if (onSky) GraphColors.label else Paper.ink
+    val sub = if (onSky) GraphColors.muted else Paper.sub
+    @Composable
+    fun Pill(v: String) {
+        Text(
+            v, color = fg, fontSize = if (small) 12.sp else 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(bg)
+                .padding(horizontal = if (small) 8.dp else 10.dp, vertical = if (small) 2.dp else 4.dp),
+        )
+    }
+    if (small) {
+        val shown = values.take(2)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            shown.forEach { Box(Modifier.widthIn(max = 96.dp)) { Pill(it) } }
+            if (values.size > shown.size) Text("+${values.size - shown.size}", color = sub, fontSize = 11.5.sp, maxLines = 1)
+        }
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { values.forEach { Pill(it) } }
+    }
+}
+

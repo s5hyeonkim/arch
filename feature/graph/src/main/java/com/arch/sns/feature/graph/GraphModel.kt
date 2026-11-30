@@ -7,11 +7,12 @@ import com.arch.sns.core.domain.graph.GraphBlock
 
 /** 연결 화면 전용 색(디자인 시스템 "연결 화면" 토큰). 바탕·글자는 브랜드 색([ArchColors], 2026-11-12)과 같다. */
 object GraphColors {
-    val canvas = com.arch.sns.core.designsystem.ArchColors.sky
-    val canvasEdge = com.arch.sns.core.designsystem.ArchColors.skyEdge
-    val canvasGlow = com.arch.sns.core.designsystem.ArchColors.skyGlow
-    val label = com.arch.sns.core.designsystem.ArchColors.starlight
-    val muted = com.arch.sns.core.designsystem.ArchColors.mist
+    // 길 찾기 화면은 스킨에 따라 종이일 수 있다([PathPaint], 2026-11-30). 우주·원자 보기는 늘 밤하늘.
+    val canvas get() = if (PathPaint.current.paper) PathPaint.current.bgTop else com.arch.sns.core.designsystem.ArchColors.sky
+    val canvasEdge get() = if (PathPaint.current.paper) PathPaint.current.bgTop else com.arch.sns.core.designsystem.ArchColors.skyEdge
+    val canvasGlow get() = if (PathPaint.current.paper) PathPaint.current.bgBottom else com.arch.sns.core.designsystem.ArchColors.skyGlow
+    val label get() = PathPaint.current.label
+    val muted get() = PathPaint.current.muted
     val edge = com.arch.sns.core.designsystem.ArchColors.skyLine
     val fallback = com.arch.sns.core.designsystem.ArchColors.skyFallback
     /**
@@ -53,11 +54,14 @@ internal fun mapUrlOf(wire: List<Map<String, Any?>>): String? {
     val v = f?.get("value") as? Map<*, *>
     if (v == null) {
         val addr = wire.firstOrNull { (it["key"] as? String)?.trim() == "주소" }?.get("value") as? String
-        return addr?.takeIf { it.isNotBlank() }?.let { "https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(it.trim(), "UTF-8").replace("+", "%20") }
+        return addr?.takeIf { it.isNotBlank() }?.let { com.arch.sns.core.domain.graph.MapLinks.search(it) }
     }
-    (v["kakaoId"] as? String)?.takeIf { it.isNotBlank() }?.let { return "https://place.map.kakao.com/$it" }
+    // 카카오 id면 카카오 장소, `g:` 구글 id면 구글 지도(2026-11-22).
+    (v["kakaoId"] as? String)?.takeIf { it.isNotBlank() }?.let { return com.arch.sns.core.domain.graph.MapLinks.place(it, (v["name"] as? String).orEmpty()) }
     val q = ((v["address"] as? String)?.takeIf { it.isNotBlank() } ?: (v["name"] as? String))?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return "https://map.kakao.com/link/search/" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+    val x = (v["x"] as? Number)?.toDouble()
+    val y = (v["y"] as? Number)?.toDouble()
+    return com.arch.sns.core.domain.graph.MapLinks.search(q, if (x != null && y != null) x to y else null)
 }
 
 /** 바깥 궤도 종류. [Backlink]는 다른 기록이 이 기록을 가리키는 링크(2026-11-13, 점선·핵 쪽 화살표). */

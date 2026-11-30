@@ -86,8 +86,8 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
         dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(CircleShape).background(SheetLine)) },
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
-            // 머리(2026-11-19 사용자 문구): 멤버 초대하기 · 최상위 @분류 타이틀 · 설명 한 줄.
-            Text("멤버 초대하기", color = ArchColors.mist, fontSize = 12.sp)
+            // 머리: 주인은 초대 안내, 멤버는 목록·나가기(2026-11-23).
+            Text(if (isOwner) "멤버 초대하기" else "함께하는 멤버", color = ArchColors.mist, fontSize = 12.sp)
             val headKw = root?.keyword?.trim().orEmpty()
             val headTitle = root?.title?.trim().orEmpty().ifEmpty { name }
             Text(
@@ -101,7 +101,8 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "초대를 받은 멤버가 수락하면, 권한이 부여됩니다.",
+                if (isOwner) "초대를 받은 멤버가 수락하면, 권한이 부여됩니다."
+                else "멤버 목록이에요. 언제든 기록 모음에서 나갈 수 있어요.",
                 color = ArchColors.mist,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -110,6 +111,7 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
 
             // 초대 칸과 멤버 목록을 한 카드에(2026-11-19). 보내면 곧바로 목록에 `수락 대기 중`으로 뜬다.
             // ×: 대기 중이면 초대 취소, 멤버면 삭제(묻고). ×와 권한 바꾸기는 소유자만.
+            // 멤버 본인 줄: 나가기(2026-11-23).
             val handleOf = { uid: String -> state.people[uid]?.handle }
             val known = (share?.members?.keys.orEmpty() + share?.pending?.keys.orEmpty()).mapNotNull(handleOf).toSet()
             val waitingLocal = sentLocal.filter { (h, _) -> h !in known }
@@ -130,7 +132,18 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
                 SectionTitle("멤버 ${share?.memberCount ?: 1}" + if (pendingCount > 0) "   수락 대기 중 $pendingCount" else "")
                 if (share == null) {
                     // 아직 공유 전: 소유자(나)만.
-                    MemberRow(handle = handleOf(me) ?: "나", name = state.people[me]?.name.orEmpty(), role = ShareRole.OWNER, me = true, manage = false, busy = false, onRole = {}, onRemove = {})
+                    MemberRow(
+                        handle = handleOf(me) ?: "나",
+                        name = state.people[me]?.name.orEmpty(),
+                        role = ShareRole.OWNER,
+                        me = true,
+                        manage = false,
+                        canLeave = false,
+                        busy = false,
+                        onRole = {},
+                        onRemove = {},
+                        onLeave = {},
+                    )
                 } else {
                     val ordered = share.members.entries.sortedWith(compareBy({ it.value != ShareRole.OWNER }, { state.people[it.key]?.handle.orEmpty() }))
                     ordered.forEach { (uid, role) ->
@@ -140,9 +153,11 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
                             role = role,
                             me = uid == me,
                             manage = isOwner && uid != me && role != ShareRole.OWNER,
+                            canLeave = !isOwner && uid == me,
                             busy = state.shareBusy,
                             onRole = { actions.setRole(rootId, uid, it) },
                             onRemove = { confirm = "remove:$uid" },
+                            onLeave = { confirm = "leave" },
                         )
                     }
                     share.pending.forEach { (uid, role) ->
@@ -158,7 +173,8 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
                 val label = if (isOwner) "공유 끝내기" else "기록 모음에서 나가기"
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Danger.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable(enabled = !state.shareBusy) { confirm = if (isOwner) "end" else "leave" }.padding(vertical = 13.dp),
+                        .clickable(enabled = !state.shareBusy) { confirm = if (isOwner) "end" else "leave" }.padding(vertical = 13.dp)
+                        .semantics { contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) { Text(label, color = Danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             }
@@ -168,7 +184,7 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
     confirm?.let { c ->
         val (title, body, action) = when {
             c == "end" -> Triple("공유를 끝낼까요?", "멤버들의 화면에서 이 기록 모음이 사라져요. 멤버가 쓴 기록은 내 기록 모음에 남고, 멤버만 보던 기록은 비공개가 돼요.", "끝내기")
-            c == "leave" -> Triple("기록 모음에서 나갈까요?", "내가 쓴 기록은 그대로 남고, 멤버만 보던 기록은 비공개가 돼요. 다시 들어오려면 초대를 받아야 해요.", "나가기")
+            c == "leave" -> Triple("기록 모음에서 나갈까요?", "내가 쓴 기록이더라도 더이상 접근이 불가합니다. 다시 들어오려면 초대를 받아야해요.", "나가기")
             else -> Triple("@${state.people[c.removePrefix("remove:")]?.handle ?: ""} 님을 멤버에서 삭제할까요?", "그동안 쓴 기록은 그대로 남아요.", "삭제")
         }
         androidx.compose.material3.AlertDialog(
@@ -204,7 +220,18 @@ private fun Avatar(handle: String, dim: Boolean = false) {
 }
 
 @Composable
-private fun MemberRow(handle: String, name: String, role: String, me: Boolean, manage: Boolean, busy: Boolean, onRole: (String) -> Unit, onRemove: () -> Unit) {
+private fun MemberRow(
+    handle: String,
+    name: String,
+    role: String,
+    me: Boolean,
+    manage: Boolean,
+    canLeave: Boolean,
+    busy: Boolean,
+    onRole: (String) -> Unit,
+    onRemove: () -> Unit,
+    onLeave: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(handle)
@@ -216,9 +243,24 @@ private fun MemberRow(handle: String, name: String, role: String, me: Boolean, m
         Box {
             RoleChip(role, enabled = manage && !busy) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("편집 — 추가·자기 기록 고치기") }, onClick = { menu = false; if (role != ShareRole.EDITOR) onRole(ShareRole.EDITOR) })
+                DropdownMenuItem(text = { Text("편집 — 추가·묶음 안 고치기") }, onClick = { menu = false; if (role != ShareRole.EDITOR) onRole(ShareRole.EDITOR) })
                 DropdownMenuItem(text = { Text("보기 — 보기만") }, onClick = { menu = false; if (role != ShareRole.VIEWER) onRole(ShareRole.VIEWER) })
             }
+        }
+        if (canLeave) {
+            Text(
+                "나가기",
+                color = Danger,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .border(1.dp, Danger.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .clickable(enabled = !busy, onClick = onLeave)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .semantics { contentDescription = "기록 모음에서 나가기" },
+            )
         }
         if (manage) XButton("멤버 삭제", enabled = !busy, onClick = onRemove)
     }
@@ -273,7 +315,7 @@ private fun SmallButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 /** 권한 하나의 이름과 설명. 초대 줄에는 짧은 이름(편집/읽기)만. */
 private fun roleText(role: String): Pair<String, String> = when (role) {
-    ShareRole.EDITOR -> "편집" to "기록을 추가하고, 자기 기록을 고쳐요"
+    ShareRole.EDITOR -> "편집" to "기록을 추가하고, 묶음 안 기록을 고쳐요"
     else -> "읽기" to "보기만 해요"
 }
 

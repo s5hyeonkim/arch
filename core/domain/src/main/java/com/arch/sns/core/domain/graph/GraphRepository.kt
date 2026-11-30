@@ -62,14 +62,23 @@ interface GraphRepository {
      */
     suspend fun uploadPhoto(blockId: String, localPath: String): String? = localPath
 
+    /** 샵 토큰 미리보기. 반환 Storage 경로 `shop/{uid}/{id}.jpg`. */
+    suspend fun uploadShopPreview(localPath: String): String? = localPath
+
     /** 언제 바꾸기(2026-11-11, 회차 줄 점을 꾹 눌러). [at]은 밀리초. 바꾼 시각이 만든 시각 대신 쓰인다. */
     suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
+    /** 기간(2026-11-30): 시작 [at]과 끝 [end](null이면 한때, 끝 지움). */
+    suspend fun setPeriod(blockId: String, at: Long, end: Long?): GraphWriteResult = setRecordedAt(blockId, at)
 
     /** 계획 상태 바꾸기(2026-11-16, 하위 줄 꾹 메뉴). */
     suspend fun setPlanStatus(blockId: String, status: PlanStatus): GraphWriteResult = GraphWriteResult.Ok(blockId)
 
     /** 요약(타이틀 아래 짧은 정보). 빈 값이면 지움. 상태와 무관. 저장 칸 `subtitle`. */
     suspend fun setSubtitle(blockId: String, subtitle: String?): GraphWriteResult = GraphWriteResult.Ok(blockId)
+
+    /** 본문(2026-11-30). 빈 값이면 지움. 저장 칸 `body`. */
+    suspend fun setBody(blockId: String, body: String?): GraphWriteResult = GraphWriteResult.Ok(blockId)
 
     /** 내가 고른 종류 색(종류 → 차례 번호 0~9, [KeywordColors]). 고른 적 없는 종류는 없다(2026-11-10). */
     fun observeKeywordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
@@ -107,11 +116,68 @@ interface GraphRepository {
     /** 통계 설정 저장(문서 전체를 바꿔 쓴다). */
     suspend fun saveStatsPrefs(prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs) {}
 
+    /** 보기 공통 스킨(2026-11-23). `users/{uid}/settings/ui.skin`. */
+    fun observeUiSkin(): Flow<UiSkin> = flowOf(UiSkin.Default)
+
+    /** 스킨 id 저장(`default`·`diary`). */
+    suspend fun saveUiSkin(id: UiSkinId) {}
+
+    /** 꾸미기 샵 보유·적용(2026-11-23). `users/{uid}/settings/shop`. */
+    fun observeShop(): Flow<UiShop> = flowOf(UiShop.Default)
+
+    /** 무료 받기(유료·없는 id는 무시). */
+    suspend fun claimShopItem(id: String) {}
+
+    /** 보유(또는 무료 받기) 후 슬롯에 적용. 스킨 슬롯은 보유만. */
+    suspend fun applyShopSlot(id: String) {}
+
+    /** 승인된 토큰 리스팅(2026-11-23). */
+    fun observeShopListings(): Flow<List<ShopListing>> = flowOf(emptyList())
+
+    /** 내 토큰 신청. */
+    fun observeMyShopSubmissions(): Flow<List<ShopSubmission>> = flowOf(emptyList())
+
+    /** 운영자: pending 신청. */
+    fun observePendingShopSubmissions(): Flow<List<ShopSubmission>> = flowOf(emptyList())
+
+    /**
+     * 토큰 신청. [attestOk] false면 거부.
+     * 반환: 만든 id 또는 오류 이유.
+     */
+    suspend fun submitShopToken(
+        kind: ShopTokenKind,
+        title: String,
+        previewPath: String,
+        priceWon: Int,
+        attestOk: Boolean,
+    ): Result<String> = Result.failure(IllegalStateException("unsupported"))
+
+    /** 운영자 승인/거절. */
+    suspend fun reviewShopSubmission(id: String, approve: Boolean, rejectReason: String? = null): Result<Unit> =
+        Result.failure(IllegalStateException("unsupported"))
+
+    /** 샵 리스팅 신고(권리 침해 등). */
+    suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> =
+        Result.failure(IllegalStateException("unsupported"))
+
+    /** 운영자 uid 목록(앱에서 검토 UI 표시). 비면 검토 화면 숨김. */
+    fun shopOpsUids(): Set<String> = emptySet()
+
     /** 로그인한 사람 uid(공유 권한 판단, 2026-11-13). 기기 모드는 빈 글자. */
     val myUid: String get() = ""
 
     /** 내가 든 공유 묶음(주인인 것 포함). */
     fun observeShares(): Flow<List<ShareInfo>> = flowOf(emptyList())
+
+    /**
+     * 시네마 사진 하트(2026-11-24). [shareRootId] 묶음 멤버만.
+     * 값: 사진 경로 → [CinemaHearts.Stat]. 기기 모드는 메모리.
+     */
+    fun observeCinemaHearts(shareRootId: String): Flow<Map<String, CinemaHearts.Stat>> = flowOf(emptyMap())
+
+    /** 사진 하트 토글(인당 사진당 한 번). 멤버가 아니면 거절. */
+    suspend fun toggleCinemaHeart(shareRootId: String, photo: String): GraphWriteResult =
+        GraphWriteResult.Err("cinema_heart_unavailable")
 
     /** 공유 묶음에 든 **남의** 기록(내 기록은 [observeMine]에 있다). */
     fun observeShared(): Flow<List<GraphBlock>> = flowOf(emptyList())

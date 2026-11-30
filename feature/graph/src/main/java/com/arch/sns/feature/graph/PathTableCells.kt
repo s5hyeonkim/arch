@@ -80,6 +80,7 @@ internal fun HeadCell(
     if (ops != null && ops.renameCol == here) {
         HeadEditCell(
             maxOf(width, 270.dp), height, c.key, c.kind, kindEditable = c.kind in RecordTable.NEW_KINDS || c.kind == RecordTable.NEW_KIND, ring = ring,
+            otherKeys = sheet.columns.map { it.key }.filter { it != c.key },
             onDone = { t, k ->
                 val n = t.trim()
                 when {
@@ -99,12 +100,20 @@ internal fun HeadCell(
     }
     // 고칠 수 없는 열(남의 기록, 링크 열)도 꾹 → `열 숨기기`만(2026-11-19).
     var hideMenu by remember { mutableStateOf(false) }
+    // 머리 탭(2026-11-19): 정렬 메뉴, 선택 열이면 그 아래 거르기. 정렬 중이면 ↑↓, 거르는 중이면 거르기 기호.
+    val menuCol = ops != null && !sheet.self && c.kind !in setOf("block", RecordTable.BACK_KIND, RecordTable.NEW_KIND)
+    // 거르기 칩: 선택 열과 리스트 열(2026-11-30).
+    val choiceCol = menuCol && c.kind in RecordTable.filterKinds
+    var filterMenu by remember { mutableStateOf(false) }
+    val active = if (choiceCol) ops!!.filterOf(sheet)?.takeIf { it.key == c.key } else null
+    val sorted = if (menuCol) ops!!.sortOf(sheet)?.takeIf { it.key == c.key } else null
+    val tap: () -> Unit = if (menuCol) ({ filterMenu = true }) else ({})
     Box(
         Modifier.width(width).height(height).background(bg).border(0.5.dp, LocalGrid.current)
             .then(
                 when {
-                    can -> Modifier.combinedClickable(onClick = {}, onLongClick = { ops!!.renameCol = here })
-                    ops != null -> Modifier.combinedClickable(onClick = {}, onLongClick = { hideMenu = true })
+                    can -> Modifier.combinedClickable(onClick = tap, onLongClick = withBuzz { ops!!.renameCol = here })
+                    ops != null -> Modifier.combinedClickable(onClick = tap, onLongClick = withBuzz { hideMenu = true })
                     else -> Modifier
                 },
             )
@@ -112,17 +121,44 @@ internal fun HeadCell(
         contentAlignment = Alignment.CenterStart,
     ) {
         when (c.kind) {
-            // 링크 열은 고리 기호 + 이름, 들어오는 링크는 뒤에 흐린 `받음`.
+            // 링크 열: 고리 + 이름. 상대만 건 열(BACK)은 이름 비움(2026-11-23).
             "block", RecordTable.BACK_KIND -> Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Icon(GraphIcons.Link, contentDescription = null, tint = Paper.ink.copy(alpha = 0.75f), modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    c.key.removePrefix(RecordTable.BACK_MARK), color = LocalHeadInk.current, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (c.kind == RecordTable.BACK_KIND) Text(" 받은 링크", color = LocalHeadInk.current.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 1)
+                if (c.kind != RecordTable.BACK_KIND) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        c.key, color = LocalHeadInk.current, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
-            else -> HeadText(c.key)
+            // URL 열(2026-11-20): 머리도 고리 기호(자동 키 URL·URL2는 CSV·구분용).
+            "url" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Icon(GraphIcons.Link, contentDescription = null, tint = Paper.ink.copy(alpha = 0.75f), modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                HeadText(c.key)
+            }
+            else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f, fill = false)) { HeadText(c.key) }
+                if (sorted != null) Text(if (sorted.desc) " ↓" else " ↑", color = LocalHeadInk.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (active != null) {
+                    Spacer(Modifier.width(4.dp))
+                    androidx.compose.material3.Icon(GraphIcons.Filter, contentDescription = "필터링 중", tint = LocalHeadInk.current, modifier = Modifier.size(14.dp))
+                    Text(" ${active.values.size}", color = LocalHeadInk.current, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                } else if (choiceCol) Text(" ▾", color = LocalHeadInk.current.copy(alpha = 0.6f), fontSize = 10.5.sp)
+            }
+        }
+        // 머리 패널(2026-11-19 다시): 위 정렬 토글, 선택 열이면 아래 거르기 칩. 모두 바로 반영, 패널은 열린 채.
+        if (menuCol) {
+            HeadPanel(expanded = filterMenu, onDismiss = { filterMenu = false }) {
+                SortToggle(sheet, c.key, if (choiceCol) RecordTable.SortKind.Text else RecordTable.sortKind(c.kind), ops!!)
+                if (choiceCol) {
+                    val counts = ops.choiceCounts[hideKey(sheet)]?.get(c.key).orEmpty()
+                    val owner = sheet.rows.firstOrNull { r -> r.group.latest.wire.any { it["key"] == c.key } }?.group?.latest
+                    val def = owner?.let { com.arch.sns.core.domain.graph.ScopeFields.defFor(it, c.key) { id -> ops.blockOf(id) } }
+                    FilterChips(c.key, counts, def, active?.values.orEmpty()) { next -> ops.setFilter(sheet, if (next.isEmpty()) null else RecordTable.ChoiceFilter(c.key, next)) }
+                }
+            }
         }
         if (ops != null && !can) {
             androidx.compose.material3.DropdownMenu(expanded = hideMenu, onDismissRequest = { hideMenu = false }) {
@@ -146,7 +182,7 @@ internal fun HeadCell(
     }
 }
 
-/** 열 머리 고치기: 이름 칸 + 자료형 pill + 휴지통. 완료나 밖을 누르면 [onDone](받아들이면 true), 자료형을 고르는 동안은 기다린다. */
+/** 열 머리 고치기: 이름 칸 + 자료형 pill + 휴지통. 완료나 밖을 누르면 [onDone](받아들이면 true), 자료형을 고르는 동안은 기다린다. URL은 이름 칸 없이 자동 키. */
 @Composable
 internal fun HeadEditCell(
     width: Dp,
@@ -163,6 +199,8 @@ internal fun HeadEditCell(
     /** 열 왼쪽·오른쪽으로(2026-11-19). 끝이면 null(흐리게). */
     onLeft: (() -> Unit)? = null,
     onRight: (() -> Unit)? = null,
+    /** URL 자동 이름용: 이 열을 뺀 다른 열 이름. */
+    otherKeys: List<String> = emptyList(),
 ) {
     var tfv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(name0, androidx.compose.ui.text.TextRange(name0.length))) }
     var kind by remember { mutableStateOf(if (kind0 == RecordTable.NEW_KIND) "text" else kind0) }
@@ -172,30 +210,41 @@ internal fun HeadEditCell(
     var closed by remember { mutableStateOf(false) }
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    fun commit(): Boolean = onDone(if (kind == "url") tfv.text.ifBlank { com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(otherKeys) } else tfv.text, kind)
     Row(
         Modifier.width(width).height(height).background(TableBg).border(1.5.dp, if (wrong) Paper.error else ring).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicTextField(
-            value = tfv,
-            onValueChange = { tfv = it; wrong = false },
-            singleLine = true,
-            textStyle = TextStyle(color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-            cursorBrush = SolidColor(Paper.ink),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (!closed) { if (onDone(tfv.text, kind)) closed = true else wrong = true } }),
-            modifier = Modifier.weight(1f).focusRequester(fr)
-                .onFocusChanged { f ->
-                    if (had && !f.isFocused && !menu && !closed) {
-                        closed = true
-                        if (!onDone(tfv.text, kind)) onCancel()
+        // URL 열도 이름(표제)을 받는다(2026-11-20). 비우면 URL·URL2.
+        run {
+            BasicTextField(
+                value = tfv,
+                onValueChange = { tfv = it; wrong = false },
+                singleLine = true,
+                textStyle = TextStyle(color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                cursorBrush = SolidColor(Paper.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (!closed) { if (commit()) closed = true else wrong = true } }),
+                modifier = Modifier.weight(1f).focusRequester(fr)
+                    .onFocusChanged { f ->
+                        if (had && !f.isFocused && !menu && !closed) {
+                            closed = true
+                            if (!commit()) onCancel()
+                        }
+                        had = f.isFocused
                     }
-                    had = f.isFocused
-                }
-                .semantics { contentDescription = "항목 이름" },
-        )
+                    .semantics { contentDescription = "항목 이름" },
+            )
+        }
         if (kindEditable) {
-            KindPill(kind, onOpen = { menu = it }, onPick = { k -> kind = k; runCatching { fr.requestFocus() } })
+            KindPill(kind, onOpen = { menu = it }, onPick = { k ->
+                kind = k
+                if (k == "url") {
+                    val auto = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(otherKeys)
+                    tfv = androidx.compose.ui.text.input.TextFieldValue(auto, androidx.compose.ui.text.TextRange(auto.length))
+                }
+                runCatching { fr.requestFocus() }
+            })
         } else {
             Text(kindName(kind), color = Paper.sub, fontSize = 10.5.sp, maxLines = 1)
         }
@@ -296,7 +345,7 @@ internal fun TitleCell(r: RecordTable.Row, onItem: (RecordPath.Group) -> Unit) {
     // 이름 바꾸기 중이면 그 자리에서 고친다(2026-11-17).
     if (ops != null && ops.renameRow == key) {
         EditCell(
-            TitleW, b.title, false, Paper.accentInk, "${b.title} 타이틀 바꾸기",
+            TitleW, b.title, Paper.accentInk, "${b.title} 타이틀 바꾸기",
             onDone = { t ->
                 val n = t.trim()
                 if (n.isEmpty()) false else { if (n != b.title) ops.rename(r.group, n); ops.renameRow = null; true }
@@ -359,7 +408,7 @@ internal fun ValueCell(sheet: RecordTable.Sheet, r: RecordTable.Row, j: Int, onL
         val editable = edit != null && cell?.links.isNullOrEmpty() && (RecordTable.writable(c) || c.kind == "check") && edit.canEdit(b)
         if (edit != null && edit.editing == here) {
             EditCell(
-                w, RecordTable.editText(r, c), c.numeric, edit.ring, "${b.title} ${c.key} 고치기",
+                w, RecordTable.editText(r, c), edit.ring, "${b.title} ${c.key} 고치기",
                 onDone = { t ->
                     when {
                         t.trim() == RecordTable.editText(r, c).trim() -> { edit.setEditing(null); true }
@@ -374,9 +423,13 @@ internal fun ValueCell(sheet: RecordTable.Sheet, r: RecordTable.Row, j: Int, onL
         // 링크 칸(내 기록): 빈 칸은 눌러, 링크가 있으면 꾹 눌러 링크 고치기 창(2026-11-17). 링크 글자를 누르면 그 기록으로.
         val ops = LocalOps.current
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
         val linkOpen: (() -> Unit)? = if (c.kind == "block" && ops != null && ops.canEdit(b)) ({ ops.linkEdit = Triple(sheet, r, c) }) else null
+        val urlRaw = if (c.kind == "url") (b.wire.firstOrNull { it["key"] == c.key }?.get("value") as? String)?.trim()?.takeIf { it.isNotEmpty() } else null
         val tap: (() -> Unit)? = when {
             linkOpen != null && cell == null -> linkOpen
+            c.kind == "url" && urlRaw != null -> ({ if (ops != null) ops.askUrl = urlRaw else runCatching { uri.openUri(urlRaw) } })
+            c.kind == "url" && editable && cell == null -> ({ edit!!.setEditing(here) })
             !editable -> null
             c.kind == "check" -> ({
                 val on = RecordTable.toggledCheck(r, c)
@@ -385,14 +438,22 @@ internal fun ValueCell(sheet: RecordTable.Sheet, r: RecordTable.Row, j: Int, onL
             })
             else -> ({ edit!!.setEditing(here) })
         }
+        val longTap: (() -> Unit)? = when {
+            cell != null && linkOpen != null -> linkOpen
+            c.kind == "url" && editable -> ({ edit!!.setEditing(here) })
+            else -> null
+        }
+        // 값 칸 정렬 통일: 자료형과 관계없이 왼쪽(2026-11-24).
         GridCell(
-            w, RowH, CellBg, center = c.kind == "check", end = c.numeric, onClick = tap,
-            onLongClick = if (cell != null) linkOpen else null,
-            label = if (tap != null || linkOpen != null) "${b.title} ${c.key} 고치기" else null,
+            w, RowH, CellBg, onClick = tap,
+            onLongClick = longTap,
+            label = if (tap != null || longTap != null) "${b.title} ${c.key} 고치기" else null,
         ) {
             when {
                 cell == null -> Unit
                 check != null -> CheckMark(check)
+                // URL(2026-11-20): 호스트 아이콘만. 누르면 열기, 꾹이면 고치기.
+                c.kind == "url" && urlRaw != null -> UrlHostIcon(urlRaw, {}, size = 18, clickable = false)
                 // 링크: 하늘색 밑줄 글씨, 누르면 첫 기록으로(이어진 기록이 없는 글자 링크는 그냥 글씨).
                 cell.links.isNotEmpty() -> Text(
                     cell.text,
@@ -412,7 +473,9 @@ internal fun ValueCell(sheet: RecordTable.Sheet, r: RecordTable.Row, j: Int, onL
                     val def = com.arch.sns.core.domain.graph.ScopeFields.defFor(b, c.key) { id -> ops?.blockOf?.invoke(id) }
                     ChoiceValueChips(def, f?.let { com.arch.sns.core.domain.graph.ScopeFields.picked(it) }.orEmpty(), small = true)
                 }
-                else -> Text(cell.text, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (c.numeric) TextAlign.End else TextAlign.Start)
+                // 리스트(2026-11-30): 항목 알약(두 개까지 + `+N`).
+                c.kind == "items" -> ListValuePills(listItemsOf(b.wire.firstOrNull { it["key"] == c.key }), small = true)
+                else -> Text(cell.text, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
             }
         }
     }
@@ -479,7 +542,7 @@ internal fun DraftCell(
 
 /** 칸 그 자리에서 고치기: 테두리, 바로 키보드. 완료나 밖을 누르면 [onDone](받아들이면 true). 틀린 값이면 빨간 테두리, 밖으로 나가면 취소. */
 @Composable
-internal fun EditCell(width: Dp, init: String, numeric: Boolean, ring: Color, label: String, height: Dp = RowH, onDone: (String) -> Boolean, onCancel: () -> Unit) {
+internal fun EditCell(width: Dp, init: String, ring: Color, label: String, height: Dp = RowH, onDone: (String) -> Boolean, onCancel: () -> Unit) {
     var tfv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(init, androidx.compose.ui.text.TextRange(init.length))) }
     var wrong by remember { mutableStateOf(false) }
     var had by remember { mutableStateOf(false) }
@@ -494,7 +557,7 @@ internal fun EditCell(width: Dp, init: String, numeric: Boolean, ring: Color, la
             value = tfv,
             onValueChange = { tfv = it; wrong = false },
             singleLine = true,
-            textStyle = TextStyle(color = Paper.ink, fontSize = 13.sp, textAlign = if (numeric) TextAlign.End else TextAlign.Start),
+            textStyle = TextStyle(color = Paper.ink, fontSize = 13.sp, textAlign = TextAlign.Start),
             cursorBrush = SolidColor(Paper.ink),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (!closed) { if (onDone(tfv.text)) closed = true else wrong = true } }),
@@ -592,7 +655,7 @@ internal fun GridCell(
         Modifier.width(width).height(height).background(bg).border(0.5.dp, LocalGrid.current)
             .then(
                 when {
-                    onLongClick != null -> Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+                    onLongClick != null -> Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = withBuzz(onLongClick))
                     onClick != null -> Modifier.clickable(onClick = onClick)
                     else -> Modifier
                 },
@@ -601,6 +664,17 @@ internal fun GridCell(
             .padding(horizontal = if (center) 0.dp else 10.dp),
         contentAlignment = when { center -> Alignment.Center; end -> Alignment.CenterEnd; else -> Alignment.CenterStart },
     ) { content() }
+}
+
+/** 체크 값 상자(2026-11-20): 네/아니요 글자 대신 어디서든 이 상자. 색만 바탕에 맞춘다. */
+@Composable
+internal fun CheckBoxMark(on: Boolean, fill: Color, line: Color, mark: Color, size: Dp = 18.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size / 3.6f))
+            .then(if (on) Modifier.background(fill) else Modifier.border(1.5.dp, line, RoundedCornerShape(size / 3.6f)))
+            .semantics { contentDescription = if (on) "체크됨" else "체크 안 됨" },
+        contentAlignment = Alignment.Center,
+    ) { if (on) Text("✓", color = mark, fontSize = (size.value * 0.62f).sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -751,7 +825,7 @@ internal fun KindPill(kind: String, onOpen: (Boolean) -> Unit, onPick: (String) 
     }
 }
 
-/** 새 항목 이름 칸 + 자료형 pill. 자료형을 고르면 이름 칸으로 초점을 돌린다. */
+/** 새 항목 이름 칸 + 자료형 pill. 자료형을 고르면 이름 칸으로 초점을 돌린다. URL은 이름 없이 고리 기호. */
 @Composable
 internal fun NewNameCell(
     width: Dp,
@@ -775,17 +849,18 @@ internal fun NewNameCell(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
-            AddField(
-                value = name,
-                onValue = onName,
-                hint = "+ 새 항목",
-                hintColor = if (red) Paper.error else null,
-                soft = true,
-                label = "새 항목 이름",
-                focus = fr,
-                onFocus = { on = it; onFocus(it) },
-                onDone = onDone,
-            )
+            // URL 열도 이름(표제)을 받는다(2026-11-20).
+                AddField(
+                    value = name,
+                    onValue = onName,
+                    hint = "+ 새 항목",
+                    hintColor = if (red) Paper.error else null,
+                    soft = true,
+                    label = "새 항목 이름",
+                    focus = fr,
+                    onFocus = { on = it; onFocus(it) },
+                    onDone = onDone,
+                )
         }
         KindPill(kind, onOpen = onMenu, onPick = { k -> onKind(k); runCatching { fr.requestFocus() } })
     }
@@ -804,5 +879,117 @@ internal fun NewValueCell(width: Dp, kind: String, value: String, onValue: (Stri
         ) { CheckMark(checked) }
     } else {
         DraftCell(width, value, onValue, hint = "", red = false, tone = tone, label = label, onFocus = onFocus, onDone = onDone)
+    }
+}
+
+/** 머리 패널 틀(2026-11-19): 흰 종이, 둥근 모서리 14dp, 안쪽 여백 14dp, 폭 240~300dp. */
+@Composable
+internal fun HeadPanel(expanded: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.material3.DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = Paper.white,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.widthIn(min = 240.dp, max = 300.dp),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { content() }
+    }
+}
+
+/**
+ * 정렬 토글(2026-11-19): 한 줄 `정렬` + 알약 하나. 누를 때마다 정순 ↔ 역순(처음 누르면 정순).
+ * 정렬 중이면 오른쪽에 `해제`. 숫자는 작은 수/큰 수, 날짜는 오래된/최근, 그 밖은 가나다/역순.
+ */
+@Composable
+internal fun SortToggle(sheet: RecordTable.Sheet, key: String, kind: RecordTable.SortKind, ops: TableOps) {
+    val cur = ops.sortOf(sheet)?.takeIf { it.key == key }
+    val (up, down) = when (kind) {
+        RecordTable.SortKind.Number -> "작은 수부터" to "큰 수부터"
+        RecordTable.SortKind.Date -> "오래된 날부터" to "최근 날부터"
+        RecordTable.SortKind.Text -> "가나다순" to "역순"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("정렬", color = Paper.sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(44.dp))
+        val on = cur != null
+        Row(
+            Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                .background(if (on) Paper.accentInk else Paper.chip)
+                .clickable { ops.setSort(sheet, RecordTable.Sort(key, desc = cur?.desc == false)) }
+                .padding(horizontal = 12.dp)
+                .semantics { contentDescription = if (cur == null) "정렬하기" else if (cur.desc) "$down, 눌러 $up" else "$up, 눌러 $down" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when { cur == null -> "↑↓"; cur.desc -> "↓"; else -> "↑" },
+                color = if (on) Paper.onInk else Paper.sub, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                when { cur == null -> up; cur.desc -> down; else -> up },
+                color = if (on) Paper.onInk else Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (on) Text(
+            "해제", color = Paper.sub, fontSize = 12.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { ops.setSort(sheet, null) }.padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** 거르기 칩(2026-11-19): 옵션마다 칩(고르면 옵션 색 바탕·굵게, 아니면 테두리와 색 점) + 줄 수. 거르는 중이면 `모두 보기`. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterChips(key: String, counts: List<Pair<String, Int>>, def: Map<String, Any?>?, chosen: Set<String>, onChange: (Set<String>) -> Unit) {
+    val opts = def?.let { GraphWire.optionsOf(it) }.orEmpty()
+    androidx.compose.material3.HorizontalDivider(color = Paper.line)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("필터링", color = Paper.sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        Text("  하나라도 고른 줄", color = Paper.faint, fontSize = 10.5.sp)
+        Spacer(Modifier.weight(1f))
+        if (chosen.isNotEmpty()) Text(
+            "모두 보기", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onChange(emptySet()) }.padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        counts.forEach { (o, n) ->
+            val on = o in chosen
+            val i = opts.indexOf(o).let { if (it < 0) opts.size else it }
+            val col = optionColor(def?.let { GraphWire.optionColor(it, o, i) } ?: com.arch.sns.core.domain.graph.OptionColors.defaultFor(i))
+            Row(
+                Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                    .background(if (on) col else Color.Transparent)
+                    .border(if (on) 1.5.dp else 1.dp, if (on) Paper.ink.copy(alpha = 0.3f) else Paper.border, RoundedCornerShape(999.dp))
+                    .clickable { onChange(if (on) chosen - o else chosen + o) }
+                    .padding(horizontal = 10.dp)
+                    .semantics { contentDescription = "$key $o ${n}줄" + if (on) ", 고름" else "" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!on) { Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(col)); Spacer(Modifier.width(6.dp)) }
+                Text(o, color = Paper.ink, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                Text(" $n", color = Paper.sub, fontSize = 11.5.sp)
+            }
+        }
+    }
+}
+
+/** 표 타이틀 머리(2026-11-19): 누르면 정렬 토글 패널(가나다 ↔ 역순). */
+@Composable
+internal fun TitleHead(sheet: RecordTable.Sheet, width: Dp, bg: Color) {
+    val ops = LocalOps.current
+    var open by remember { mutableStateOf(false) }
+    val sorted = ops?.sortOf(sheet)?.takeIf { it.key == RecordTable.TITLE_SORT }
+    GridCell(width, HeadH, bg, onClick = if (ops != null && !sheet.self) ({ open = true }) else null, label = "타이틀 정렬") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HeadText("타이틀")
+            if (sorted != null) Text(if (sorted.desc) " ↓" else " ↑", color = LocalHeadInk.current, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        if (ops != null) HeadPanel(expanded = open, onDismiss = { open = false }) {
+            SortToggle(sheet, RecordTable.TITLE_SORT, RecordTable.SortKind.Text, ops)
+        }
     }
 }

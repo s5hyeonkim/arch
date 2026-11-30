@@ -9,6 +9,12 @@ data class StatsPrefs(val roles: Map<FieldKey, Role> = emptyMap(), val methods: 
     fun hide(name: String): StatsPrefs = copy(hidden = (hidden - name + name).takeLast(MAX_HIDDEN))
     fun show(name: String): StatsPrefs = copy(hidden = hidden - name)
 
+    /** 길 찾기 통계에서 숨긴 줄(2026-11-20): [keyword] 분류에서 숨긴 항목 이름, 숨긴 순서대로. */
+    fun hiddenLines(keyword: String): List<String> =
+        hidden.mapNotNull { n -> n.split(SEP).takeIf { it.size == 3 && it[0] == LINE && it[1] == keyword }?.get(2) }
+    fun hideLine(keyword: String, key: String): StatsPrefs = hide(lineName(keyword, key))
+    fun showLine(keyword: String, key: String): StatsPrefs = show(lineName(keyword, key))
+
     /** 역할을 바꾸면 그 항목의 요약 방법은 지운다(새 역할의 기본으로). */
     fun withRole(key: FieldKey, role: Role): StatsPrefs = trimmed(copy(roles = roles - key + (key to role), methods = methods - key))
 
@@ -48,6 +54,10 @@ data class StatsPrefs(val roles: Map<FieldKey, Role> = emptyMap(), val methods: 
         const val MAX = 500
         const val MAX_HIDDEN = 200
         private const val SEP = "\n"
+        private const val LINE = "줄"
+
+        /** 숨긴 줄 이름: "줄", 분류, 항목을 줄바꿈으로 잇는다. 예전 "자세히" 이름(줄바꿈 없음)과 겹치지 않는다. */
+        fun lineName(keyword: String, key: String): String = listOf(LINE, keyword, key).joinToString(SEP)
 
         /** 문서 키: 분류, 항목, 단위를 줄바꿈으로 잇는다(이름에 줄바꿈은 없다). */
         fun keyOf(k: FieldKey): String = listOf(k.keyword, k.key, k.unit).joinToString(SEP)

@@ -143,7 +143,16 @@ interface PlaceSearch {
      * 서버 함수 staticMap이 카카오 정적 지도를 받아 저장해 두고 돌려준다. 없거나 실패하면 null.
      */
     suspend fun staticMap(markers: List<Pair<Double, Double>>, width: Int = 640, height: Int = 240): ByteArray? = null
+
+    /**
+     * 숫자 핀용 지도(2026-11-30): 핀 없는 지도 PNG와, 각 핀이 놓일 자리(이미지 논리 px, [width]×[height] 기준, 왼쪽 위 0).
+     * 앱이 그 자리에 `1`~`5`를 그린다. 없거나 실패하면 null.
+     */
+    suspend fun staticMapNumbered(markers: List<Pair<Double, Double>>, width: Int = 640, height: Int = 240): NumberedMap? = null
 }
+
+/** 숫자 핀 지도(2026-11-30). [pins]는 [markers] 순서와 같다. */
+class NumberedMap(val png: ByteArray, val pins: List<Pair<Float, Float>>)
 
 sealed interface PlaceSearchResult {
     data class Found(val places: List<com.arch.sns.core.domain.model.FieldValue.Place>, val hasMore: Boolean) : PlaceSearchResult

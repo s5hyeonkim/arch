@@ -93,14 +93,17 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
                     confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissAlert) { Text("확인") } },
                 )
             }
-            // 언제·상태(2026-11-16): 언제는 `지금`, 상태는 완료가 기본.
-            NewRecordTime(state.recordedAt) { vm.openTime(true) }
+            // 상태(2026-11-16): 완료가 기본. 기간은 양식 안 장소 아래(2026-11-30), 기본 `지금`.
             PlanStatusRow(state.planStatus, state.subtitle, vm::setPlanStatus, vm::setSubtitle)
             if (state.timeOpen) {
                 val temp = com.arch.sns.core.domain.graph.GraphBlock(d.blockId, d.keyword, d.title, createdAt = state.recordedAt ?: System.currentTimeMillis())
-                RecordTimeDialog(temp, state.graph, onCancel = { vm.openTime(false) }, onSave = vm::setRecordedAt)
+                RecordTimeDialog(temp, state.graph, onCancel = { vm.openTime(false) }, onSave = vm::setPeriod, startAt = state.recordedAt, endAt = state.recordedEnd)
             }
-            RecordFormCard(state.form(), vm)
+            RecordFormCard(state.form(), vm, period = {
+                PeriodLine(state.recordedAt?.let { com.arch.sns.core.domain.graph.RecordTimeline.periodLabel(it, state.recordedEnd) } ?: "지금") { vm.openTime(true) }
+            })
+            Spacer(Modifier.height(12.dp))
+            RecordBodyField(state.body, vm::setBody)
         }
     }
     }

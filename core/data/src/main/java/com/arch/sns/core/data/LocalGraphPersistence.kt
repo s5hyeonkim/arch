@@ -25,6 +25,10 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         val notes: Map<String, String> = emptyMap(),
         /** 묶음 이름(핵 기록 id → 이름, 2026-11-11). */
         val groupNames: Map<String, String> = emptyMap(),
+        /** 본문(id → 글, 2026-11-30). */
+        val bodies: Map<String, String> = emptyMap(),
+        /** 기간 끝(id → 밀리초, 2026-11-30). */
+        val ends: Map<String, Long> = emptyMap(),
     )
 
     suspend fun load(): State {
@@ -55,6 +59,8 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         put("statuses", JSONObject(s.statuses as Map<*, *>))
         put("notes", JSONObject(s.notes as Map<*, *>))
         put("groupNames", JSONObject(s.groupNames as Map<*, *>))
+        put("bodies", JSONObject(s.bodies as Map<*, *>))
+        put("ends", JSONObject(s.ends as Map<*, *>))
     }
 
     private fun decode(o: JSONObject): State {
@@ -79,7 +85,9 @@ internal class LocalGraphPersistence(private val dao: LocalDao, private val owne
         val statuses = o.optJSONObject("statuses")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } }.orEmpty()
         val notes = o.optJSONObject("notes")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } }.orEmpty()
         val names = o.optJSONObject("groupNames")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } }.orEmpty()
-        return State(blocks, deleted, colors, times, statuses, notes, names)
+        val bodies = o.optJSONObject("bodies")?.let { c -> c.keys().asSequence().associateWith { c.getString(it) } }.orEmpty()
+        val ends = o.optJSONObject("ends")?.let { c -> c.keys().asSequence().associateWith { c.getLong(it) } }.orEmpty()
+        return State(blocks, deleted, colors, times, statuses, notes, names, bodies, ends)
     }
 
     companion object {

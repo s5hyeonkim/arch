@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,76 +59,108 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * 언제 고르기 창(2026-11-17 다시: 달력). 회차 줄 점을 꾹, 타임라인 시각을 누르면 뜬다.
- * 위에서부터: 기록 카드 · 달력(달 넘기기, 고른 날 하늘색 원, 오늘 테두리, 고를 수 없는 날 흐리게) · 시간(HH:MM, `:` 자동,
- * 앞뒤 버튼으로 30분씩) · 설명 · 취소/저장. 제목 글은 두지 않는다.
+ * 기간 고르기 창(2026-11-30 다시, 예전 `언제`). 편집·새 기록의 `기간` 줄, 회차 줄 점 꾹, 타임라인 시각을 누르면 뜬다.
+ * 앱의 흰 창(모서리 20, 안쪽 18)과 같은 결: 머리 `기간` + 오른쪽 `지금` 칩, 기록 한 줄, 고른 기간 글(명조),
+ * 달력(날 하나 = 한때, 다른 날을 한 번 더 = 기간, 사이는 옅은 하늘 띠, 시작·끝은 하늘색 원), 시각(시작, 기간이면 끝), 취소·저장.
+ * [onSave]는 (시작, 끝). 끝이 null이면 한때.
  */
 @Composable
-internal fun RecordTimeDialog(block: GraphBlock, graph: ConnectionGraph, onCancel: () -> Unit, onSave: (Long) -> Unit) {
+internal fun RecordTimeDialog(
+    block: GraphBlock,
+    graph: ConnectionGraph,
+    onCancel: () -> Unit,
+    onSave: (Long, Long?) -> Unit,
+    /** 새 기록이면 처음 값이 `지금`. */
+    startAt: Long? = null,
+    endAt: Long? = block.endAt,
+) {
     val zone = ZoneId.systemDefault()
-    val start = Instant.ofEpochMilli(block.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis()).atZone(zone)
-    var day by remember(block.id) { mutableStateOf(start.toLocalDate()) }
-    var month by remember(block.id) { mutableStateOf(java.time.YearMonth.from(start)) }
-    var time by remember(block.id) { mutableStateOf("%02d:%02d".format(start.hour, start.minute)) }
-    val parsedTime = parseTime(time)
     val now = System.currentTimeMillis()
+    val first = Instant.ofEpochMilli(startAt ?: block.createdAt.takeIf { it > 0 } ?: now).atZone(zone)
+    val firstEnd = endAt?.let { Instant.ofEpochMilli(it).atZone(zone) }
+    var day by remember(block.id) { mutableStateOf(first.toLocalDate()) }
+    var endDay by remember(block.id) { mutableStateOf(firstEnd?.toLocalDate()?.takeIf { it > first.toLocalDate() }) }
+    var sameDayEnd by remember(block.id) { mutableStateOf(firstEnd != null && firstEnd.toLocalDate() == first.toLocalDate()) }
+    var month by remember(block.id) { mutableStateOf(java.time.YearMonth.from(first)) }
+    var time by remember(block.id) { mutableStateOf("%02d:%02d".format(first.hour, first.minute)) }
+    var endTime by remember(block.id) { mutableStateOf(firstEnd?.let { "%02d:%02d".format(it.hour, it.minute) } ?: "%02d:%02d".format(first.hour, first.minute)) }
+    val ranged = endDay != null || sameDayEnd
     val today = LocalDate.now(zone)
     val minDay = Instant.ofEpochMilli(PlanWhen.MIN_MS).atZone(zone).toLocalDate()
     val maxDay = Instant.ofEpochMilli(now + PlanWhen.MAX_AHEAD_MS).atZone(zone).toLocalDate()
-    val at = parsedTime?.let { day.atTime(it).atZone(zone).toInstant().toEpochMilli() }
+    val pt = parseTime(time)
+    val pe = parseTime(endTime)
+    val at = pt?.let { day.atTime(it).atZone(zone).toInstant().toEpochMilli() }
+    val end = if (!ranged) null else pe?.let { (endDay ?: day).atTime(it).atZone(zone).toInstant().toEpochMilli() }
     val error = when {
-        parsedTime == null -> "시간을 14:30처럼 적어 주세요"
+        pt == null -> "시각을 14:30처럼 적어 주세요"
+        ranged && pe == null -> "끝 시각을 14:30처럼 적어 주세요"
         at!! < PlanWhen.MIN_MS -> "2000년 1월 1일부터 고를 수 있어요"
         at > now + PlanWhen.MAX_AHEAD_MS -> "1년 뒤까지만 고를 수 있어요"
+        end != null && end < at -> "끝이 시작보다 앞서요"
         else -> null
     }
-    val count = graph.sameRecords(block).size
+    fun pick(d: LocalDate) {
+        val e = endDay
+        when {
+            e != null -> { day = d; endDay = null; sameDayEnd = false } // 기간이 있으면 새로 고르기
+            d > day -> { endDay = d; sameDayEnd = false }
+            else -> { day = d; sameDayEnd = false }
+        }
+    }
 
     Dialog(onDismissRequest = onCancel) {
-        // 반응형(2026-11-17): 넓은 화면은 폭 420dp까지, 낮은 화면(가로 폰)은 창 안에서 밀기.
         Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Paper.bg)
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Paper.white)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 바꿀 기록
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Paper.white)
-                    .border(1.dp, Paper.border, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(GraphColors.keyword(block.keyword)))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("@${block.keyword}", color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(block.title, color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(
-                        listOfNotNull(com.arch.sns.core.domain.graph.ArchiveNo.label(graph, block) ?: no(block), "같은 기록 ${count}개".takeIf { count > 1 }).joinToString("   "),
-                        color = Paper.sub,
-                        fontSize = 11.sp,
-                    )
-                }
+            // 머리: `기간`과 `지금`.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("기간", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(
+                    "지금",
+                    color = Paper.accentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft)
+                        .clickable {
+                            val n = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+                            day = n.toLocalDate(); endDay = null; sameDayEnd = false
+                            month = java.time.YearMonth.from(n)
+                            time = "%02d:%02d".format(n.hour, n.minute); endTime = time
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .described("지금으로"),
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            // 달력
+            // 기록 한 줄 + 고른 기간.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (block.title.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(block.keyword)))
+                    Spacer(Modifier.width(6.dp))
+                    Text("@${block.keyword}  ${block.title}", color = Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    at?.let { com.arch.sns.core.domain.graph.RecordTimeline.periodLabel(it, end, zone, now) } ?: "",
+                    color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily,
+                )
+            }
+            // 달력.
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Paper.white)
-                    .border(1.dp, Paper.border, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.bg).padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MonthArrow("‹", "이전 달", enabled = month > java.time.YearMonth.from(minDay)) { month = month.minusMonths(1) }
                     Text(
                         "${month.year}년 ${month.monthValue}월",
-                        color = Paper.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
                     MonthArrow("›", "다음 달", enabled = month < java.time.YearMonth.from(maxDay)) { month = month.plusMonths(1) }
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, w ->
                         Text(
                             w, fontSize = 11.5.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(vertical = 4.dp),
@@ -135,25 +168,33 @@ internal fun RecordTimeDialog(block: GraphBlock, graph: ConnectionGraph, onCance
                         )
                     }
                 }
-                // 일요일 시작. 앞뒤 빈칸.
-                val first = month.atDay(1)
-                val lead = first.dayOfWeek.value % 7
+                val lead = month.atDay(1).dayOfWeek.value % 7
                 val cells = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
                 cells.chunked(7).forEach { week ->
                     Row(Modifier.fillMaxWidth()) {
                         (0 until 7).forEach { i ->
                             val d = week.getOrNull(i)
+                            val e = endDay
+                            val inBand = d != null && e != null && d >= day && d <= e
+                            val isStart = d == day
+                            val isEnd = d != null && d == e
                             Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
+                                // 기간 띠: 시작은 오른쪽 반, 끝은 왼쪽 반만.
+                                if (inBand && e != day) {
+                                    Row(Modifier.fillMaxWidth().height(32.dp)) {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(if (isStart) Color.Transparent else Paper.accentSoft))
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(if (isEnd) Color.Transparent else Paper.accentSoft))
+                                    }
+                                }
                                 if (d != null) {
                                     val ok = d in minDay..maxDay
-                                    val picked = d == day
+                                    val picked = isStart || isEnd
                                     Box(
-                                        // 좁은 화면(Cover)에서 칸이 36dp보다 좁으면 원도 줄인다(타원이 되지 않게).
-                                        Modifier.sizeIn(maxWidth = 36.dp, maxHeight = 36.dp).aspectRatio(1f).clip(CircleShape)
-                                            .then(if (picked) Modifier.background(Paper.accent) else Modifier)
+                                        Modifier.sizeIn(maxWidth = 34.dp, maxHeight = 34.dp).aspectRatio(1f).clip(CircleShape)
+                                            .then(if (picked) Modifier.background(Paper.accentInk) else Modifier)
                                             .then(if (d == today && !picked) Modifier.border(1.dp, Paper.accentInk.copy(alpha = 0.5f), CircleShape) else Modifier)
-                                            .clickable(enabled = ok) { day = d }
-                                            .described("${d.monthValue}월 ${d.dayOfMonth}일"),
+                                            .clickable(enabled = ok) { pick(d) }
+                                            .described("${d.monthValue}월 ${d.dayOfMonth}일" + when { isStart && ranged -> ", 시작"; isEnd -> ", 끝"; isStart -> ", 고름"; else -> "" }),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
@@ -162,7 +203,8 @@ internal fun RecordTimeDialog(block: GraphBlock, graph: ConnectionGraph, onCance
                                             fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
                                             color = when {
                                                 !ok -> Paper.sub.copy(alpha = 0.35f)
-                                                picked -> Paper.accentInk
+                                                picked -> Paper.white
+                                                inBand -> Paper.accentInk
                                                 i == 0 -> StatusColors.heldInk
                                                 else -> Paper.ink
                                             },
@@ -173,31 +215,50 @@ internal fun RecordTimeDialog(block: GraphBlock, graph: ConnectionGraph, onCance
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(Paper.line))
-                // 시간: 적거나 앞뒤 버튼으로 30분씩.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("시간", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
-                    MonthArrow("−", "30분 앞으로", enabled = parsedTime != null) {
-                        parsedTime?.minusMinutes(30)?.let { time = "%02d:%02d".format(it.hour, it.minute) }
-                    }
-                    TypingField(time, "14:30", ::typingTime, { time = it }, Modifier.weight(1f).padding(horizontal = 8.dp))
-                    MonthArrow("+", "30분 뒤로", enabled = parsedTime != null) {
-                        parsedTime?.plusMinutes(30)?.let { time = "%02d:%02d".format(it.hour, it.minute) }
-                    }
+            }
+            // 시각.
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.bg).padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                TimeLine("시작", time, pt != null, { time = it })
+                if (ranged) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+                    TimeLine("끝", endTime, pe != null, { endTime = it })
+                } else {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
+                    // 같은 날 안에서 끝 시각만 두기(예: 06:40 ~ 08:10).
+                    Text(
+                        "+ 끝 시각",
+                        color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sameDayEnd = true }.padding(vertical = 10.dp, horizontal = 2.dp),
+                    )
                 }
             }
             Text(
-                error ?: "${day.year}년 ${day.monthValue}월 ${day.dayOfMonth}일 ${time}  회차 줄 순서와 통계가 이 시간으로 바뀌어요",
+                error ?: if (endDay != null) "시작이나 끝 날을 다시 누르면 새로 고를 수 있어요" else "다른 날을 한 번 더 누르면 기간으로 이어져요",
                 color = if (error != null) Paper.error else Paper.sub,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimeButton("취소", Paper.chip, Paper.ink, Modifier.weight(1f), true, onCancel)
-                TimeButton("저장", Paper.accentInk, Paper.white, Modifier.weight(1f), error == null) { at?.let(onSave) }
+                TimeButton("저장", Paper.accentInk, Paper.white, Modifier.weight(1f), error == null) { at?.let { onSave(it, end) } }
             }
+        }
+    }
+}
+
+/** 시각 한 줄: 이름(44dp) · − · 시각 칸 · +(30분씩). */
+@Composable
+private fun TimeLine(label: String, value: String, ok: Boolean, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+        MonthArrow("−", "$label 30분 앞으로", enabled = ok) {
+            parseTime(value)?.minusMinutes(30)?.let { onChange("%02d:%02d".format(it.hour, it.minute)) }
+        }
+        TypingField(value, "14:30", ::typingTime, onChange, Modifier.weight(1f).padding(horizontal = 8.dp))
+        MonthArrow("+", "$label 30분 뒤로", enabled = ok) {
+            parseTime(value)?.plusMinutes(30)?.let { onChange("%02d:%02d".format(it.hour, it.minute)) }
         }
     }
 }

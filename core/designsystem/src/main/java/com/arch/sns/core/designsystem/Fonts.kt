@@ -36,3 +36,36 @@ val SansFamily: FontFamily = family(
     FontWeight.Medium,
     FontWeight.Bold,
 )
+
+/** 손글씨(다이어리 값·쪽지). Google Fonts Gaegu. */
+val GaeguFamily: FontFamily = family(
+    "Gaegu",
+    FontWeight.Normal,
+    FontWeight.Bold,
+)
+
+/** 명조(다이어리 타이틀). Google Fonts Gowun Batang. */
+val GowunBatangFamily: FontFamily = family(
+    "Gowun Batang",
+    FontWeight.Normal,
+    FontWeight.Bold,
+)
+
+/**
+ * 샵 글꼴 id → [FontFamily](2026-11-23).
+ * 유료·미등록 id는 기본으로 떨어진다.
+ */
+object ShopFonts {
+    fun hand(id: String?): FontFamily = when (id?.trim()?.lowercase()) {
+        "gaegu" -> GaeguFamily
+        "premium-hand" -> GaeguFamily // 결제 전엔 Gaegu로 미리보기 자리만
+        "noto-sans", null, "" -> SansFamily
+        else -> SansFamily
+    }
+
+    fun title(id: String?): FontFamily = when (id?.trim()?.lowercase()) {
+        "gowun-batang" -> GowunBatangFamily
+        "noto-serif", null, "" -> SerifFamily
+        else -> SerifFamily
+    }
+}

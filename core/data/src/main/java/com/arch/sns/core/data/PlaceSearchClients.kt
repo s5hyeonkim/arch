@@ -46,6 +46,27 @@ class CallablePlaceSearch(private val functions: FirebaseFunctions) : PlaceSearc
         null
     }
 
+    override suspend fun staticMapNumbered(markers: List<Pair<Double, Double>>, width: Int, height: Int): com.arch.sns.core.domain.composer.NumberedMap? = try {
+        val data = mapOf(
+            "markers" to markers.take(5).map { (x, y) -> mapOf("x" to x, "y" to y) },
+            "width" to width,
+            "height" to height,
+            "numbered" to true,
+        )
+        val raw = functions.getHttpsCallable("staticMap").call(data).await().data as? Map<*, *>
+        val png = (raw?.get("png") as? String)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+        val pins = (raw?.get("pins") as? List<*>).orEmpty().mapNotNull { p ->
+            val m = p as? Map<*, *> ?: return@mapNotNull null
+            val x = (m["x"] as? Number)?.toFloat() ?: return@mapNotNull null
+            val y = (m["y"] as? Number)?.toFloat() ?: return@mapNotNull null
+            x to y
+        }
+        // 예전 서버(핀 자리 없음)면 null → 앱은 숫자 없는 지도로.
+        if (png == null || pins.size != markers.take(5).size) null else com.arch.sns.core.domain.composer.NumberedMap(png, pins)
+    } catch (e: Exception) {
+        null
+    }
+
     private fun Map<*, *>.toPlace(): FieldValue.Place? {
         val id = this["id"] as? String ?: return null
         val name = this["name"] as? String ?: return null

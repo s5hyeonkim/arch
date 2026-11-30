@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -86,7 +90,15 @@ private val Bronze = com.arch.sns.core.designsystem.ArchColors.medalBronze
 
 /** [kids]면 하위 기록 탭으로 연다(하위가 없으면 이 기록). */
 @Composable
-internal fun PathStatsScreen(graph: ConnectionGraph, instance: GraphBlock, kids: Boolean, onClose: () -> Unit) {
+internal fun PathStatsScreen(
+    graph: ConnectionGraph,
+    instance: GraphBlock,
+    kids: Boolean,
+    prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
+    onHide: (keyword: String, key: String) -> Unit = { _, _ -> },
+    onShow: (keyword: String, key: String) -> Unit = { _, _ -> },
+    onClose: () -> Unit,
+) {
     val childCount = graph.children[instance.id].orEmpty().size
     var tab by remember(instance.id) { mutableStateOf(if (kids && childCount > 0) 1 else 0) }
     val color = GraphColors.keyword(instance.keyword)
@@ -100,10 +112,12 @@ internal fun PathStatsScreen(graph: ConnectionGraph, instance: GraphBlock, kids:
             val wide = spec.wide
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().statusBarsPadding()) {
+                    // 상세와 같은 나가기 결(2026-11-22): 하늘색 둥근 네모.
                     Box(
-                        Modifier.padding(8.dp).size(if (wide) 44.dp else 40.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "뒤로" },
+                        Modifier.padding(start = 14.dp, top = 8.dp).size(32.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Paper.accent).clickable(onClick = onClose).semantics { contentDescription = "나가기" },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(GraphIcons.Back, contentDescription = null, tint = StInk, modifier = Modifier.size(if (wide) 24.dp else 22.dp)) }
+                    ) { Icon(GraphIcons.Back, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp)) }
                     Column(
                         Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = if (wide) 18.dp else 22.dp, bottom = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -138,34 +152,78 @@ internal fun PathStatsScreen(graph: ConnectionGraph, instance: GraphBlock, kids:
                     if (tab == 0) {
                         val card = remember(graph, instance.id) { PathStats.compare(graph, instance) }
                         StatCard(color) {
-                            if (card.siblings > 1) CardHead(card.where, "${card.siblings}곳과 비교", near = false)
+                            val kw0 = instance.keyword
+                            val keys0 = card.lines.map { it.key }
+                            val hidden0 = prefs.hiddenLines(kw0).filter { it in keys0 }
+                            // 숨기기(2026-11-30 다시): 창 없이 카드 안에서. 누르면 숨긴 항목까지 모두 나오고 줄마다 체크 상자(체크 = 숨김).
+                            var editing0 by remember(instance.id) { mutableStateOf(false) }
+                            val picker: @Composable () -> Unit = { HideButton(editing0, hidden0.size, keys0.size) { editing0 = !editing0 } }
+                            if (card.siblings > 1) CardHead(card.where, "${card.siblings}곳과 비교", near = false, trailing = picker)
+                            else if (keys0.size > 1) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) { picker() }
                             if (card.lines.isEmpty()) {
                                 Column(Modifier.padding(vertical = 16.dp)) {
                                     Text("비교할 기록이 아직 없어요", color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                     Text("${PathStats.josa(card.where, "을", "를")} 더 남기거나 이 기록을 다시 남기면 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                                 }
-                            } else if (wide) {
-                                TwoCol(card.lines) { c -> CompareRow(c, deep) }
                             } else {
-                                card.lines.forEachIndexed { i, c ->
-                                    if (i > 0) StDivider()
-                                    CompareRow(c, deep)
+                                // 볼 필요 없는 항목 숨기기(2026-11-20): 꾹 눌러 숨기고, 카드 아래 `숨긴 항목 N ▾`에서 다시 보이기.
+                                val kw = instance.keyword
+                                val keys = card.lines.map { it.key }
+                                val hidden = prefs.hiddenLines(kw).filter { it in keys }
+                                val shown = if (editing0) card.lines else card.lines.filter { it.key !in hidden }
+                                val row: @Composable (PathStats.Compare) -> Unit = { c ->
+                                    HideRow(c.key, editing0, c.key in hidden, { onHide(kw, c.key) }, { onShow(kw, c.key) }) { CompareRow(c, deep) }
+                                }
+                                if (wide) {
+                                    TwoCol(shown) { c -> row(c) }
+                                } else {
+                                    shown.forEachIndexed { i, c ->
+                                        if (i > 0) StDivider()
+                                        row(c)
+                                    }
                                 }
                             }
                         }
                     } else {
-                        val cards = remember(graph, instance.id) { PathStats.childCards(graph, instance) }
-                        if (wide) {
+                        // 분류별 | 모두(2026-11-30): 같은 분류가 둘 이상 있으면 분류별로 시작, 없으면 모두.
+                        val sameKw = remember(graph, instance.id) { PathStats.descendants(graph, instance).groupBy { it.keyword }.any { it.value.size >= 2 } }
+                        var allView by remember(instance.id) { mutableStateOf(!sameKw) }
+                        Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ViewChip("분류별", !allView) { allView = false }
+                            ViewChip("모두", allView) { allView = true }
+                        }
+                        // 선택 칸으로 거르기(2026-11-19): `#테마` 옵션 칩을 누르면 그 옵션을 고른 하위 기록만. 다시 누르면 풀림.
+                        var filter by remember(instance.id) { mutableStateOf<PathStats.Filter?>(null) }
+                        val filterFields = remember(graph, instance.id) { PathStats.filterFields(graph, instance) }
+                        if (filterFields.isNotEmpty()) {
+                            FilterDrops(filterFields, filter) { filter = it }
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        val cards = remember(graph, instance.id, filter, allView) {
+                            if (allView) listOfNotNull(PathStats.allCard(graph, instance, filter)) else PathStats.childCards(graph, instance, filter = filter)
+                        }
+                        if (allView) {
+                            cards.firstOrNull()?.let { c ->
+                                val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
+                                AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
+                            }
+                        }
+                        if (cards.isEmpty() && filter != null) {
+                            // 선택·리스트 모두 한 문구(2026-11-30).
+                            Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                        }
+                        if (allView) Unit
+                        else if (wide) {
                             TwoCol(cards, gap = 12.dp, divided = false) { c ->
                                 val kc = GraphColors.keyword(c.keyword)
                                 val kd = lerp(kc, Color.White, 0.08f)
-                                ChildCard(c, kc, kd)
+                                ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
                             }
                         } else {
                             cards.forEach { c ->
                                 val kc = GraphColors.keyword(c.keyword)
                                 val kd = lerp(kc, Color.White, 0.08f)
-                                ChildCard(c, kc, kd)
+                                ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
                                 Spacer(Modifier.height(12.dp))
                             }
                         }
@@ -203,9 +261,12 @@ private fun <T> TwoCol(
 }
 
 @Composable
-private fun ChildCard(c: PathStats.Card, kc: Color, kd: Color) {
+private fun ChildCard(c: PathStats.Card, kc: Color, kd: Color, hiddenAll: List<String>, onHide: (String) -> Unit, onShow: (String) -> Unit) {
     StatCard(kc) {
-        CardHead("@${c.keyword}", "${c.count}개", near = true)
+        val keysH = c.lines.map { it.key }
+        val hiddenH = hiddenAll.filter { it in keysH }
+        var editing by remember(c.keyword) { mutableStateOf(false) }
+        CardHead("@${c.keyword}", "${c.count}개", near = true, trailing = if (c.singleTitle == null && (keysH.size > 1 || hiddenH.isNotEmpty())) ({ HideButton(editing, hiddenH.size, keysH.size) { editing = !editing } }) else null)
         val single = c.singleTitle
         if (single != null) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,9 +276,11 @@ private fun ChildCard(c: PathStats.Card, kc: Color, kd: Color) {
         } else if (c.lines.isEmpty()) {
             Text("같은 항목이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
         } else {
-            c.lines.forEachIndexed { i, l ->
+            val keys = c.lines.map { it.key }
+            val hidden = hiddenAll.filter { it in keys }
+            (if (editing) c.lines else c.lines.filter { it.key !in hidden }).forEachIndexed { i, l ->
                 if (i > 0) StDivider()
-                LineRow(l, kd)
+                HideRow(l.key, editing, l.key in hidden, { onHide(l.key) }, { onShow(l.key) }) { LineRow(l, kd) }
             }
         }
     }
@@ -251,11 +314,13 @@ private fun StatCard(color: Color, content: @Composable () -> Unit) {
 
 /** 카드 머리: 이름과 개수. [near]면 개수를 이름 바로 옆에 작게, 아니면 오른쪽 끝. */
 @Composable
-private fun CardHead(name: String, count: String, near: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+private fun CardHead(name: String, count: String, near: Boolean, trailing: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         if (near) Spacer(Modifier.width(8.dp)) else Spacer(Modifier.weight(1f))
         Text(count, color = StSub, fontSize = 11.5.sp)
+        // 항목 고르기(2026-11-30): 머리 오른쪽 끝.
+        if (trailing != null) { if (near) Spacer(Modifier.weight(1f)) else Spacer(Modifier.width(8.dp)); trailing() }
     }
 }
 
@@ -264,13 +329,79 @@ private fun StDivider() {
     Box(Modifier.fillMaxWidth().height(1.dp).background(StLine))
 }
 
+/** 꾹 누르면 `이 항목 숨기기` 메뉴(2026-11-20). 누르기만 하면 아무 일 없다. */
+@Composable
+private fun HideOnHold(name: String, onHide: () -> Unit, content: @Composable () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val buzz by androidx.compose.runtime.rememberUpdatedState(withBuzz { menu = true })
+    Box(
+        Modifier.fillMaxWidth()
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { buzz() }) }
+            .semantics { onLongClick(label = "$name 숨기기") { onHide(); true } },
+    ) {
+        content()
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Paper.white) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("이 항목 숨기기", color = Paper.ink, fontSize = 13.sp) },
+                leadingIcon = { Icon(GraphIcons.EyeOff, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(16.dp)) },
+                onClick = { menu = false; onHide() },
+            )
+        }
+    }
+}
+
+/**
+ * 카드 머리 오른쪽 `숨기기` 버튼(2026-11-30 다시, 창 없이). 테두리 알약에 눈 가림 기호와 `숨기기`, 숨긴 게 있으면 하늘빛.
+ * 누르면 카드가 숨기기 모드: 버튼은 하늘색으로 채운 `완료`, 카드에는 숨긴 항목까지 **모두** 나오고 줄마다 체크 상자([HideRow]).
+ * 항목이 하나뿐이고 숨긴 것도 없으면 그리지 않는다.
+ */
+@Composable
+private fun HideButton(editing: Boolean, hiddenCount: Int, total: Int, onClick: () -> Unit) {
+    if (total < 2 && hiddenCount == 0 && !editing) return
+    val accent = com.arch.sns.core.designsystem.ArchColors.accent
+    val on = hiddenCount > 0
+    val c = when { editing -> com.arch.sns.core.designsystem.ArchColors.accentInk; on -> accent; else -> StSub }
+    Row(
+        Modifier.height(30.dp).clip(RoundedCornerShape(999.dp))
+            .background(if (editing) accent else Color.Transparent)
+            .border(1.dp, if (editing) accent else if (on) accent.copy(alpha = 0.7f) else StBorder, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp)
+            .semantics { contentDescription = if (editing) "숨기기 끝내기" else "항목 숨기기" + if (on) ", 숨긴 항목 ${hiddenCount}개" else "" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!editing) { Icon(GraphIcons.EyeOff, contentDescription = null, tint = c, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
+        Text(if (editing) "완료" else "숨기기", color = c, fontSize = 11.5.sp, fontWeight = if (editing) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+/**
+ * 통계 한 줄(2026-11-30). 숨기기 모드가 아니면 그대로(꾹 눌러 숨기기도 그대로).
+ * 숨기기 모드면 왼쪽에 둥근 체크 상자(체크 = 숨김, 하늘색 채움에 ✓), 숨긴 줄은 흐리게. 줄 어디를 눌러도 바뀌고 바로 저장.
+ */
+@Composable
+private fun HideRow(key: String, editing: Boolean, hidden: Boolean, onHide: () -> Unit, onShow: () -> Unit, content: @Composable () -> Unit) {
+    if (!editing) { HideOnHold(key, onHide, content); return }
+    Row(
+        Modifier.fillMaxWidth().clickable { if (hidden) onShow() else onHide() }
+            .semantics { contentDescription = if (hidden) "$key 숨김, 눌러 보이기" else "$key 보임, 눌러 숨기기" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CheckBoxMark(hidden, fill = com.arch.sns.core.designsystem.ArchColors.accent, line = StSub, mark = com.arch.sns.core.designsystem.ArchColors.accentInk, size = 22.dp)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).alpha(if (hidden) 0.4f else 1f)) { content() }
+    }
+}
+
 /** 이 기록 탭 한 줄: 이름, 큰 값과 단위, 견준 말(높고 낮음 색), 범위 막대 또는 비율 막대, 지난번. */
 @Composable
 private fun CompareRow(c: PathStats.Compare, deep: Color) {
     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
         Text(c.key, color = StSub, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
-            Text(c.valueText, color = StInk, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
+            // 체크(2026-11-20): 네/아니요 글자 대신 체크 상자.
+            val ck = c.check
+            if (ck != null) CheckBoxMark(ck, fill = StInk, line = StSub, mark = com.arch.sns.core.designsystem.ArchColors.skyEdge, size = 24.dp)
+            else Text(c.valueText, color = StInk, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily)
             if (c.unit.isNotEmpty()) Text(" ${c.unit}", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
         }
         c.compare?.let { t ->
@@ -344,6 +475,7 @@ private fun LineRow(l: PathStats.Line, deep: Color) {
         )
         l.ratio?.let { RatioBar(it, deep) }
         if (l.bars.isNotEmpty()) RankBars(l, deep)
+        if (l.shares.isNotEmpty()) ShareBars(l.shares)
     }
 }
 
@@ -351,8 +483,10 @@ private fun LineRow(l: PathStats.Line, deep: Color) {
 @Composable
 private fun RankBars(l: PathStats.Line, deep: Color) {
     val avgFrac = ((l.average ?: 0.0) / l.max.coerceAtLeast(1e-9)).toFloat().coerceIn(0f, 1f)
+    val mixed = l.bars.mapNotNull { it.keyword }.distinct().size > 1
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        RankGrid(rank = {}, title = {}, bar = { AvgPill(l.averageText.orEmpty(), avgFrac) }, value = {})
+        // 평균이 없는 순위(자주 방문한 곳, 2026-11-30)는 평균 알약·점선 없이.
+        if (l.average != null) RankGrid(rank = {}, title = {}, bar = { AvgPill(l.averageText.orEmpty(), avgFrac) }, value = {})
         l.bars.forEach { b ->
             RankGrid(
                 rank = {
@@ -365,7 +499,13 @@ private fun RankBars(l: PathStats.Line, deep: Color) {
                         }
                     }
                 },
-                title = { Text(b.title, color = if (b.rank <= 3) StInk else StSub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // `모두` 보기(2026-11-30): 어느 분류에서 왔는지 분류 색 점.
+                        b.keyword?.takeIf { mixed }?.let { k -> Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(GraphColors.keyword(k))); Spacer(Modifier.width(5.dp)) }
+                        Text(b.title, color = if (b.rank <= 3) StInk else StSub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 bar = {
                     Canvas(Modifier.fillMaxWidth().height(18.dp)) {
                         val y = size.height / 2
@@ -374,7 +514,7 @@ private fun RankBars(l: PathStats.Line, deep: Color) {
                         val frac = (b.value / l.max.coerceAtLeast(1e-9)).toFloat().coerceIn(0.04f, 1f)
                         drawRoundRect(deep, Offset(0f, y - h / 2), Size(size.width * frac, h), CornerRadius(h / 2))
                         val ax = size.width * avgFrac
-                        drawLine(Color.White.copy(alpha = 0.55f), Offset(ax, 0f), Offset(ax, size.height), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                        if (l.average != null) drawLine(Color.White.copy(alpha = 0.55f), Offset(ax, 0f), Offset(ax, size.height), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
                     }
                 },
                 value = { Text(b.text, color = StInk, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1) },
@@ -435,3 +575,241 @@ private fun Crown(color: Color) {
         listOf(0.12f to 0.36f, 0.5f to 0.22f, 0.88f to 0.36f).forEach { (x, y) -> drawCircle(color, w * 0.07f, Offset(w * x, h * y)) }
     }
 }
+
+/** 선택 칸 옵션 몫 막대(2026-11-19): 옵션 이름, 옵션 색 막대(그 항목이 있는 기록 중 비율), 오른쪽 `3회`. */
+@Composable
+private fun ShareBars(shares: List<PathStats.Share>) {
+    Column(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shares.forEach { sh ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(sh.name, color = StBody, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.width(84.dp))
+                Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.10f))) {
+                    Box(Modifier.fillMaxWidth(sh.ratio.toFloat().coerceIn(0.02f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp)).background(skyOptionColor(sh.color)))
+                }
+                Text("${sh.count}회", color = StSub, fontSize = 11.5.sp, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+            }
+        }
+    }
+}
+
+/** 거르기 줄: 선택 칸마다 `#테마` 이름과 옵션 칩(옵션 색 점). 고른 칩은 옵션 색 바탕. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterRows(fields: List<PathStats.FilterField>, filter: PathStats.Filter?, onPick: (PathStats.Filter?) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        fields.forEach { ff ->
+            Row(verticalAlignment = Alignment.Top) {
+                Text("#${ff.key}", color = StSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).width(64.dp), maxLines = 1)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ff.options.forEach { (o, hex) ->
+                        val on = filter != null && filter.key == ff.key && filter.value == o
+                        val c = skyOptionColor(hex)
+                        Row(
+                            Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                                .background(if (on) c else Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, if (on) Color.Transparent else c.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                .clickable { onPick(if (on) null else PathStats.Filter(ff.key, o)) }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!on) { Box(Modifier.size(8.dp).clip(CircleShape).background(c)); Spacer(Modifier.width(6.dp)) }
+                            Text(o, color = if (on) com.arch.sns.core.designsystem.ArchColors.ink else StInk, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** `분류별 | 모두` 알약(2026-11-30). 고른 것은 하늘색으로 채움. */
+@Composable
+private fun ViewChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (on) Paper.accentInk else StSub,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+            .then(if (on) Modifier.background(Paper.accent) else Modifier.border(1.dp, StBorder, RoundedCornerShape(999.dp)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .semantics { contentDescription = "$label 보기" + if (on) ", 지금" else "" },
+    )
+}
+
+/**
+ * `모두` 카드(2026-11-30): 머리 `모든 하위 N개`와 항목 고르기. 분류끼리 견준 줄([CatRow]) 먼저, 그다음 합친 줄.
+ */
+@Composable
+private fun AllCard(c: PathStats.Card, kc: Color, kd: Color, hiddenAll: List<String>, onHide: (String) -> Unit, onShow: (String) -> Unit) {
+    StatCard(kc) {
+        val keys = c.lines.map { it.key }
+        val hidden = hiddenAll.filter { it in keys }
+        var editing by remember { mutableStateOf(false) }
+        CardHead("모든 하위", "${c.count}개", near = true, trailing = if (c.singleTitle == null && (keys.size > 1 || hidden.isNotEmpty())) ({ HideButton(editing, hidden.size, keys.size) { editing = !editing } }) else null)
+        val single = c.singleTitle
+        when {
+            single != null -> Text("2개부터 통계가 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
+            c.lines.isEmpty() -> Text("같은 항목이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
+            else -> (if (editing) c.lines else c.lines.filter { it.key !in hidden }).forEachIndexed { i, l ->
+                if (i > 0) StDivider()
+                HideRow(l.key, editing, l.key in hidden, { onHide(l.key) }, { onShow(l.key) }) { if (l.cats.isNotEmpty()) CatRow(l) else LineRow(l, kd) }
+            }
+        }
+    }
+}
+
+/** 분류끼리 견준 줄(2026-11-30): 이름, 문장(명조), 분류마다 막대(분류 색), 뒤에 `합계 중 숙소 71%`. */
+@Composable
+private fun CatRow(l: PathStats.Line) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(l.key, color = StSub, fontSize = 13.sp)
+            Text("  분류 ${l.cats.size}개 견주기", color = StFaint, fontSize = 11.5.sp)
+        }
+        Text(l.sentence, color = StInk, fontSize = 15.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = SerifFamily, modifier = Modifier.padding(top = 6.dp))
+        val max = l.cats.maxOf { it.value }.coerceAtLeast(1e-9)
+        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            l.cats.forEach { cb ->
+                val col = GraphColors.keyword(cb.keyword)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(col))
+                    Spacer(Modifier.width(6.dp))
+                    Text(cb.keyword, color = StInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(72.dp))
+                    Canvas(Modifier.weight(1f).height(18.dp)) {
+                        val y = size.height / 2
+                        val h = 8.dp.toPx()
+                        drawRoundRect(Color.White.copy(alpha = 0.10f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
+                        val frac = (cb.value / max).toFloat().coerceIn(0.04f, 1f)
+                        drawRoundRect(col, Offset(0f, y - h / 2), Size(size.width * frac, h), CornerRadius(h / 2))
+                    }
+                    Text(cb.text, color = StInk, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.widthIn(min = 64.dp))
+                }
+            }
+        }
+        l.note?.let { Text(it, color = StSub, fontSize = 11.5.sp, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+/**
+ * 항목 고르기 시트(2026-11-30 다시): 아래에서 올라오는 종이 시트(모서리 18).
+ * 머리 `보일 항목` + 오른쪽 `3 / 5`, 아래 작게 카드 이름(`@맛집`)과 `체크한 항목만 보여요`.
+ * 줄마다 48dp: 왼쪽 둥근 체크 상자(체크 = 보임, 진한 하늘 채움에 흰 ✓), 이름. 줄 어디를 눌러도 바뀌고 카드에 바로 반영.
+ * 아래 `모두 보이기`(숨긴 게 있을 때) · `완료`.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ItemsSheet(title: String, keys: List<String>, hidden: List<String>, onShow: (String) -> Unit, onHide: (String) -> Unit, onClose: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Paper.bg,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("숨김 항목", color = Paper.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("${hidden.count { it in keys }} / ${keys.size}", color = Paper.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                listOf(title, "체크한 항목은 카드에서 숨겨요").filter { it.isNotBlank() }.joinToString("   "),
+                color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+            )
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper.white)
+                    .border(1.dp, Paper.border, RoundedCornerShape(14.dp))
+                    .heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            ) {
+                keys.forEachIndexed { i, k ->
+                    // 체크 = 숨김(2026-11-30). 처음엔 모두 빈 상자.
+                    val isHidden = k in hidden
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(Paper.line))
+                    Row(
+                        Modifier.fillMaxWidth().height(48.dp).clickable { if (isHidden) onShow(k) else onHide(k) }
+                            .padding(horizontal = 16.dp)
+                            .semantics { contentDescription = if (isHidden) "$k 숨김, 눌러 보이기" else "$k 보임, 눌러 숨기기" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CheckBoxMark(isHidden, fill = Paper.accentInk, line = Paper.boxLine, mark = Paper.white, size = 22.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Text(k, color = if (isHidden) Paper.sub else Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (hidden.isNotEmpty()) Text(
+                    "체크 모두 풀기", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { hidden.forEach(onShow) }.padding(horizontal = 4.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Pill("완료", Paper.accentInk, Paper.white, onClose)
+            }
+        }
+    }
+}
+
+/**
+ * 거르기 드롭다운(2026-11-30, 칩 줄 대신). 칸마다 알약 하나 `#테마  전체 ▾`, 고르면 `#테마  ● 궁궐 ▾`(하늘빛 테두리·글자, 옵션 색 점).
+ * 누르면 흰 메뉴가 **알약 줄 왼쪽 끝에서** 펼쳐진다(어느 알약을 눌러도 같은 자리, 폭은 화면에 맞춰 넓게, 옵션 이름은 줄이지 않고 다 보임).
+ * 메뉴 머리는 `#테마`, 그다음 `전체`와 옵션마다 한 줄(옵션 색 점, 고른 것 ✓). 한 번에 칸 하나만 거른다.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterDrops(fields: List<PathStats.FilterField>, filter: PathStats.Filter?, onPick: (PathStats.Filter?) -> Unit) {
+    var openKey by remember { mutableStateOf<String?>(null) }
+    val accent = com.arch.sns.core.designsystem.ArchColors.accent
+    Box(Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            fields.forEach { ff ->
+                val picked = filter?.takeIf { it.key == ff.key }?.value
+                Row(
+                    Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                        .background(if (picked != null) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, if (picked != null || openKey == ff.key) accent.copy(alpha = 0.7f) else StBorder, RoundedCornerShape(999.dp))
+                        .clickable { openKey = ff.key }
+                        .padding(horizontal = 12.dp)
+                        .semantics { contentDescription = "#${ff.key} 거르기, 지금 ${picked ?: "전체"}" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("#${ff.key}", color = StSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    if (picked != null) {
+                        val hex = ff.options.firstOrNull { it.first == picked }?.second
+                        if (hex != null) { Box(Modifier.size(8.dp).clip(CircleShape).background(skyOptionColor(hex))); Spacer(Modifier.width(5.dp)) }
+                    }
+                    Text(picked ?: "전체", color = if (picked != null) accent else StInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                    Text(if (openKey == ff.key) " ▴" else " ▾", color = StSub, fontSize = 10.5.sp)
+                }
+            }
+        }
+        val ff = fields.firstOrNull { it.key == openKey }
+        androidx.compose.material3.DropdownMenu(
+            expanded = ff != null,
+            onDismissRequest = { openKey = null },
+            containerColor = Paper.white,
+            modifier = Modifier.widthIn(min = 220.dp, max = 340.dp),
+        ) {
+            if (ff != null) {
+                val picked = filter?.takeIf { it.key == ff.key }?.value
+                Text("#${ff.key}", color = Paper.ink.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 4.dp))
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("전체", color = Paper.ink, fontSize = 14.sp, fontWeight = if (picked == null) FontWeight.Bold else FontWeight.Normal) },
+                    trailingIcon = { if (picked == null) Text("✓", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+                    onClick = { openKey = null; if (picked != null) onPick(null) },
+                )
+                ff.options.forEach { (o, hex) ->
+                    val on = o == picked
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(o, color = Paper.ink, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) },
+                        leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(optionColor(hex))) },
+                        trailingIcon = { if (on) Text("✓", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+                        onClick = { openKey = null; onPick(if (on) null else PathStats.Filter(ff.key, o)) },
+                    )
+                }
+            }
+        }
+    }
+}
+

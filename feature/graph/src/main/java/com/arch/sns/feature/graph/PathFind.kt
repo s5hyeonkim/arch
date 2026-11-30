@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -102,6 +106,7 @@ internal fun crumbDate(millis: Long, today: LocalDate = LocalDate.now()): String
 /**
  * crumbs 옆 날짜(2026-11-19). 탭=회차 고르기(둘 이상)만.
  * 언제 고치기는 여기 두지 않음(편집·회차 줄 점 꾹, 2026-11-19).
+ * 표 모드: [onPickAll]이 있으면 메뉴 맨 위 **전체**(모든 회차 직속 하위, 2026-11-20).
  */
 @Composable
 internal fun CrumbDateDrop(
@@ -110,10 +115,13 @@ internal fun CrumbDateDrop(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
     large: Boolean = false,
+    allSelected: Boolean = false,
+    onPickAll: (() -> Unit)? = null,
 ) {
     if (records.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     val multi = records.size > 1
+    val showAll = onPickAll != null && multi
     val recentFirst = remember(records) { records.asReversed() }
     val density = LocalDensity.current
     val size = if (large) 11.5.sp else 10.5.sp
@@ -122,7 +130,8 @@ internal fun CrumbDateDrop(
         Text(
             buildString {
                 if (multi) append("회차 ")
-                append(crumbDate(current.createdAt))
+                if (allSelected && showAll) append("전체")
+                else append(crumbDate(current.createdAt))
                 if (multi) append(if (open) " ▴" else " ▾")
             },
             color = Paper.accentInk,
@@ -136,7 +145,7 @@ internal fun CrumbDateDrop(
                 .then(
                     if (multi) Modifier
                         .clickable { open = !open }
-                        .semantics { contentDescription = "회차 고르기" }
+                        .semantics { contentDescription = if (allSelected && showAll) "회차 전체" else "회차 고르기" }
                     else Modifier.semantics { contentDescription = "기록 날짜" },
                 )
                 .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -163,9 +172,34 @@ internal fun CrumbDateDrop(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 14.dp, top = 4.dp, bottom = 6.dp),
                     )
+                    if (showAll) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (allSelected) Paper.accent else Color.Transparent)
+                                .clickable {
+                                    open = false
+                                    if (!allSelected) onPickAll!!()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .semantics { contentDescription = "회차 전체" },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "전체",
+                                color = if (allSelected) Paper.accentInk else Paper.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (allSelected) Text("✓", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                         recentFirst.forEachIndexed { i, b ->
-                            val cur = b.id == current.id
+                            val cur = !allSelected && b.id == current.id
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -228,6 +262,13 @@ internal fun PathTimeline(
     spec: com.arch.sns.core.domain.graph.PathSizing.Spec,
 ) {
     val col = GraphColors.keyword(records.first().keyword)
+    // 한 번에 [spec.lineDots]개까지(폰 7, 2026-11-24). 넘으면 오른쪽 ‹ ›로 그만큼 넘긴다. 지금 회차가 바뀌면 다시 지금이 보이게.
+    val curIdx = records.indexOfFirst { it.id == current }
+    var winStart by remember(records.size, current) { mutableStateOf<Int?>(null) }
+    val win = spec.dotWindow(records.size, curIdx, winStart)
+    val all = records
+    val records = all.subList(win.first, win.last + 1)
+    val more = all.size > records.size
     // 줄 길이 고정, 점만 나눔(2026-11-18, PathSizing.dotRow). `총 N개`는 첫 점 바로 위.
     BoxWithConstraints(modifier) {
         val row = spec.dotRow(records.size, maxWidth.value)
@@ -235,11 +276,50 @@ internal fun PathTimeline(
         val start = row.start.dp
         val gap = row.gap.dp
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                "총 ${records.size}개", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = (start - 6.dp).coerceAtLeast(0.dp), bottom = 2.dp),
-            )
-            Box(Modifier.fillMaxWidth().width(row.content.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "총 ${all.size}개", color = GraphColors.label.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = (start - 6.dp).coerceAtLeast(0.dp), bottom = 2.dp),
+                )
+                if (more) {
+                    Text(
+                        "  ${win.first + 1}–${win.last + 1}", color = GraphColors.muted, fontSize = 10.5.sp,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+            }
+            // 넘기기(2026-11-24): 버튼 대신 줄을 옆으로 밀기. 왼쪽으로 밀면 뒤(최근) 회차, 오른쪽이면 앞 회차.
+            // 미는 동안 줄이 손가락을 조금 따라오고, 48dp 넘게 밀고 놓으면 [lineDots]개만큼 넘긴다.
+            var swipe by remember { mutableStateOf(0f) }
+            val n = spec.lineDots
+            val canBack = win.first > 0
+            val canNext = win.last < all.size - 1
+            Box(
+                Modifier.fillMaxWidth().width(row.content.dp)
+                    .then(
+                        if (!more) Modifier
+                        else Modifier
+                            .pointerInput(win.first, all.size) {
+                                val need = 48.dp.toPx()
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        when {
+                                            swipe < -need && canNext -> winStart = win.first + n
+                                            swipe > need && canBack -> winStart = win.first - n
+                                        }
+                                        swipe = 0f
+                                    },
+                                    onDragCancel = { swipe = 0f },
+                                ) { ch, dx ->
+                                    ch.consume()
+                                    val can = (dx < 0 && canNext) || (dx > 0 && canBack)
+                                    swipe += if (can) dx else dx * 0.25f
+                                }
+                            }
+                            .graphicsLayer { translationX = swipe * 0.35f; alpha = 1f - (kotlin.math.abs(swipe) / 600f).coerceAtMost(0.3f) }
+                            .semantics { contentDescription = "회차 ${win.first + 1}부터 ${win.last + 1}까지, 옆으로 밀어 넘기기" },
+                    ),
+            ) {
                 Canvas(Modifier.fillMaxWidth().height(28.dp)) {
                     // 고정 줄: 첫 점 가운데 ~ 마지막 점 가운데.
                     if (records.size > 1) {
@@ -254,7 +334,7 @@ internal fun PathTimeline(
                         Modifier.offset(x = start + gap * k - inset).width(inset * 2)
                             .combinedClickable(
                                 onClickLabel = "이 회차 보기", onLongClickLabel = "언제 바꾸기",
-                                onLongClick = { onEditTime(b.id) }, onClick = { if (!cur) onPick(b.id) },
+                                onLongClick = withBuzz { onEditTime(b.id) }, onClick = { if (!cur) onPick(b.id) },
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -279,70 +359,146 @@ private fun TimelineDot(cur: Boolean, col: Color) {
     Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(28.dp)) {
             drawCircle(if (cur) col else col.copy(alpha = 0.55f), (if (cur) 5f else 4f) * density)
-            if (cur) drawCircle(Color.White.copy(alpha = 0.8f), 9f * density, style = Stroke(1.3f * density))
+            if (cur) drawCircle(GraphColors.label.copy(alpha = 0.8f), 9f * density, style = Stroke(1.3f * density))
         }
     }
 }
 
 
 /**
- * 바로 쓰기 칩: 최근 추가 2·기록 많은 순 2. 누르면 그 분류를 채운 새 기록.
- * 칩(2026-11-16 다시): 분류 색이 살짝 비치는 유리 칸, 왼쪽에 분류 색 원 안 진한 +, `@수유`.
+ * 빠른 기록 추가(2026-11-30): 최근 만든 같은 기록 4개. 상위 › 타이틀.
+ * 누르면 같은 기록 추가(분류·타이틀·상위 채움).
  */
 @Composable
-internal fun QuickChips(keywords: List<String>, onNew: (String) -> Unit, modifier: Modifier) {
-    if (keywords.isEmpty()) return
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        keywords.forEach { k ->
-            val c = GraphColors.keyword(k)
+internal fun QuickChips(
+    items: List<RecordPath.QuickAdd>,
+    onAddSame: (String) -> Unit,
+    modifier: Modifier,
+) {
+    if (items.isEmpty()) return
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+    ) {
+        items.forEach { q ->
+            val b = q.group.latest
+            val c = GraphColors.keyword(b.keyword)
+            val label = if (q.parentTitle.isNullOrBlank()) b.title else "${q.parentTitle} › ${b.title}"
             Row(
-                Modifier.height(38.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.height(38.dp).widthIn(max = 200.dp).clip(RoundedCornerShape(12.dp))
                     .background(Brush.verticalGradient(listOf(c.copy(alpha = 0.22f), c.copy(alpha = 0.10f))))
                     .border(1.dp, c.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                    .clickable { onNew(k) }
-                    .semantics { contentDescription = "@$k 새 기록" }
-                    .padding(start = 7.dp, end = 13.dp),
+                    .clickable { onAddSame(b.id) }
+                    .semantics { contentDescription = "$label 같은 기록 추가" }
+                    .padding(start = 7.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
                     Text("+", color = Paper.onKeyword, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(7.dp))
-                Text("@$k", color = GraphColors.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Column(Modifier.widthIn(max = 150.dp)) {
+                    val parent = q.parentTitle
+                    if (!parent.isNullOrBlank()) {
+                        Text(
+                            parent,
+                            color = GraphColors.muted,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        b.title,
+                        color = GraphColors.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
-/** 아래 입력줄: 치면 궤도에 찾은 기록, 이동(Go)이면 첫 기록으로 가거나 없으면 그 타이틀로 새 기록. */
+/**
+ * 아래 입력줄: 치면 궤도에 찾은 기록, 이동(Go)이면 첫 기록으로 가거나 없으면 그 타이틀로 새 기록.
+ * **최근 검색**(2026-11-30): 입력칸을 눌러 비어 있으면 위에 최근 검색어 알약(6개까지, 이 기기에만, 최근 것 왼쪽).
+ * 누르면 그 말로 찾고, 끝의 `지우기`로 모두 지움. 저장은 이동(Go)했을 때와 두 글자 넘게 친 채 입력칸을 떠날 때.
+ */
 @Composable
 internal fun PathSearchBar(text: String, onChange: (String) -> Unit, onGo: (String) -> Unit) {
     var q by remember { mutableStateOf(text) }
     LaunchedEffect(text) { if (text.isEmpty() && q.isNotBlank()) q = "" }
-    Row(
-        Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(Paper.bg).padding(start = 14.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(GraphIcons.Search, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (q.isEmpty()) Text("기록하거나 찾기", color = Paper.faint, fontSize = 15.sp)
-            BasicTextField(
-                q, { q = it; onChange(it) },
-                singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 15.sp),
-                cursorBrush = SolidColor(Ink),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onGo(q) }),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "기록하거나 찾기" },
-            )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("graph_view", android.content.Context.MODE_PRIVATE) }
+    var recent by remember { mutableStateOf(com.arch.sns.core.domain.graph.RecentWords.read(prefs.getString("recent_search", null))) }
+    fun keep(word: String) {
+        val next = com.arch.sns.core.domain.graph.RecentWords.add(recent, word)
+        if (next != recent) { recent = next; prefs.edit().putString("recent_search", com.arch.sns.core.domain.graph.RecentWords.write(next)).apply() }
+    }
+    var focused by remember { mutableStateOf(false) }
+    Column {
+        if (focused && q.isEmpty() && recent.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                recent.forEach { w ->
+                    Row(
+                        Modifier.height(32.dp).clip(RoundedCornerShape(999.dp)).background(Paper.bg)
+                            .border(1.dp, Paper.border, RoundedCornerShape(999.dp))
+                            .clickable { q = w; onChange(w) }
+                            .padding(horizontal = 12.dp)
+                            .semantics { contentDescription = "최근 검색 $w" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(GraphIcons.Time, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(w, color = Ink, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+                Text(
+                    "지우기", color = Paper.sub, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .clickable { recent = emptyList(); prefs.edit().remove("recent_search").apply() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .semantics { contentDescription = "최근 검색 모두 지우기" },
+                )
+            }
         }
-        if (q.isNotEmpty()) {
-            Text(
-                "×", color = Paper.sub, fontSize = 17.sp,
-                modifier = Modifier.clip(CircleShape).clickable { q = ""; onChange("") }.padding(horizontal = 10.dp, vertical = 4.dp)
-                    .semantics { contentDescription = "지우기" },
-            )
+        Row(
+            Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(Paper.bg).padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(GraphIcons.Search, contentDescription = null, tint = Paper.sub, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (q.isEmpty()) Text("기록하거나 찾기", color = Paper.faint, fontSize = 15.sp)
+                BasicTextField(
+                    q, { q = it; onChange(it) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Ink, fontSize = 15.sp),
+                    cursorBrush = SolidColor(Ink),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { keep(q); onGo(q) }),
+                    modifier = Modifier.fillMaxWidth()
+                        .onFocusChanged { f ->
+                            if (focused && !f.isFocused && q.trim().length >= 2) keep(q)
+                            focused = f.isFocused
+                        }
+                        .semantics { contentDescription = "기록하거나 찾기" },
+                )
+            }
+            if (q.isNotEmpty()) {
+                Text(
+                    "×", color = Paper.sub, fontSize = 17.sp,
+                    modifier = Modifier.clip(CircleShape).clickable { q = ""; onChange("") }.padding(horizontal = 10.dp, vertical = 4.dp)
+                        .semantics { contentDescription = "지우기" },
+                )
+            }
         }
     }
 }

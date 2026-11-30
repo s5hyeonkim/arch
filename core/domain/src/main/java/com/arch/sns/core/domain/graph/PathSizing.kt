@@ -33,6 +33,8 @@ object PathSizing {
     object Vert {
         /** Fold·Tablet 원자 위 여백(예전 96의 70% — 위 공간 30% 축소, 2026-11-17). */
         const val SIDE_TOP = 67.2f
+        /** Fold·Tablet 원자 위 여백은 화면 높이의 10%(최소 [SIDE_TOP], 2026-11-19). 큰 세로 화면에서 내용이 위로 몰리지 않게. */
+        const val SIDE_TOP_FRAC = 0.10f
         /**
          * 항목·링크 아래끝과 궤도 UI 사이 빈 여유(dp).
          * 실제 itemY는 [Spec.orbitClearance](= 이 값 + 옆 칸 호 상승 + 칸 UI 위쪽).
@@ -41,6 +43,10 @@ object PathSizing {
         const val ORBIT_GAP = 16f
         /** 궤도 칸(구슬·제목)이 호 점보다 위로 뻗는 대략 높이(dp). */
         const val ORBIT_SLOT_ABOVE = 52f
+        /** 궤도 칸(구슬 아래 반·제목·요약)이 호 점보다 아래로 뻗는 대략 높이(dp, 2026-11-19). */
+        const val ORBIT_SLOT_BELOW = 76f
+        /** 궤도를 띠 쪽으로 당길 때 남기는 최소 여유(구슬·제목 위쪽만, 2026-11-19). */
+        const val ORBIT_MIN_CLEAR = ORBIT_SLOT_ABOVE + 6f
         /** 처음 화면 최근 기록 줄 위쪽. 머리(위 18dp + 두 줄 약 50dp) 아래 12dp 안팎(2026-11-19, 92→80). */
         const val RECENT_TOP = 80f
         /** 폰 원자 자리 비율(예전 0.24의 70% — 위 공간 30% 축소, 2026-11-17). */
@@ -48,7 +54,8 @@ object PathSizing {
         const val HOME_ITEM_Y_FRAC = 0.56f
         const val HOME_ITEM_Y_MIN = 300f
         const val QUERY_ITEM_Y_FRAC = 0.5f
-        const val QUERY_HEAD_FRAC = 0.26f
+        /** 찾기 타겟(🔍·검색어) 세로 자리. 조금 위로(2026-11-23: 0.26→0.18). */
+        const val QUERY_HEAD_FRAC = 0.18f
         /** 원자/시간 줄 → 항목(+5, 2026-11-17). 시간 줄이 있으면 +5 더(2026-11-18). */
         const val MID_SIDE_LINE = 158f
         const val MID_NO_LINE = 201f
@@ -75,8 +82,13 @@ object PathSizing {
         /** 표 전용 전체 화면: 도구 줄만(위 12 + 누르는 영역 36 + 여유). */
         const val TABLE_TOP_IMMERSIVE = 56f
         const val TABLE_QUERY_EXTRA = 96f
-        const val TABLE_BOTTOM_OMNI = 83f
-        const val TABLE_BOTTOM_HANDLE = 52f
+        /**
+         * 표·타임라인 아래 여백(검색 보일 때). 검색창 50 + 아래 14 + 틈 ~48.
+         * 2026-11-23: 83→112 — 스크롤이 아래 찾기와 겹치지 않게.
+         */
+        const val TABLE_BOTTOM_OMNI = 112f
+        /** 손잡이만(검색 숨김). 얇은 막대 28 + 아래 8(2026-11-23: 찾기 버튼 72→36). */
+        const val TABLE_BOTTOM_HANDLE = 36f
         const val TABLE_TOP_TABLET_EXTRA = 10f
         /** 검색줄 아래 여백: 표·타임라인 14, 궤도 28. */
         const val SEARCH_BOTTOM_TABLE = 14f
@@ -139,7 +151,10 @@ object PathSizing {
 
         /** Fold·Tablet: 항목·링크 구역 위쪽. [sideLine]이면 옆 시간 줄 높이만큼 더 낮춤. */
         fun midTop(sideLine: Boolean): Float =
-            Vert.SIDE_TOP + (if (sideLine) Vert.MID_SIDE_LINE else Vert.MID_NO_LINE) * gap
+            sideTop() + (if (sideLine) Vert.MID_SIDE_LINE else Vert.MID_NO_LINE) * gap
+
+        /** Fold·Tablet 원자 위쪽: 높이의 10%, 최소 [Vert.SIDE_TOP]. 폰은 [Vert.SIDE_TOP] 그대로(폰은 [atomY]를 쓴다). */
+        fun sideTop(): Float = if (wide) max(Vert.SIDE_TOP, layoutHeight * Vert.SIDE_TOP_FRAC) else Vert.SIDE_TOP
 
         /** 폰: 링크 쪽지 띠 위쪽. */
         fun bandTop(atomY: Float, belowLine: Boolean): Float =
@@ -147,6 +162,12 @@ object PathSizing {
 
         /** 폰: 회차 줄 위쪽. */
         fun phoneTimelineY(atomY: Float): Float = atomY + Vert.PHONE_TIMELINE * gap
+
+        /**
+         * 궤도 가운데가 내려갈 수 있는 아래 한계까지 화면 바닥에서 띄울 거리(2026-11-19): 검색줄(또는 손잡이) + 궤도 칸 아래쪽.
+         * 가로 태블릿처럼 낮은 화면에서 항목·링크 띠가 길면 궤도가 검색줄에 겹쳤다.
+         */
+        fun orbitFloorGap(omniHidden: Boolean): Float = tableBottom(omniHidden) + Vert.ORBIT_SLOT_BELOW
 
         /** 찾기 머리 위쪽. */
         fun queryHeadY(): Float = layoutHeight * Vert.QUERY_HEAD_FRAC
@@ -223,6 +244,24 @@ object PathSizing {
          * 점만 그 위에 고르게 나눈다. 밀기·최대 간격 없음.
          * [width]는 줄 폭(dp). [DotRow.start] 첫 점 가운데 x, [DotRow.length] 첫~마지막 점(곧 고정 줄 길이).
          */
+        /**
+         * 회차 줄에 보일 회차 구간(2026-11-24). [count]가 [lineDots] 이하면 전부.
+         * 넘으면 [lineDots]개만: [start]가 없으면 지금 회차([current])가 들어가게, 되도록 최근 쪽.
+         * [start]가 있으면(‹ ›로 넘긴 뒤) 그 자리부터(지금 회차가 빠져도 됨).
+         */
+        fun dotWindow(count: Int, current: Int, start: Int? = null): IntRange {
+            val max = lineDots.coerceAtLeast(1)
+            if (count <= max) return 0 until count
+            val last = count - max
+            val s = when {
+                start != null -> start.coerceIn(0, last)
+                current < 0 -> last
+                current >= last -> last
+                else -> (current - max / 2).coerceIn(0, last)
+            }
+            return s until s + max
+        }
+
         fun dotRow(count: Int, width: Float): DotRow {
             val n = count.coerceAtLeast(1)
             val length = (width - 2 * DOT_INSET).coerceAtLeast(0f)
@@ -277,7 +316,8 @@ object PathSizing {
         val visible = (2 * ((half - 0.3f).toInt()) + 1).coerceAtLeast(1)
         // 세로로 긴 화면(세운 태블릿·폴더블, 회전해도 높이/폭으로 다시 판별). short면 layoutHeight 기준.
         val tall = h / w >= 1.45f
-        val gap = if (h > 820f) min(h / 760f, if (tall) 1.6f else 1.3f) else 1f
+        // 세로 간격 배율 상한: 긴 화면도 1.35(2026-11-19, 1.6이면 태블릿 세로가 휑했다).
+        val gap = if (h > 820f) min(h / 760f, if (tall) 1.35f else 1.3f) else 1f
         // Fold·Tablet 폭: 검색창 90%·최근 5. Cover·Phone: 검색 560·최근 3.
         val wideBand = size == Size.Fold || size == Size.Tablet
         // 옆 배치: 폭 클래스와 별도로 짧은 변이 충분할 때만(폰 가로 760×360 → size=Fold, wide=false).
@@ -292,9 +332,10 @@ object PathSizing {
             wide && size == Size.Fold -> if (tall) min(h * 0.22f, 260f) else min(h * 0.18f, 160f)
             else -> min(h * 0.14f, 112f)
         }
+        // 회차 줄 한 번에 보이는 점 수(2026-11-24: 폰 7, 넘으면 ‹ ›로 넘김).
         val lineDots = when (size) {
             Size.Cover -> 4
-            Size.Phone -> 6
+            Size.Phone -> 7
             Size.Fold -> 8
             Size.Tablet -> 12
         }

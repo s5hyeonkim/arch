@@ -140,12 +140,21 @@ private fun RecordShareCard(graph: ConnectionGraph, block: GraphBlock, credit: S
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                     row.forEach { c ->
                         Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(c.key, color = P.faint, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (c.kind == "check") (if (GraphWire.checkOf(c.field["value"])) "네" else "아니요") else c.text,
-                                color = P.ink, fontSize = 15.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                            // URL(2026-11-20 다시): 위에 이름, 아래 호스트 아이콘(상세와 같게).
+                            if (c.kind == "url") {
+                                Text(c.key, color = P.faint, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                UrlHostIcon(c.field["value"].toString(), {}, size = 18, clickable = false, tint = P.ink)
+                            } else {
+                                Text(c.key, color = P.faint, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                // 체크(2026-11-20): 네/아니요 글자 대신 체크 상자.
+                                if (c.kind == "check") {
+                                    CheckBoxMark(GraphWire.checkOf(c.field["value"]), fill = P.ink, line = P.faint, mark = P.bg, size = 18.dp)
+                                } else Text(
+                                    c.text,
+                                    color = P.ink, fontSize = 15.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))

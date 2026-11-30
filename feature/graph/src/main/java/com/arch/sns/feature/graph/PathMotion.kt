@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
@@ -66,4 +67,63 @@ private fun Modifier.pinchToggleRaw(onOut: () -> Unit, onIn: () -> Unit): Modifi
             }
         }
     }
+}
+
+/**
+ * 두 손가락 가로 쓸기(2026-11-19·20).
+ * 왼쪽 → 오른쪽 = 이전([onBack]), 오른쪽 → 왼쪽 = 다음([onForward]).
+ * 가운데가 가로로 72dp 넘게, 세로는 가로의 60% 안, 손가락 사이 거리 0.8~1.25배(핀치 아님)일 때 한 번.
+ * 위쪽(Initial)에서 보기만 하다가 알아챈 뒤부터 먹어, 표 가로 스크롤·핀치와 겹치지 않는다.
+ */
+@Composable
+internal fun Modifier.twoFingerBack(enabled: Boolean, onBack: () -> Unit, onForward: (() -> Unit)? = null): Modifier {
+    val back = androidx.compose.runtime.rememberUpdatedState(onBack)
+    val forward = androidx.compose.runtime.rememberUpdatedState(onForward)
+    val on = androidx.compose.runtime.rememberUpdatedState(enabled)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return pointerInput(Unit) {
+        val need = 72.dp.toPx()
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var start: androidx.compose.ui.geometry.Offset? = null
+            var startD = 0f
+            var fired = false
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val pressed = ev.changes.filter { it.pressed }
+                if (pressed.isEmpty()) break
+                if (fired) { ev.changes.forEach { it.consume() }; continue }
+                if (pressed.size != 2 || !on.value) { start = null; continue }
+                val mid = (pressed[0].position + pressed[1].position) / 2f
+                val d = (pressed[0].position - pressed[1].position).getDistance()
+                val s = start
+                if (s == null) { start = mid; startD = d; continue }
+                val dx = mid.x - s.x
+                val dy = kotlin.math.abs(mid.y - s.y)
+                val ratio = if (startD > 0f) d / startD else 1f
+                val horiz = kotlin.math.abs(dx) > need && dy < kotlin.math.abs(dx) * 0.6f && ratio in 0.8f..1.25f
+                when {
+                    horiz && dx > 0f -> {
+                        fired = true
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
+                        back.value()
+                        ev.changes.forEach { it.consume() }
+                    }
+                    horiz && dx < 0f && forward.value != null -> {
+                        fired = true
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
+                        forward.value?.invoke()
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 꾹 누름에 짧은 진동을 붙인다(2026-11-19). `onLongClick = withBuzz { … }`. */
+@Composable
+internal fun withBuzz(f: () -> Unit): () -> Unit {
+    val h = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return { h.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); f() }
 }

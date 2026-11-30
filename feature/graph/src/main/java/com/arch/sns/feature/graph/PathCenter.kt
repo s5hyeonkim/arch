@@ -44,7 +44,7 @@ import com.arch.sns.core.domain.graph.RecordPath
 
 /**
  * 가운데 원자·시간 줄(2026-11-17). 항목·링크 띠는 [PathFieldsNotesBand], 궤도와는 SubcomposeLayout.
- * 원자 꾹 → 구슬 옆 세로 편집·휴지통·SNS 카드·초대·내려받기·자료형(2026-11-19).
+ * 원자 꾹 → 구슬 옆 세로 편집·복사·붙여넣기·휴지통·SNS 카드·초대·내려받기·자료형(2026-11-19·24).
  */
 @Composable
 internal fun BoxScope.PathCenterHead(
@@ -58,17 +58,37 @@ internal fun BoxScope.PathCenterHead(
     actions: PathActions,
     author: String,
     canEdit: Boolean,
+    canPaste: Boolean,
     onExport: (List<GraphBlock>, String) -> Unit,
+    /** 같은 기록 바로 추가(번개 배지, 2026-11-30). */
+    onBolt: (() -> Unit)? = null,
 ) {
     var menu by remember(inst.id) { mutableStateOf(false) }
     var shareOpen by remember(inst.id) { mutableStateOf(false) }
     val openDetail = { actions.openSheet(inst.id, true) }
-    val openMenu = { menu = true }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // 꾹(2026-11-19): 진동 + 검색창 잠시 숨김(닫으면 원래대로).
+    val openMenu = {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        menu = true
+    }
+    androidx.compose.runtime.LaunchedEffect(menu) { actions.menuOpen(menu) }
+    androidx.compose.runtime.DisposableEffect(inst.id) { onDispose { actions.menuOpen(false) } }
     val invite = {
         menu = false
         val head = graph.ancestors(inst).lastOrNull() ?: inst
         actions.openShare(inst.shareId ?: head.shareId ?: head.id)
     }
+    val railEdit = { menu = false; actions.open(inst.id); actions.startEdit() }
+    val railDelete = { menu = false; actions.askDelete(inst.id) }
+    val railShare = { menu = false; shareOpen = true }
+    val railExport = {
+        menu = false
+        onExport(RecordPath.subtree(graph, inst, allInstances = true).reversed(), inst.title)
+    }
+    val railSettings = { menu = false; actions.openFields(inst.id) }
+    val railCopy = { menu = false; actions.copyRecord(inst.id) }
+    val railPaste = { menu = false; actions.pasteRecord(inst.id) }
     if (shareOpen) {
         RecordShareDialog(graph, inst, if (inst.mine) author else null) { shareOpen = false }
     }
@@ -81,7 +101,7 @@ internal fun BoxScope.PathCenterHead(
         // Fold·Tablet: 원자/시간 줄 → (항목·링크는 PathFieldsNotesBand).
         if (sideLine) {
             Row(
-                Modifier.align(Alignment.TopCenter).offset(y = PathSizing.Vert.SIDE_TOP.dp).fillMaxWidth(0.8f),
+                Modifier.align(Alignment.TopCenter).offset(y = spec.sideTop().dp).fillMaxWidth(0.8f),
                 verticalAlignment = Alignment.Top,
             ) {
                 AtomWithRail(
@@ -89,17 +109,18 @@ internal fun BoxScope.PathCenterHead(
                     menu = menu,
                     ballOnly = true,
                     canEdit = canEdit,
+                    canPaste = canPaste,
                     onDetail = openDetail,
                     onMenu = openMenu,
-                    onEdit = { menu = false; actions.open(inst.id); actions.startEdit() },
-                    onDelete = { menu = false; actions.askDelete(inst.id) },
-                    onShare = { menu = false; shareOpen = true },
+                    onEdit = railEdit,
+                    onDelete = railDelete,
+                    onShare = railShare,
                     onInvite = invite,
-                    onExport = {
-                        menu = false
-                        onExport(RecordPath.subtree(graph, inst, allInstances = true).reversed(), inst.title)
-                    },
-                    onSettings = { menu = false; actions.openFields(inst.id) },
+                    onExport = railExport,
+                    onSettings = railSettings,
+                    onCopy = railCopy,
+                    onPaste = railPaste,
+                    onBolt = onBolt,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Spacer(Modifier.width(36.dp))
@@ -119,18 +140,19 @@ internal fun BoxScope.PathCenterHead(
                 menu = menu,
                 ballOnly = false,
                 canEdit = canEdit,
+                canPaste = canPaste,
                 onDetail = openDetail,
                 onMenu = openMenu,
-                onEdit = { menu = false; actions.open(inst.id); actions.startEdit() },
-                onDelete = { menu = false; actions.askDelete(inst.id) },
-                onShare = { menu = false; shareOpen = true },
+                onEdit = railEdit,
+                onDelete = railDelete,
+                onShare = railShare,
                 onInvite = invite,
-                onExport = {
-                    menu = false
-                    onExport(RecordPath.subtree(graph, inst, allInstances = true).reversed(), inst.title)
-                },
-                onSettings = { menu = false; actions.openFields(inst.id) },
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = PathSizing.Vert.SIDE_TOP.dp),
+                onExport = railExport,
+                onSettings = railSettings,
+                onCopy = railCopy,
+                onPaste = railPaste,
+                onBolt = onBolt,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = spec.sideTop().dp),
             )
         }
     } else {
@@ -140,17 +162,18 @@ internal fun BoxScope.PathCenterHead(
             menu = menu,
             ballOnly = false,
             canEdit = canEdit,
+            canPaste = canPaste,
             onDetail = openDetail,
             onMenu = openMenu,
-            onEdit = { menu = false; actions.open(inst.id); actions.startEdit() },
-            onDelete = { menu = false; actions.askDelete(inst.id) },
-            onShare = { menu = false; shareOpen = true },
+            onEdit = railEdit,
+            onDelete = railDelete,
+            onShare = railShare,
             onInvite = invite,
-            onExport = {
-                menu = false
-                onExport(RecordPath.subtree(graph, inst, allInstances = true).reversed(), inst.title)
-            },
-            onSettings = { menu = false; actions.openFields(inst.id) },
+            onExport = railExport,
+            onSettings = railSettings,
+            onCopy = railCopy,
+            onPaste = railPaste,
+            onBolt = onBolt,
             modifier = Modifier.align(Alignment.TopCenter).offset(y = atomY - PathSizing.Vert.PHONE_ATOM_NUDGE.dp),
         )
         if (belowLine) {
@@ -176,6 +199,7 @@ private fun AtomWithRail(
     menu: Boolean,
     ballOnly: Boolean,
     canEdit: Boolean,
+    canPaste: Boolean,
     onDetail: () -> Unit,
     onMenu: () -> Unit,
     onEdit: () -> Unit,
@@ -184,10 +208,13 @@ private fun AtomWithRail(
     onInvite: () -> Unit,
     onExport: () -> Unit,
     onSettings: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onBolt: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
-        CenterAtom(inst, Modifier, ballOnly = ballOnly, onClick = onDetail, onLongClick = onMenu)
+        CenterAtom(inst, Modifier, ballOnly = ballOnly, onClick = onDetail, onLongClick = onMenu, onEditBody = if (canEdit) onEdit else null, onBolt = onBolt.takeUnless { menu })
         if (menu) {
             Column(
                 Modifier
@@ -200,6 +227,10 @@ private fun AtomWithRail(
                 if (canEdit) {
                     AtomRailDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk, onEdit)
                     AtomRailDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White, onDelete)
+                }
+                AtomRailDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label, onCopy)
+                if (canPaste) {
+                    AtomRailDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label, onPaste)
                 }
                 if (inst.mine) {
                     AtomRailDot(GraphIcons.ShareOut, "SNS로 공유", Glass.copy(alpha = 0.16f), GraphColors.label, onShare)
@@ -255,6 +286,7 @@ internal fun PathFieldsNotesBand(
             canEdit = canEdit,
             onSaveWire = if (canEdit) ({ actions.saveCell(inst.id, it) }) else null,
             graph = graph,
+            onToast = actions.showToast,
         )
         NotesBand(notes, actions.go, tablet = spec.isTablet)
     }
@@ -306,7 +338,7 @@ internal fun BoxScope.PathQueryHead(
             Text(
                 if (itemsEmpty) "전체에서 찾기" else "전체에서 더 찾기",
                 // 밤하늘 위 글자는 두 모드 모두 밝은 하늘색(2026-11-18, 진한 하늘색은 남색 위에서 안 보였다).
-                color = com.arch.sns.core.designsystem.ArchColors.accent,
+                color = PathPaint.current.accentText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier

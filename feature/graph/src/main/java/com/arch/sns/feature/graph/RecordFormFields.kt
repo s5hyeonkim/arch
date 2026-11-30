@@ -195,26 +195,56 @@ internal fun TitleList(state: RecordFormState, vm: RecordForm) {
 /** 처음 쓰는 사람에게 보여 줄 종류(2026-11-11). */
 internal val KEYWORD_PRESETS = listOf("맛집", "카페", "여행", "독서", "영화", "운동")
 
-/** 항목 한 줄: 키 · 자료형 · ×, 그 아래 값. */
+/** 항목 한 줄: 키 · 자료형 · ×, 그 아래 값. URL은 이름 칸 없이 자동 키(2026-11-20). */
 @Composable
-internal fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, vm: RecordForm) {
+internal fun FieldRow(
+    i: Int,
+    r: EditRow,
+    d: EditDraft,
+    graph: ConnectionGraph,
+    vm: RecordForm,
+    /** 끌어서 순서 바꾸기 손잡이(2026-11-30). null이면 없음(항목이 하나뿐). */
+    handle: Modifier? = null,
+) {
     val valueFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val bad = d.errorKey != null && d.errorKey == r.key.trim()
+    // URL 키가 비었으면 자동 `URL`·`URL2`…(자료형을 URL로 바꾼 직후).
+    androidx.compose.runtime.LaunchedEffect(r.kind, r.key) {
+        if (r.kind == "url" && r.key.isBlank()) {
+            val used = d.rows.mapIndexedNotNull { j, row -> if (j == i) null else row.key }
+            vm.setRow(i, r.copy(key = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(used)))
+        }
+    }
     // 한 줄: 이름 칸 · 자료형 칩 · 값 칸 · ×(2026-11-10). 옆 표제 없이 흐린 예시만, 적고 나면 칸이 사라져 글자만 보인다.
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(84.dp)) {
-                Input(
-                    r.key, "예: 저자",
-                    { typed ->
-                        // `키: 값`을 치면 나누고 값 칸으로(2026-11-10).
-                        val (row, split) = typedKey(r, typed, graph, d.keyword, otherKeys(d, i))
-                        vm.setRow(i, row)
-                        if (split && !isExtraKind(row.kind)) runCatching { valueFocus.requestFocus() }
-                    },
-                    TextStyle(fontSize = 13.sp, color = Paper.ink, fontWeight = FontWeight.Bold), bad = bad, boxed = true, soft = true,
-                    onFocus = { vm.focus(i, PART_KEY); vm.setKeywordOpen(false) },
-                )
+            if (handle != null) {
+                Box(
+                    handle.padding(end = 2.dp).size(width = 22.dp, height = 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GraphIcons.Drag, contentDescription = "끌어서 순서 바꾸기", tint = Paper.faint, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (r.kind == "url") {
+                // 이름 안 받음: 링크 기호만(저장 키는 URL·URL2…).
+                Box(Modifier.width(84.dp).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                    Icon(GraphIcons.Link, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp))
+                }
+            } else {
+                Box(Modifier.width(84.dp)) {
+                    Input(
+                        r.key, "예: 저자",
+                        { typed ->
+                            // `키: 값`을 치면 나누고 값 칸으로(2026-11-10).
+                            val (row, split) = typedKey(r, typed, graph, d.keyword, otherKeys(d, i))
+                            vm.setRow(i, row)
+                            if (split && !isExtraKind(row.kind)) runCatching { valueFocus.requestFocus() }
+                        },
+                        TextStyle(fontSize = 13.sp, color = Paper.ink, fontWeight = FontWeight.Bold), bad = bad, boxed = true, soft = true,
+                        onFocus = { vm.focus(i, PART_KEY); vm.setKeywordOpen(false) },
+                    )
+                }
             }
             Spacer(Modifier.width(6.dp))
             KindChip(r.kind) { vm.setKind(i, it) }
@@ -231,7 +261,7 @@ internal fun FieldRow(i: Int, r: EditRow, d: EditDraft, graph: ConnectionGraph, 
             if (r.kind == "date") DateButton(r.text) { vm.setText(i, it) }
             Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clickable { vm.removeRow(i) }.padding(horizontal = 6.dp))
         }
-        KeyHints(i, r, d, graph, d.keyword) { vm.setRow(i, it) }
+        if (r.kind != "url") KeyHints(i, r, d, graph, d.keyword) { vm.setRow(i, it) }
         ValueHints(i, r, d, graph) { vm.setRow(i, it) }
         if (bad) Err(d.error)
     }
@@ -293,19 +323,22 @@ internal fun Picker(
     onFocusLost: () -> Unit = {},
 ) {
     FlowRow(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, if (bad) Paper.error else Paper.border, RoundedCornerShape(8.dp)).padding(4.dp),
+        // 높이 맞춤(2026-11-24): 고른 기록이 없을 때는 위아래 여백 없이 입력 칸만 → 왼쪽 이름 칸(위아래 8dp)과 같은 높이.
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Paper.white).border(1.dp, if (bad) Paper.error else Paper.border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 4.dp, vertical = if (r.targets.isEmpty()) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         r.targets.mapNotNull { state.graph.byId[it] }.forEach { t ->
-            Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 고른 기록 pill과 `+ 링크 추가` pill은 같은 높이 28dp·같은 글자 12sp(2026-11-24).
+            Row(Modifier.height(LinkPillH).clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
                 Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
                 Text("×", color = Paper.sub, modifier = Modifier.clickable { vm.unpick(i, t.id) }.padding(horizontal = 6.dp))
             }
         }
         if (if (r.kind == "parent") r.targets.isEmpty() else r.targets.size < 10) {
-            // 기록을 고른 뒤에는 `+ 링크 추가` pill(2026-11-17, 예전 흐린 "+ 더 찾기"). 누르면 찾기 칸이 된다.
+            // 두 번째 기록부터 `+ 링크 추가` pill(2026-11-17·24). 첫 기록은 입력 칸.
             var more by remember(i) { mutableStateOf(false) }
             val moreFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             androidx.compose.runtime.LaunchedEffect(more) { if (more) runCatching { moreFocus.requestFocus() } }
@@ -368,41 +401,23 @@ internal fun Suggestions(i: Int, r: EditRow, state: RecordFormState, vm: RecordF
     }
 }
 
-/** 블록 링크 한 줄: 찾기 상자(10개까지), ×, 아래 작게 링크 이름. */
+/** 블록 링크 한 줄: 링크 이름 입력 · 기록 찾기(첫 기록은 입력, 둘부터 `+ 링크 추가` pill) · ×. */
 @Composable
 internal fun LinkRow(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm) {
     val d = state.draft
     val bad = d.errorKey != null && d.errorKey == r.key.trim()
-    // 한 줄: 링크 이름 · 기록 고르기 · ×(2026-11-10). 비어 있으면 흐린 예시 대신 **pill 버튼**(2026-11-17):
-    // `+ 링크 이름`, `+ 기록 고르기`. 누르면 그 자리가 입력 칸이 되고 키보드가 올라온다. 빈 채로 나가면 다시 pill.
-    var keyOn by remember(i) { mutableStateOf(false) }
-    var pickOn by remember(i) { mutableStateOf(false) }
-    val keyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val pickFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(keyOn) { if (keyOn) runCatching { keyFocus.requestFocus() } }
-    androidx.compose.runtime.LaunchedEffect(pickOn) { if (pickOn) runCatching { pickFocus.requestFocus() } }
-    val keyPill = r.key.isBlank() && !keyOn && !bad
-    val pickPill = r.targets.isEmpty() && r.text.isBlank() && !pickOn && !bad
+    // 링크 이름·첫 기록은 처음부터 입력 칸(2026-11-24). 두 번째 기록부터는 Picker 안 `+ 링크 추가` pill.
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(96.dp)) {
-                if (keyPill) {
-                    LinkAddPill("링크 이름") { keyOn = true }
-                } else {
-                    Input(
-                        r.key, "예: 추천", { vm.setKey(i, it) }, TextStyle(fontSize = 13.sp, color = Paper.ink, fontWeight = FontWeight.Bold),
-                        bad = bad, boxed = true, soft = true, onFocus = { vm.focus(i); vm.setKeywordOpen(false) },
-                        focusRequester = keyFocus, onFocusLost = { keyOn = false },
-                    )
-                }
+                Input(
+                    r.key, "예: 추천", { vm.setKey(i, it) }, TextStyle(fontSize = 13.sp, color = Paper.ink, fontWeight = FontWeight.Bold),
+                    bad = bad, boxed = true, soft = true, onFocus = { vm.focus(i); vm.setKeywordOpen(false) },
+                )
             }
             Spacer(Modifier.width(6.dp))
             Box(Modifier.weight(1f)) {
-                if (pickPill) {
-                    LinkAddPill("기록 고르기") { pickOn = true }
-                } else {
-                    Picker(i, r, state, vm, bad, "예: 수레바퀴 아래서", focusRequester = pickFocus, onFocusLost = { pickOn = false })
-                }
+                Picker(i, r, state, vm, bad, "예: 수레바퀴 아래서")
             }
             Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clickable { vm.removeRow(i) }.padding(horizontal = 6.dp))
         }
@@ -443,15 +458,39 @@ internal fun Modifier.showWhenAppears(key: Any): Modifier {
 @Composable
 private fun LinkAddPill(label: String, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft)
+        Modifier.height(LinkPillH).clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft)
             .border(1.dp, Paper.accentInk.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(start = 9.dp, end = 12.dp, top = 7.dp, bottom = 7.dp)
+            .padding(start = 9.dp, end = 12.dp)
             .semantics { contentDescription = "$label 적기" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("+", color = Paper.accentInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("+", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(4.dp))
-        Text(label, color = Paper.accentInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
+
+/** 링크 줄 pill 높이(고른 기록·`+ 링크 추가` 같음, 2026-11-24). */
+private val LinkPillH = 28.dp
+
+/**
+ * 기간 줄(2026-11-30, 예전 `언제`). 장소 아래 한 줄: 이름표 `기간`, 오른쪽에 값(기본 `지금`)과 `›`.
+ * 누르면 기간 창([RecordTimeDialog]).
+ */
+@Composable
+internal fun PeriodLine(text: String, onClick: () -> Unit) {
+    LabeledLine("기간") {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp)
+                .semantics { contentDescription = "기간 $text, 바꾸기" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(GraphIcons.Calendar, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(text, color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("›", color = Paper.sub, fontSize = 16.sp)
+        }
+    }
+}
+

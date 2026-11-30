@@ -55,7 +55,7 @@ internal fun MapTabs(
     val cur = tabs.firstOrNull { it.key == selected }
     val label = cur?.let { mapTabLabel(it.name) } ?: "전체"
     val shape = RoundedCornerShape(12.dp)
-    Column(modifier.padding(start = 12.dp)) {
+    Column(modifier.padding(start = 12.dp, end = 8.dp)) {
         Row(
             Modifier
                 .shadow(8.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)

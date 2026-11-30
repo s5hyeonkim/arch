@@ -42,12 +42,16 @@ data class NewBlockState(
     val parentFixed: Boolean = false,
     /** 언제(2026-11-16). null이면 지금(저장하는 때). 고르면 저장 뒤 setRecordedAt으로 적는다. */
     val recordedAt: Long? = null,
+    /** 기간 끝(2026-11-30). null이면 한때. */
+    val recordedEnd: Long? = null,
     /** 언제 바꾸기 창을 열었나. */
     val timeOpen: Boolean = false,
     /** 계획 상태(2026-11-16). 기본 완료. */
     val planStatus: com.arch.sns.core.domain.graph.PlanStatus = com.arch.sns.core.domain.graph.PlanStatus.Done,
     /** 요약(타이틀 아래 짧은 정보, 상태와 무관). */
     val subtitle: String = "",
+    /** 본문(2026-11-30). */
+    val body: String = "",
 ) {
     internal fun form() = RecordFormState(
         graph, draft, keywordOpen, isNewKeyword, keywordColorIndex, isNewKeyword && (newColor == null || colorOpen), titleOpen = titleOpen,
@@ -89,7 +93,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             val p = com.arch.sns.core.domain.graph.SharedText.parse(shared.text, shared.subject)
             val rows = buildList {
                 addAll(_state.value.draft.rows.filter { it.kind == "parent" || it.kind == "place" })
-                p.url?.let { add(EditRow("링크", "url", text = it)) }
+                p.url?.let { add(EditRow(com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(map { it.key }), "url", text = it)) }
                 p.memo?.let { add(EditRow("메모", "text", text = it)) }
                 if (p.url == null && p.memo == null) add(EditRow("", "text"))
             }
@@ -127,7 +131,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                         parentApplied = true
                         next = next.copy(draft = next.draft.copy(title = title.trim()))
                     }
-                    // 바로 쓰기 칩(2026-11-16, 길 찾기 첫 화면): 그 분류를 채운 새 기록.
+                    // 분류만 채운 새 기록(`?keyword=`, 예전 바로 쓰기·호환).
                     if (sameAs == null && parentId == null && title.isNullOrBlank() && !keyword.isNullOrBlank() && !parentApplied) {
                         parentApplied = true
                         next = withKeyword(next, keyword.trim())
@@ -238,10 +242,18 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
 
     private fun applyKind(i: Int, kind: String) = edit { d ->
         d.copy(rows = d.rows.mapIndexed { j, r ->
-            if (j == i) r.copy(
-                kind = kind,
-                targets = if (kind == "block" || kind == "parent") r.targets.take(if (kind == "parent") 1 else 10) else emptyList(),
-            ) else r
+            if (j != i) r
+            else {
+                val next = r.copy(
+                    kind = kind,
+                    targets = if (kind == "block" || kind == "parent") r.targets.take(if (kind == "parent") 1 else 10) else emptyList(),
+                )
+                // URL로 바꾸면 이름을 받지 않고 자동 키(2026-11-20).
+                if (kind == "url" && r.kind != "url") {
+                    val used = d.rows.mapIndexedNotNull { idx, row -> if (idx == i) null else row.key }
+                    next.copy(key = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(used))
+                } else next
+            }
         }, error = null, errorKey = null)
     }
     override fun setCode(i: Int, code: String) = row(i) { it.copy(code = code) }
@@ -251,6 +263,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     override fun appendRow(row: EditRow) = edit { it.copy(rows = it.rows + row) }
     override fun addLink() = edit { it.copy(rows = it.rows + EditRow("", "block"), active = it.rows.size) }
     override fun removeRow(i: Int) = edit { d -> if (d.rows.getOrNull(i)?.let { it.kind == "parent" || it.isPlaceSlot } == true) d else d.copy(rows = d.rows.filterIndexed { j, _ -> j != i }, active = null) }
+    override fun moveRow(from: Int, to: Int) = edit { d -> d.copy(rows = com.arch.sns.core.domain.graph.ReorderDrop.move(d.rows, from, to), active = null) }
     override fun pick(i: Int, id: String) = row(i) { r ->
         val t = _state.value.graph.byId[id]
         when {
@@ -282,10 +295,12 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     fun dismissAlert() = _state.update { it.copy(alert = null) }
     fun openTime(open: Boolean) = _state.update { it.copy(timeOpen = open) }
     fun setRecordedAt(at: Long) = _state.update { it.copy(recordedAt = at, timeOpen = false) }
+    fun setPeriod(at: Long, end: Long?) = _state.update { it.copy(recordedAt = at, recordedEnd = end, timeOpen = false) }
     fun setPlanStatus(status: com.arch.sns.core.domain.graph.PlanStatus) = _state.update { it.copy(planStatus = status) }
     fun setSubtitle(subtitle: String) = _state.update {
         it.copy(subtitle = subtitle.replace('\n', ' ').take(com.arch.sns.core.domain.graph.RecordSubtitle.MAX))
     }
+    fun setBody(body: String) = _state.update { it.copy(body = com.arch.sns.core.domain.graph.RecordBody.limit(body)) }
 
     /** 발행 흐름 확인용 로그(Logcat 태그 ArchNewBlock). */
     private fun log(msg: String) { android.util.Log.d("ArchNewBlock", msg) }
@@ -322,8 +337,10 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
         // 새 종류면 고른 색을 먼저 저장(연결 화면에 돌아갔을 때 그 색으로, 2026-11-10).
         val color = if (s.isNewKeyword) s.keywordColorIndex else null
         val recordedAt = s.recordedAt
+        val recordedEnd = s.recordedEnd
         val planStatus = s.planStatus
         val subtitle = s.subtitle
+        val body = com.arch.sns.core.domain.graph.RecordBody.clean(s.body)
         val keyword = d.keyword.trim()
         val title = d.title.trim()
         if (color != null) GraphColors.assigned = GraphColors.assigned + (keyword to color)
@@ -338,7 +355,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             ServerTasks.show(
                 com.arch.sns.core.domain.graph.GraphWire.block(
                     blockId,
-                    mapOf("fields" to fields, "keyword" to keyword, "title" to title, "planStatus" to planStatus.wire, "subtitle" to subtitle),
+                    mapOf("fields" to fields, "keyword" to keyword, "title" to title, "planStatus" to planStatus.wire, "subtitle" to subtitle, "body" to body),
                     recordedAt ?: now, now, mine = true,
                 ),
             )
@@ -361,6 +378,15 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
                 // 언제·상태·요약도 한 번에(2026-11-17). 완료도 적어 미래 언제→예정 짐작을 막음.
                 val r = repo.createRecord(blockId, keyword, title, fields, record, photos, recordedAt, planStatus, subtitle)
                 android.util.Log.d("ArchNewBlock", "서버 답: $r")
+                // 본문은 만든 뒤 따로(2026-11-30). 실패해도 기록은 남으니 본문만 다시 보낸다.
+                val bodyErr = if (r is GraphWriteResult.Ok && body != null) repo.setBody(blockId, body) as? GraphWriteResult.Err else null
+                // 기간 끝(2026-11-30)도 만든 뒤 따로.
+                if (r is GraphWriteResult.Ok && recordedEnd != null && recordedAt != null) repo.setPeriod(blockId, recordedAt, recordedEnd)
+                if (bodyErr != null) {
+                    android.util.Log.w("ArchNewBlock", "본문 저장 실패: ${bodyErr.message()}")
+                    ServerTasks.failure("본문을 저장하지 못했어요", retry = { ServerTasks.run { if (repo.setBody(blockId, body) is GraphWriteResult.Ok) ServerTasks.success("저장 완료!") } })
+                    return@run
+                }
                 when (r) {
                     is GraphWriteResult.Ok -> ServerTasks.success("발행 완료!")
                     is GraphWriteResult.Err -> {

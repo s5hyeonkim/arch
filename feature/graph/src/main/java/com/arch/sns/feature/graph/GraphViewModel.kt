@@ -8,6 +8,7 @@ import com.arch.sns.core.domain.graph.GraphLayout
 import com.arch.sns.core.domain.graph.GraphRepository
 import com.arch.sns.core.domain.graph.GraphWriteResult
 import com.arch.sns.core.domain.graph.PlanStatus
+import com.arch.sns.core.domain.graph.RecordClip
 import com.arch.sns.core.domain.graph.message
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +44,8 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     /** 바꾼 언제: 서버가 따라오기 전 바로 보여 준다(2026-11-17, 타임라인 끌기·언제 바꾸기). 서버 값이 같아지면 뺀다. */
     private var pendingTime: Map<String, Long> = emptyMap()
+    /** 기간 끝(2026-11-30). -1이면 끝 없음(한때). */
+    private var pendingEnd: Map<String, Long> = emptyMap()
 
     /** 표에서 막 만든 기록: 서버에서 들어오기 전 바로 보여 준다(2026-11-17). */
     private var pendingNew: Map<String, GraphBlock> = emptyMap()
@@ -69,7 +72,30 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
         viewModelScope.launch { repo.observeGroupNames().catch { }.collect { names -> _state.update { it.copy(groupNames = names) } } }
         viewModelScope.launch { repo.observeChildOrders().catch { }.collect { o -> _state.update { it.copy(childOrders = o) } } }
-        _state.update { it.copy(myUid = repo.myUid) }
+        viewModelScope.launch { repo.observeStatsPrefs().catch { }.collect { p -> _state.update { it.copy(statsPrefs = p) } } }
+        viewModelScope.launch { repo.observeUiSkin().catch { }.collect { sk -> _state.update { it.copy(uiSkin = sk) } } }
+        viewModelScope.launch { repo.observeShop().catch { }.collect { shop -> _state.update { it.copy(uiShop = shop) } } }
+        viewModelScope.launch {
+            repo.observeShopListings().catch { emit(emptyList()) }.collect { list ->
+                _state.update { it.copy(shopListings = list) }
+            }
+        }
+        viewModelScope.launch {
+            repo.observeMyShopSubmissions().catch { emit(emptyList()) }.collect { list ->
+                _state.update { it.copy(myShopSubmissions = list) }
+            }
+        }
+        viewModelScope.launch {
+            repo.observePendingShopSubmissions().catch { emit(emptyList()) }.collect { list ->
+                _state.update { it.copy(pendingShopSubmissions = list) }
+            }
+        }
+        _state.update {
+            it.copy(
+                myUid = repo.myUid,
+                isShopOps = repo.myUid.isNotBlank() && repo.myUid in repo.shopOpsUids(),
+            )
+        }
         // 내 기록 + 공유 묶음의 남의 기록(2026-11-13). 공유가 늦게 와도 내 기록은 먼저 그린다.
         viewModelScope.launch {
             combine(repo.observeMine(), repo.observeShared().onStart { emit(emptyList()) }.catch { emit(emptyList()) }) { mine, shared ->
@@ -148,7 +174,12 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     }
 
     private fun hide(ids: Collection<String>) {
-        hidden = hidden + ids
+        val set = ids.toSet()
+        if (set.isEmpty()) return
+        hidden = hidden + set
+        // 지우기 직후 낙관적 새 기록이 다시 끼어들지 않게(2026-11-24).
+        pendingNew = pendingNew - set
+        ServerTasks.drop(set)
         onBlocks(lastBlocks)
     }
 
@@ -159,8 +190,16 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     private fun onBlocks(incoming: List<GraphBlock>) {
         lastBlocks = incoming
-        // 서버에서 이미 사라진 것은 숨김 목록에서 뺀다.
-        if (hidden.isNotEmpty()) hidden = hidden.filter { h -> incoming.any { it.id == h } }.toSet()
+        // 서버에서 이미 사라진 것은 숨김·낙관적 목록에서 뺀다.
+        // (숨김만 풀고 pendingNew/optimistic을 남기면 지운 기록이 바로 다시 붙었다, 2026-11-24.)
+        if (hidden.isNotEmpty()) {
+            val gone = hidden.filter { h -> incoming.none { it.id == h } }.toSet()
+            if (gone.isNotEmpty()) {
+                pendingNew = pendingNew - gone
+                ServerTasks.drop(gone)
+                hidden = hidden - gone
+            }
+        }
         // 상태가 서버 값과 같아지면 대기 목록에서 뺀다.
         if (pendingStatus.isNotEmpty()) {
             pendingStatus = pendingStatus.filter { (id, st) -> incoming.find { it.id == id }?.planStatus != st }
@@ -168,25 +207,33 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val shown = if (pendingStatus.isEmpty()) incoming else incoming.map { b ->
             pendingStatus[b.id]?.let { b.copy(planStatus = it) } ?: b
         }
-        // 표에서 고친 칸·만든 기록을 바로(2026-11-17).
-        if (pendingNew.isNotEmpty()) pendingNew = pendingNew.filterKeys { id -> incoming.none { it.id == id } }
+        // 표에서 고친 칸·만든 기록을 바로(2026-11-17). 숨긴(지우는 중) id는 다시 넣지 않는다.
+        if (pendingNew.isNotEmpty()) {
+            pendingNew = pendingNew.filterKeys { id -> id !in hidden && incoming.none { it.id == id } }
+        }
         // 서버에서 그 기록의 수정 시각이 바뀌면 뺀다. 아직 서버에 없는(막 만든) 기록 것은 남긴다.
         if (pendingWire.isNotEmpty()) pendingWire = pendingWire.filter { (id, p) ->
             val now = incoming.find { it.id == id }
             if (now == null) id in pendingNew else now.updatedAt == p.second
         }
         if (pendingTime.isNotEmpty()) pendingTime = pendingTime.filter { (id, at) -> incoming.find { it.id == id }?.createdAt != at }
+        if (pendingEnd.isNotEmpty()) pendingEnd = pendingEnd.filter { (id, e) -> incoming.find { it.id == id }?.let { (it.endAt ?: -1L) != e } ?: true }
         if (pendingTitle.isNotEmpty()) pendingTitle = pendingTitle.filter { (id, t) -> incoming.find { it.id == id }?.title.let { it == null && id in pendingNew || (it != null && it != t) } }
         val withWire: (GraphBlock) -> GraphBlock = { b00 ->
             val b0 = pendingTitle[b00.id]?.let { b00.copy(title = it) } ?: b00
-            val b = pendingTime[b0.id]?.let { b0.copy(createdAt = it) } ?: b0
+            val b1 = pendingTime[b0.id]?.let { b0.copy(createdAt = it) } ?: b0
+            val b = pendingEnd[b1.id]?.let { b1.copy(endAt = it.takeIf { e -> e >= 0 }) } ?: b1
             pendingWire[b.id]?.let { com.arch.sns.core.domain.graph.GraphWire.withWire(b, it.first) } ?: b
         }
-        val edited = if (pendingWire.isEmpty() && pendingTime.isEmpty() && pendingTitle.isEmpty()) shown else shown.map(withWire)
+        val edited = if (pendingWire.isEmpty() && pendingTime.isEmpty() && pendingEnd.isEmpty() && pendingTitle.isEmpty()) shown else shown.map(withWire)
         // 다른 화면에서 막 만든 기록(서버에 닿기 전). 서버에서 들어오면 뺀다.
         val outside = ServerTasks.optimistic.value
-        if (outside.isNotEmpty()) ServerTasks.drop(outside.keys.filter { id -> incoming.any { it.id == id } })
-        val early = outside.values.filter { b -> incoming.none { it.id == b.id } && b.id !in pendingNew }
+        if (outside.isNotEmpty()) {
+            ServerTasks.drop(outside.keys.filter { id -> incoming.any { it.id == id } || id in hidden })
+        }
+        val early = outside.values.filter { b ->
+            b.id !in hidden && incoming.none { it.id == b.id } && b.id !in pendingNew
+        }
         val withNew0 = if (pendingNew.isEmpty()) edited else edited + pendingNew.values.map(withWire)
         val withNew = if (early.isEmpty()) withNew0 else withNew0 + early
         // 예시 `@국내여행 서울` 대표 사진(assets, 2026-11-18).
@@ -242,6 +289,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 통계 페이지 열기·닫기(2026-11-11). */
     fun openStats(id: String, scope: com.arch.sns.core.domain.graph.StatsScope) = _state.update { it.copy(stats = id to scope, sheet = null) }
     fun closeStats() = _state.update { it.copy(stats = null) }
+
+    /** 통계 줄 숨기기·보이기(2026-11-20): 분류와 항목 이름으로 계정에 저장. 화면에는 바로 반영하고 저장은 뒤에서. */
+    fun hideStatLine(keyword: String, key: String) = editStatsPrefs { it.hideLine(keyword, key) }
+    fun showStatLine(keyword: String, key: String) = editStatsPrefs { it.showLine(keyword, key) }
+    private fun editStatsPrefs(f: (com.arch.sns.core.domain.graph.stats.StatsPrefs) -> com.arch.sns.core.domain.graph.stats.StatsPrefs) {
+        val next = f(_state.value.statsPrefs)
+        _state.update { it.copy(statsPrefs = next) }
+        viewModelScope.launch { runCatching { repo.saveStatsPrefs(next) } }
+    }
 
     /** 탭 고르기(2026-11-11). null이면 전체. 같은 탭을 다시 누르면 전체로. */
     fun showToast(text: String) = _state.update { it.copy(toast = text) }
@@ -365,6 +421,72 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         return id
     }
 
+    /** 기록 복사(2026-11-24): 분류·타이틀·항목·링크·사진·요약·상태. 하위는 안 넣음. */
+    fun copyRecord(blockId: String) {
+        val b = _state.value.graph.byId[blockId] ?: return
+        _state.update { it.copy(clipboard = RecordClip.of(b), toast = "기록을 복사했어요") }
+    }
+
+    /**
+     * 복사한 기록을 [parentId] 아래에 붙인다(null이면 맨 위).
+     * 같은 분류·타이틀이면 같은 기록으로 추가(`asRecord`). 언제는 지금.
+     */
+    fun pasteRecord(parentId: String?) = pasteRecordAt(parentId, null)
+
+    /** 붙여넣기(2026-11-30): [at]이 있으면 그 때로(타임라인 날짜 옆 +), 없으면 지금. */
+    fun pasteRecordAt(parentId: String?, at: Long?) {
+        val clip = _state.value.clipboard ?: run { showToast("복사한 기록이 없어요"); return }
+        val s = _state.value
+        val parent = parentId?.let { s.graph.byId[it] }
+        if (parent != null && !s.canAddUnder(parent)) {
+            showToast("하위를 추가할 수 없어요"); return
+        }
+        val id = repo.newBlockId()
+        if (parent != null && com.arch.sns.core.domain.graph.GraphDepth.tooDeep(s.graph, id, parent.id)) {
+            showToast("더 아래로는 만들 수 없어요(${com.arch.sns.core.domain.graph.GraphDepth.MAX}단계까지)"); return
+        }
+        val fields = listOfNotNull(parent?.let { com.arch.sns.core.domain.graph.GraphWire.parentField(it.keyword, it) }) + clip.fields
+        val orderKey = parent?.id ?: com.arch.sns.core.domain.graph.RecordPath.ROOT_ORDER
+        val shown = s.childOrders[orderKey].orEmpty().let { order ->
+            if (parent != null) com.arch.sns.core.domain.graph.RecordPath.children(s.graph, parent, order)
+            else com.arch.sns.core.domain.graph.RecordPath.roots(s.graph, order)
+        }.map { it.key }
+        val keys = shown.filter { it != id } + id
+        _state.update { it.copy(childOrders = it.childOrders + (orderKey to keys)) }
+        viewModelScope.launch { repo.setChildOrder(orderKey, keys) }
+        val now = at ?: System.currentTimeMillis()
+        val data = mutableMapOf<String, Any?>(
+            "fields" to fields,
+            "keyword" to clip.keyword,
+            "title" to clip.title,
+            "ownerId" to s.myUid,
+            "photos" to clip.photos,
+        )
+        clip.planStatus?.let { data["planStatus"] = it.wire }
+        clip.subtitle?.let { data["subtitle"] = it }
+        clip.body?.let { data["body"] = it }
+        pendingNew = pendingNew + (id to com.arch.sns.core.domain.graph.GraphWire.block(id, data, now, now, mine = true))
+        onBlocks(lastBlocks)
+        creating[id] = viewModelScope.launch {
+            val r = repo.createRecord(
+                id, clip.keyword, clip.title, fields, asRecord = true, photos = clip.photos,
+                recordedAt = now, planStatus = clip.planStatus, subtitle = clip.subtitle,
+            )
+            if (r is GraphWriteResult.Err) {
+                pendingNew = pendingNew - id
+                onBlocks(lastBlocks)
+                showToast(r.message())
+            } else {
+                // 본문은 만든 뒤 따로(2026-11-30).
+                val bodyErr = clip.body?.let { b -> repo.setBody(id, b) as? GraphWriteResult.Err }
+                // 붙인 뒤 대개 조금 고치므로 3초 동안 `편집`을 띄운다(2026-11-30).
+                if (bodyErr != null) showToast(bodyErr.message())
+                else _state.update { it.copy(pastedId = id, toast = null) }
+            }
+            creating.remove(id)
+        }
+    }
+
     /** 표에서 만드는 중인 기록(2026-11-17): 고친 값은 다 만든 뒤에 보낸다. */
     private val creating = mutableMapOf<String, kotlinx.coroutines.Job>()
 
@@ -414,18 +536,199 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     fun toggleOmni() = _state.update { it.copy(omniHidden = !it.omniHidden) }
     fun setOmniHidden(hidden: Boolean) = _state.update { it.copy(omniHidden = hidden) }
+
+    /** 꾹 메뉴가 검색창을 숨겼나(2026-11-19). 원래 숨겨져 있었으면 false라 닫을 때 다시 열지 않는다. */
+    private var menuHidOmni = false
+
+    /** 꾹 메뉴(가운데 원자 옆 버튼·하위 줄 버튼)가 열리면 검색창을 숨기고, 닫히면 원래대로. */
+    fun menuOpen(open: Boolean) {
+        if (open) {
+            if (!_state.value.omniHidden) { menuHidOmni = true; setOmniHidden(true) }
+        } else if (menuHidOmni) {
+            menuHidOmni = false
+            setOmniHidden(false)
+        }
+    }
     /** 표로 켤 때 검색은 기본 숨김. 끄면 다시 보임. 숨기기 동작 자체는 표·궤도 모두(2026-11-17). */
     /** 전환 버튼(2026-11-17): 궤도 → 표 → 타임라인 → 궤도. 표·타임라인으로 켤 때 검색은 기본 숨김, 궤도로 돌아오면 보임. */
     /** 보기 드롭박스(2026-11-18): 고른 보기로 바로. 궤도가 아니면 검색은 기본 숨김. 뒤로 가기로 직전 보기 복원(2026-11-19). */
     internal fun setPathView(mode: PathMode, record: Boolean = true) = path.setView(mode, record = record)
+    fun openTimelineAt(epochDay: Long) = path.openTimelineAt(epochDay)
+    fun clearTimelineFocus() = path.clearTimelineFocus()
 
     fun setPathTableFull(on: Boolean) = path.setTableFull(on)
+    fun setTimelineNewestFirst(on: Boolean) = path.setTimelineNewestFirst(on)
+    private var cinemaHeartsJob: kotlinx.coroutines.Job? = null
+
+    fun openCinema() {
+        val s = _state.value
+        val within = s.pathInstBlock
+        val frames = com.arch.sns.core.domain.graph.RecordCinema.playlist(s.graph, within)
+        if (frames.isEmpty()) {
+            showToast("사진이 있는 기록이 없어요")
+            return
+        }
+        path.openCinema()
+        startCinemaHearts(frames, within)
+    }
+
+    fun closeCinema() {
+        cinemaHeartsJob?.cancel()
+        cinemaHeartsJob = null
+        path.closeCinema()
+        _state.update { it.copy(cinemaShareRoot = null, cinemaHearts = emptyMap()) }
+    }
+
+    /** 시네마 하트·초대 묶음: 프레임이 같은 shareId면 그 루트, 없으면 가운데 기록의 맨 위(초대 시작용). */
+    private fun startCinemaHearts(frames: List<com.arch.sns.core.domain.graph.RecordCinema.Frame>, within: GraphBlock?) {
+        cinemaHeartsJob?.cancel()
+        val s = _state.value
+        val shared = com.arch.sns.core.domain.graph.CinemaHearts.shareRootOf(s.graph, frames)
+        val inviteRoot = shared ?: within?.let { b ->
+            val head = s.graph.ancestors(b).lastOrNull() ?: b
+            head.id.takeIf { head.mine || head.ownerId == s.myUid || head.ownerId.isEmpty() }
+        }
+        _state.update { it.copy(cinemaShareRoot = inviteRoot, cinemaHearts = emptyMap()) }
+        if (shared == null) return
+        cinemaHeartsJob = viewModelScope.launch {
+            repo.observeCinemaHearts(shared).collect { hearts ->
+                _state.update { it.copy(cinemaHearts = hearts) }
+            }
+        }
+    }
+
+    fun toggleCinemaHeart(photo: String) {
+        val s = _state.value
+        val root = com.arch.sns.core.domain.graph.CinemaHearts.shareRootOf(
+            s.graph,
+            com.arch.sns.core.domain.graph.RecordCinema.playlist(s.graph, s.pathInstBlock),
+        ) ?: run {
+            showToast("공유 멤버만 하트를 보낼 수 있어요"); return
+        }
+        if (s.shares[root]?.roleOf(s.myUid) == null) {
+            showToast("공유 멤버만 하트를 보낼 수 있어요"); return
+        }
+        viewModelScope.launch {
+            when (val r = repo.toggleCinemaHeart(root, photo)) {
+                is GraphWriteResult.Err -> showToast(r.message())
+                else -> Unit
+            }
+        }
+    }
+
+    /** 시네마에서 멤버 초대(공유 시트). */
+    fun inviteCinemaShare() {
+        val root = _state.value.cinemaShareRoot ?: run {
+            showToast("초대할 묶음이 없어요")
+            return
+        }
+        // 시네마는 앱 위 따로 뜬 창이라 공유 시트가 그 밑에 가려진다(2026-11-24). 닫고 연다.
+        closeCinema()
+        openShare(root)
+    }
+
+    /** 스킨 고르기(2026-11-23). 계정에 저장. 다이어리면 기본 보기(지금은 달력)로 맞출 수 있음. */
+    fun setUiSkin(id: com.arch.sns.core.domain.graph.UiSkinId, openHome: Boolean = true) {
+        val next = com.arch.sns.core.domain.graph.UiSkin.of(id)
+        _state.update { it.copy(uiSkin = next) }
+        viewModelScope.launch { runCatching { repo.saveUiSkin(id) } }
+        if (openHome) {
+            val mode = when (next.homeView) {
+                com.arch.sns.core.domain.graph.SkinHomeView.Orbit -> PathMode.Orbit
+                com.arch.sns.core.domain.graph.SkinHomeView.Timeline -> PathMode.Timeline
+                com.arch.sns.core.domain.graph.SkinHomeView.Calendar,
+                com.arch.sns.core.domain.graph.SkinHomeView.Weekly,
+                -> PathMode.Calendar
+            }
+            path.setView(mode)
+        }
+    }
+
+    fun openShop(on: Boolean = true) = _state.update { it.copy(shopOpen = on) }
+
+    fun openShopReview(on: Boolean = true) = _state.update { it.copy(shopReviewOpen = on) }
+
+    fun claimShopItem(id: String) {
+        viewModelScope.launch {
+            runCatching { repo.claimShopItem(id) }
+            _state.update { s ->
+                val index = com.arch.sns.core.domain.graph.ShopIndex.merge(s.shopListings)
+                val next = s.uiShop.withClaim(id, index) ?: return@update s
+                s.copy(uiShop = next)
+            }
+        }
+    }
+
+    fun applyShopSlot(id: String) {
+        val index = com.arch.sns.core.domain.graph.ShopIndex.merge(_state.value.shopListings)
+        val item = index.byId(id) ?: return
+        if (item.slot == com.arch.sns.core.domain.graph.ShopSlot.Skin) {
+            // 스킨은 보유 + ui.skin.
+            claimShopItem(id)
+            val skinId = com.arch.sns.core.domain.graph.UiSkinId.fromWire(id)
+            setUiSkin(skinId)
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repo.applyShopSlot(id) }
+            _state.update { s ->
+                val idx = com.arch.sns.core.domain.graph.ShopIndex.merge(s.shopListings)
+                val next = s.uiShop.withApply(id, idx) ?: return@update s
+                s.copy(uiShop = next)
+            }
+        }
+    }
+
+    fun submitShopToken(
+        kind: com.arch.sns.core.domain.graph.ShopTokenKind,
+        title: String,
+        localPreview: String,
+        priceWon: Int,
+        attestOk: Boolean,
+    ) {
+        viewModelScope.launch {
+            val path = runCatching { repo.uploadShopPreview(localPreview) }.getOrNull()
+            if (path.isNullOrBlank()) {
+                showToast("이미지를 올리지 못했어요")
+                return@launch
+            }
+            val r = repo.submitShopToken(kind, title, path, priceWon, attestOk)
+            r.onSuccess { showToast("신청했어요. 승인 후 샵에 올라가요") }
+                .onFailure { e ->
+                    showToast(
+                        when (e.message) {
+                            "attest_required" -> "저작권 확인에 체크해 주세요"
+                            "title_bad" -> "제목을 20자 이내로 적어 주세요"
+                            "preview_missing" -> "이미지를 골라 주세요"
+                            else -> "신청하지 못했어요"
+                        },
+                    )
+                }
+        }
+    }
+
+    fun reportShopListing(listingId: String, reason: String = "copyright") {
+        viewModelScope.launch {
+            val r = repo.reportShopListing(listingId, reason, null)
+            r.onSuccess { showToast("신고했어요") }
+                .onFailure { showToast("신고하지 못했어요") }
+        }
+    }
+
+    fun reviewShopSubmission(id: String, approve: Boolean, rejectReason: String? = null) {
+        viewModelScope.launch {
+            val r = repo.reviewShopSubmission(id, approve, rejectReason)
+            r.onSuccess { showToast(if (approve) "승인했어요" else "거절했어요") }
+                .onFailure { showToast("검토하지 못했어요") }
+        }
+    }
 
     fun togglePathTable() {
         val s = _state.value
         val mode = when {
             s.pathTable -> PathMode.Timeline
             s.pathTimeline -> PathMode.Orbit
+            s.pathCalendar -> PathMode.Orbit
             else -> PathMode.Table
         }
         path.setView(mode)
@@ -439,7 +742,13 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         _state.update { it.copy(universeImmersive = on) }
     }
 
-    fun toggleImmersive() = _state.update { if (it.focus != null) it.copy(atomImmersive = !it.atomImmersive) else it.copy(universeImmersive = !it.universeImmersive) }
+    fun toggleImmersive() = setImmersive(!_state.value.immersive)
+
+    /** 앱 상단 바 숨김/보이기(2026-11-20). 표 전체보기로 가려진 경우는 [universeImmersive]만 바꿔도 바가 안 나올 수 있음. */
+    fun setImmersive(on: Boolean) = _state.update {
+        if (it.focus != null) it.copy(atomImmersive = on)
+        else it.copy(universeImmersive = on)
+    }
     fun toggleHide() = _state.update { it.copy(hideOthers = !it.hideOthers, toast = if (it.hideOthers) "연관 기록 켜짐" else "연관 기록 꺼짐") }
 
     // ---- 원자 길 찾기 → GraphPathSession ----
@@ -450,10 +759,67 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun pathUp() = path.pathUp()
     fun moveChild(parentKey: String, list: List<com.arch.sns.core.domain.graph.RecordPath.Group>, from: Int, to: Int) =
         path.moveChild(parentKey, list, from, to)
+
+    /**
+     * 궤도에서 다른 원자 위로 놓아 **하위로 넣기**(2026-11-23). [child] 묶음의 회차 모두 [under] 아래로.
+     * 순환·단계 한도면 막고, 서버보다 먼저 보이게 한다.
+     */
+    fun nestUnder(child: com.arch.sns.core.domain.graph.RecordPath.Group, under: com.arch.sns.core.domain.graph.RecordPath.Group) {
+        val s = _state.value
+        val parent = under.latest
+        val targets = child.instances
+        if (targets.isEmpty() || targets.any { it.id == parent.id }) return
+        if (targets.any { !s.canEdit(it) }) { showToast("편집 권한이 없습니다."); return }
+        if (s.graph.ancestors(parent).any { a -> targets.any { it.id == a.id } }) {
+            showToast("상위 기록이 이 기록의 하위예요"); return
+        }
+        for (t in targets) {
+            if (com.arch.sns.core.domain.graph.GraphDepth.tooDeep(s.graph, t.id, parent.id)) {
+                val max = com.arch.sns.core.domain.graph.GraphDepth.MAX
+                val withKids = com.arch.sns.core.domain.graph.GraphDepth.heightOf(s.graph, t.id) > 1
+                showToast(if (withKids) "하위 기록까지 옮기면 ${max}단계를 넘어요" else "더 아래로는 만들 수 없어요(${max}단계까지)")
+                return
+            }
+        }
+        val wires = targets.associate { it.id to com.arch.sns.core.domain.graph.GraphWire.withParent(it, parent) }
+        for ((id, wire) in wires) {
+            val b = s.graph.byId[id] ?: continue
+            val since = pendingWire[id]?.second ?: (lastBlocks.find { it.id == id }?.updatedAt ?: b.updatedAt)
+            pendingWire = pendingWire + (id to (wire to since))
+        }
+        val orderKey = parent.id
+        val keys = (s.childOrders[orderKey].orEmpty().filter { it != child.key } + child.key)
+        _state.update { it.copy(childOrders = it.childOrders + (orderKey to keys)) }
+        onBlocks(lastBlocks)
+        viewModelScope.launch {
+            repo.setChildOrder(orderKey, keys)
+            for ((id, wire) in wires) {
+                val b = s.graph.byId[id] ?: continue
+                when (val r = repo.republish(id, b.title, wire)) {
+                    is GraphWriteResult.Err -> {
+                        pendingWire = pendingWire - wires.keys
+                        onBlocks(lastBlocks)
+                        showToast(r.message())
+                        return@launch
+                    }
+                    else -> Unit
+                }
+            }
+            showToast("'${child.latest.title}'을(를) '${parent.title}' 아래로 넣었어요")
+        }
+    }
     fun pickInstance(id: String) = path.pickInstance(id)
+    fun pickTableAll() = path.pickTableAll()
     fun pathSearch(text: String) = path.pathSearch(text)
     fun pathSearchEverywhere() = path.pathSearchEverywhere()
-    fun pathBack(): Boolean = path.pathBack()
+    fun pathBack(): Boolean {
+        if (_state.value.pathCinema) {
+            closeCinema()
+            return true
+        }
+        return path.pathBack()
+    }
+    fun pathForward(): Boolean = path.pathForward()
     fun openMap() = path.openMap()
     fun focusToPath() = path.focusToPath()
     fun openSheet(id: String, page: Boolean? = null) = path.openSheet(id, page)
@@ -462,6 +828,14 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun locate(id: String) = path.locate(id)
     fun located() = path.located()
     fun toastShown() = _state.update { it.copy(toast = null) }
+    fun pastedShown() = _state.update { it.copy(pastedId = null) }
+
+    /** 붙여넣기 알림의 `편집`(2026-11-30): 그 기록을 전체 페이지로 편집. */
+    fun editPasted() {
+        val id = _state.value.pastedId ?: return
+        _state.update { it.copy(pastedId = null) }
+        startEdit(full = true, blockId = id)
+    }
 
     // ── 자료형 추가·관리(2026-11-18, docs/spec/scope-fields.md) ──
 
@@ -563,6 +937,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun askTime(id: String) = edit.askTime(id)
     fun setPlanStatus(status: PlanStatus) = edit.setPlanStatus(status)
     fun setSubtitle(subtitle: String) = edit.setSubtitle(subtitle)
+    fun setBody(body: String) = edit.setBody(body)
     fun cancelTime() = edit.cancelTime()
     /** 편집 저장을 기다리지 않고 닫을 때(2026-11-17): 고친 타이틀과 칸을 먼저 보인다. */
     private fun previewEdit(id: String, title: String, wire: List<Map<String, Any?>>) {
@@ -594,25 +969,44 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         }
     }
 
-    /** 언제 바꾸기 창(2026-11-17): 바로 보이게. */
+    /** 언제 바꾸기 창(2026-11-17): 바로 보이게. 끝은 그대로. */
     fun saveTime(id: String, at: Long) {
         _state.update { it.copy(editTime = null) }
-        moveTime(id, at, toast = "언제를 바꿨어요")
+        moveTime(id, at, toast = "기간을 바꿨어요")
     }
 
-    /** 언제를 바꾼다(2026-11-17, 타임라인 끌기). 서버보다 먼저 보이고, 실패하면 되돌린다. */
+    /** 기간 창(2026-11-30): 시작과 끝(null이면 한때). */
+    fun savePeriod(id: String, at: Long, end: Long?) {
+        _state.update { it.copy(editTime = null) }
+        movePeriod(id, at, end, touchEnd = true, toast = "기간을 바꿨어요")
+    }
+
+    /**
+     * 언제를 바꾼다(2026-11-17, 타임라인·달력 끌기). 기간이면 끝도 같은 만큼 옮겨 길이를 지킨다(2026-11-30).
+     * 서버보다 먼저 보이고, 실패하면 되돌린다.
+     */
     fun moveTime(id: String, at: Long, toast: String? = null) {
+        val b = _state.value.graph.byId[id] ?: return
+        val end = b.endAt?.let { at + (it - b.createdAt) }
+        movePeriod(id, at, end, touchEnd = b.endAt != null, toast = toast)
+    }
+
+    private fun movePeriod(id: String, at: Long, end: Long?, touchEnd: Boolean, toast: String?) {
         val b = _state.value.graph.byId[id] ?: return
         if (!_state.value.canEdit(b)) { showToast("편집 권한이 없습니다."); return }
         if (!com.arch.sns.core.domain.graph.PlanWhen.ok(at)) { showToast("1년 뒤까지만 고를 수 있어요"); return }
+        if (end != null && end < at) { showToast("끝이 시작보다 앞서요"); return }
         pendingTime = pendingTime + (id to at)
+        if (touchEnd) pendingEnd = pendingEnd + (id to (end ?: -1L))
         onBlocks(lastBlocks)
         viewModelScope.launch {
             creating[id]?.join()
-            when (val r = repo.setRecordedAt(id, at)) {
+            val r = if (touchEnd) repo.setPeriod(id, at, end) else repo.setRecordedAt(id, at)
+            when (r) {
                 is GraphWriteResult.Ok -> if (toast != null) showToast(toast)
                 is GraphWriteResult.Err -> {
                     pendingTime = pendingTime - id
+                    pendingEnd = pendingEnd - id
                     onBlocks(lastBlocks)
                     _state.update { it.copy(alert = r.message()) }
                 }

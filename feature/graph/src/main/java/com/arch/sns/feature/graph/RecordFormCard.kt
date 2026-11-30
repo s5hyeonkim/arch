@@ -1,5 +1,16 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.zIndex
+import com.arch.sns.core.domain.graph.ReorderDrop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,7 +64,12 @@ import com.arch.sns.core.domain.graph.GraphWire
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
+internal fun RecordFormCard(
+    state: RecordFormState,
+    vm: RecordForm,
+    /** 장소 아래 `기간` 줄(2026-11-30). */
+    period: (@Composable () -> Unit)? = null,
+) {
     val d = state.draft
     var guide by remember { mutableStateOf(false) }
     run {
@@ -118,14 +134,16 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
             if (d.errorKey == "title") Err(d.error)
             // 상위: 어디에 속하나. 늘 한 줄, 비워도 된다.
             d.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentLine(i, r, state, vm) }
-            // 장소: 상위 아래 따로 한 줄(2026-11-11). 고르면 이름·주소 항목이 채워진다.
+            // 장소: 상위 아래 따로 한 줄(2026-11-11). 고르면 주소 항목이 채워진다.
             d.rows.forEachIndexed { i, r -> if (r.isPlaceSlot) PlaceLine(i, r, state, vm) }
+            // 기간: 장소 아래(2026-11-30, 예전 맨 위 `언제` 줄).
+            period?.invoke()
             // 선택 칸(2026-11-18): 상위에서 물려받은 칸과 이 기록의 칸을 옵션 칩으로 고른다.
             ChoiceLines(state, vm)
 
             // 항목: 이 블록에 적는 내용
             SectionHead("항목")
-            d.rows.forEachIndexed { i, r -> if (!r.isLink && !r.isPlaceSlot && r.kind !in com.arch.sns.core.domain.graph.ScopeFields.choiceKinds) FieldRow(i, r, d, state.graph, vm) }
+            FieldRows(d, state.graph, vm)
             AddButton("+ 항목 추가", vm::addRow)
 
             // 블록 링크: 이 블록이 가리키는 블록(선택)
@@ -172,3 +190,71 @@ internal fun RecordFormCard(state: RecordFormState, vm: RecordForm) {
         }
     }
 }
+
+/**
+ * 항목 줄들(2026-11-30). 항목이 둘 이상이면 왼쪽 손잡이를 끌어 순서를 바꾼다.
+ * 줄 높이가 제각각이라(리스트·안내 칩) 재어 둔 위아래로 가장 가까운 자리를 고른다. 이웃은 끈 줄 높이만큼 비켜 준다.
+ */
+@Composable
+private fun FieldRows(d: EditDraft, graph: ConnectionGraph, vm: RecordForm) {
+    val fieldIdx = d.rows.indices.filter { j ->
+        val r = d.rows[j]
+        !r.isLink && !r.isPlaceSlot && r.kind !in com.arch.sns.core.domain.graph.ScopeFields.choiceKinds
+    }
+    val idxNow by rememberUpdatedState(fieldIdx)
+    var dragRow by remember { mutableStateOf<Int?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val spans = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    fun target(): Int {
+        val row = dragRow ?: return -1
+        val (t, b) = spans[row] ?: return -1
+        val idx = idxNow
+        val c = (t + b) / 2f + dragY
+        return ReorderDrop.nearestIndex(
+            c,
+            FloatArray(idx.size) { spans[idx[it]]?.first ?: 0f },
+            FloatArray(idx.size) { spans[idx[it]]?.second ?: 0f },
+        )
+    }
+    val from = dragRow?.let { fieldIdx.indexOf(it) } ?: -1
+    val to = if (from >= 0) target() else -1
+    val dragH = dragRow?.let { spans[it] }?.let { it.second - it.first } ?: 0f
+    Column(Modifier.fillMaxWidth()) {
+        fieldIdx.forEachIndexed { pos, i ->
+            val r = d.rows[i]
+            val moving = dragRow == i
+            val gap = if (from >= 0 && to >= 0) ReorderDrop.gapSlots(from, to, pos) else 0
+            val shift by animateFloatAsState(if (moving) 0f else gap * dragH, tween(220), label = "fieldGap")
+            Box(
+                Modifier.fillMaxWidth()
+                    .onGloballyPositioned { c ->
+                        val y = c.positionInParent().y
+                        spans[i] = y to (y + c.size.height)
+                    }
+                    .zIndex(if (moving) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (moving) dragY else shift
+                        shadowElevation = if (moving) 6f else 0f
+                    }
+                    .then(if (moving) Modifier.background(Paper.white) else Modifier),
+            ) {
+                FieldRow(
+                    i, r, d, graph, vm,
+                    handle = if (fieldIdx.size < 2) null else Modifier.pointerInput(i, fieldIdx.size) {
+                        detectDragGestures(
+                            onDragStart = { dragRow = i; dragY = 0f },
+                            onDragEnd = {
+                                val at = target()
+                                val toRow = idxNow.getOrNull(at)
+                                if (toRow != null && toRow != i) vm.moveRow(i, toRow)
+                                dragRow = null; dragY = 0f
+                            },
+                            onDragCancel = { dragRow = null; dragY = 0f },
+                        ) { change, amount -> change.consume(); dragY += amount.y }
+                    },
+                )
+            }
+        }
+    }
+}
+

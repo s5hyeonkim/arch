@@ -2,14 +2,19 @@ package com.arch.sns.feature.graph
 
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.drawText
 import com.arch.sns.core.domain.graph.ArchiveNo
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,34 +34,47 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arch.sns.core.designsystem.CoverSlot
+import com.arch.sns.core.designsystem.DayMarkSlot
+import com.arch.sns.core.designsystem.FieldValueSlot
+import com.arch.sns.core.designsystem.LocalArchSkin
+import com.arch.sns.core.designsystem.PeriodMarkSlot
 import com.arch.sns.core.designsystem.SerifFamily
+import com.arch.sns.core.domain.graph.PlanStatus
 import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.GraphWire
 import com.arch.sns.core.domain.graph.RecordDetail
 import com.arch.sns.core.domain.graph.RecordPath
+import com.arch.sns.core.domain.graph.RecordTable
 import com.arch.sns.core.ui.RemoteImage
 
 /*
@@ -68,6 +86,7 @@ import com.arch.sns.core.ui.RemoteImage
 private val Sub get() = Paper.faint
 private val Rule get() = Paper.line
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DetailSheet(
     graph: ConnectionGraph,
@@ -80,6 +99,10 @@ internal fun DetailSheet(
     onDelete: (() -> Unit)?,
     /** 맨 위 기록이면 공유(사람 아이콘). 아니면 null. */
     onShare: (() -> Unit)?,
+    /** 기록 복사(2026-11-24). */
+    onCopy: (() -> Unit)? = null,
+    /** 이 기록 아래에 붙여넣기. 클립이 없으면 null. */
+    onPaste: (() -> Unit)? = null,
     /** 상위 머리글과 링크를 누르면 그 기록으로. */
     onGo: (String) -> Unit,
     /** 날짜 메뉴에서 같은 기록의 다른 회차를 고르면 시트가 그 회차로. */
@@ -89,9 +112,33 @@ internal fun DetailSheet(
     onFlip: (String) -> Unit = {},
     /** 다른 SNS로 이미지 카드 공유(2026-11-18). null이면 버튼 없음(내 기록만). 값은 카드 크레딧. */
     shareCredit: String? = null,
+    /** 위아래로 당겨 이전·다음 아카이브(2026-11-20). 전체 페이지·옆 칸만(절반 시트는 아래로 당기면 닫혀서). */
+    pullFlip: Boolean = false,
+    /** 링크 칸 저장(상세에서 이름·대상 고치기, 2026-11-23). null이면 링크 고치기 없음. */
+    onSaveWire: ((List<Map<String, Any?>>) -> Unit)? = null,
+    /** 링크 고치기 창의 기록 찾기. */
+    linkSearch: (String) -> List<GraphBlock> = { emptyList() },
+    /** 값 복사 뒤 알림(2026-11-24). */
+    onToast: (String) -> Unit = {},
 ) {
     var shareOpen by remember(block.id) { mutableStateOf(false) }
     if (shareOpen) RecordShareDialog(graph, block, shareCredit) { shareOpen = false }
+    /** 고치는 링크 줄: 지금 이름(없으면 "")과 대상들. */
+    var linkEdit by remember(block.id) { mutableStateOf<Pair<String, List<GraphBlock>>?>(null) }
+    linkEdit?.let { (oldKey, targets) ->
+        DetailLinkDialog(
+            graph = graph,
+            block = block,
+            oldKey = oldKey,
+            initialTargets = targets,
+            search = linkSearch,
+            onDismiss = { linkEdit = null },
+            onSave = { newKey, picked ->
+                linkEdit = null
+                onSaveWire?.invoke(applyDetailLinks(block, oldKey, newKey, picked))
+            },
+        )
+    }
     val parent = graph.parentOf(block)
     // 항목은 한 줄에 하나(2026-11-18): 짧은 값은 이름 왼쪽·값 오른쪽 한 줄, 긴 글·리스트·장소·테이블은 이름 아래.
     // 선택 칸은 옵션·색 정의를 조상에서 붙여 둔다(자손 칸에는 값만 있어서, 2026-11-19).
@@ -110,6 +157,9 @@ internal fun DetailSheet(
     /** 굵은 먹색 줄(인용 줄). 다크는 조금 낮춘다(2026-11-18). */
     val rule2 = if (dark) ink.copy(alpha = 0.55f) else ink
     val kc = GraphColors.keyword(block.keyword)
+    val skin = LocalArchSkin.current
+    val titleFam = skin.titleFamily
+    val diary = skin.dayMark == DayMarkSlot.Stamp
     // 아카이브 번호(같은 기록은 같은 번호, 회차 `-2`)와 같은 분류 이전·다음 대상(2026-11-18).
     val archive = remember(graph, block.id) { ArchiveNo.label(graph, block) }
     val (prevNo, nextNo) = remember(graph, block.id) { ArchiveNo.neighbors(graph, block) }
@@ -118,12 +168,100 @@ internal fun DetailSheet(
     val flipAt = with(density) { 72.dp.toPx() }
     var dragX by remember(block.id) { mutableStateOf(0f) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // 내용이 짧아도 시트가 화면 높이를 갖게 해서, 절반으로 열리고 위로 끌어 올리면 전체 화면이 된다(2026-11-16).
+    // 위아래로 넘기기(2026-11-20·24, 종이 넘기듯): 맨 위에서 더 내리면 이전, 맨 아래에서 더 올리면 다음.
+    // 160dp·당김 저항(민감도↓). 넘기면 짧은 진동과 하늘색 안내, 그 상태로 놓으면 넘김.
+    val pullAt = with(density) { 160.dp.toPx() }
+    var pull by remember(block.id) { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var flipDir by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scroll = remember(block.id) { androidx.compose.foundation.ScrollState(0) }
+    val pullConn = remember(block.id, prevNo, nextNo, pullFlip) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (pull == 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
+                val dy = available.y
+                val c = when {
+                    pull > 0f && dy < 0f -> maxOf(dy, -pull)
+                    pull < 0f && dy > 0f -> minOf(dy, -pull)
+                    else -> 0f
+                }
+                pull += c
+                return androidx.compose.ui.geometry.Offset(0f, c)
+            }
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (!pullFlip || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput || available.y == 0f) return androidx.compose.ui.geometry.Offset.Zero
+                val dy = available.y
+                val can = (dy > 0f && prevNo != null) || (dy < 0f && nextNo != null)
+                val before = kotlin.math.abs(pull)
+                // 손가락 이동보다 덜 쌓이게(0.55) — 끝에서 살짝 튕겨도 바로 안 넘어가게(2026-11-24).
+                pull += if (can) dy * 0.55f else dy * 0.18f
+                if (can && before < pullAt && kotlin.math.abs(pull) >= pullAt) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate)
+                return androidx.compose.ui.geometry.Offset(0f, dy)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (pull == 0f) return androidx.compose.ui.unit.Velocity.Zero
+                val to = when {
+                    pull >= pullAt -> prevNo
+                    pull <= -pullAt -> nextNo
+                    else -> null
+                }
+                val dir = if (pull > 0f) -1 else 1
+                pull = 0f
+                if (to != null) {
+                    flipDir = dir
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
+                    onFlip(to.block.id)
+                }
+                return available
+            }
+        }
+    }
+    val pulled by androidx.compose.animation.core.animateFloatAsState(
+        pull * 0.4f,
+        if (pull == 0f) androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow) else androidx.compose.animation.core.snap(),
+        label = "pull",
+    )
+    // 넘긴 쪽에서 들어온다: 다음이면 아래에서, 이전이면 위에서 48dp.
+    val enter = remember(block.id) { androidx.compose.animation.core.Animatable(flipDir.toFloat()) }
+    androidx.compose.runtime.LaunchedEffect(block.id) { enter.animateTo(0f, androidx.compose.animation.core.tween(240)); flipDir = 0 }
+    val hintStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val subInk = Sub
+    val onInk = Paper.accentInk
+    // 내용이 짧아도 시트 높이 유지(2026-11-16). 절반에서 위로 올리면 전체 페이지(오버레이, 2026-11-23).
     // 넓은 화면은 본문을 최대 640dp로 가운데(2026-11-17).
-    Box(
+    // 도구 줄은 스크롤 밖 고정(2026-11-22): 편집·삭제가 본문과 함께 사라지지 않게.
+    Column(
         Modifier.fillMaxWidth().fillMaxHeight()
-            // 두 손가락으로 모으면 이전 화면으로(2026-11-18, 표와 같은 손짓). 닫기와 같다.
-            .pinchToggle(onOut = {}, onIn = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate); onClose() })
+            .pinchToggle(onOut = {}, onIn = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate); onClose() }),
+    ) {
+    // 상단 바(2026-11-24): 공통 [PaperTopBar](자료형 관리와 같음). 분류 색 띠 + 줄, 내리면 그림자·타이틀.
+    PaperTopBar(
+        tint = kc,
+        title = block.title,
+        onBack = onClose,
+        scrolled = scroll.value > 24,
+        titleShown = scroll.value > 160,
+        actions = {
+            if (shareCredit != null) ToolIcon(GraphIcons.ShareOut, "SNS로 공유", { shareOpen = true })
+            if (onShare != null) ToolIcon(GraphIcons.People, "함께하는 멤버", onShare)
+            if (onCopy != null) ToolIcon(GraphIcons.Copy, "복사", onCopy)
+            if (onPaste != null) ToolIcon(GraphIcons.Paste, "붙여넣기", onPaste)
+            if (onEdit != null) ToolIcon(GraphIcons.Edit, "편집", onEdit, Paper.accentInk)
+            if (onDelete != null) ToolIcon(GraphIcons.Trash, "삭제", onDelete, Paper.error)
+        },
+        below = if (prevNo == null && nextNo == null) null else ({
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (prevNo != null) FlipLink("‹", prevNo, start = true) { onFlip(prevNo.block.id) } else Spacer(Modifier.width(1.dp))
+                if (nextNo != null) FlipLink("›", nextNo, start = false) { onFlip(nextNo.block.id) }
+            }
+        }),
+    )
+    Box(
+        Modifier.weight(1f).fillMaxWidth()
             .pointerInput(block.id, prevNo, nextNo) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -140,67 +278,92 @@ internal fun DetailSheet(
                     },
                     onDragCancel = { dragX = 0f },
                 ) { ch, dx ->
-                    // 넘길 쪽이 없으면 조금만 따라옴.
                     val can = (dx > 0 && prevNo != null) || (dx < 0 && nextNo != null)
                     dragX += if (can) dx else dx * 0.25f
                     ch.consume()
                 }
             }
-            .graphicsLayer { translationX = dragX * 0.35f; alpha = 1f - (kotlin.math.abs(dragX) / (flipAt * 6)).coerceAtMost(0.25f) }
-            .verticalScroll(rememberScrollState()),
+            .nestedScroll(pullConn)
+            .drawBehind {
+                if (kotlin.math.abs(pulled) < 1f) return@drawBehind
+                val top = pulled > 0f
+                val n = if (top) prevNo else nextNo
+                val past = n != null && kotlin.math.abs(pull) >= pullAt
+                val label = when {
+                    n == null -> if (top) "처음 아카이브예요" else "마지막 아카이브예요"
+                    else -> (if (past) "놓으면 " else "") + (if (top) "이전 아카이브  " else "다음 아카이브  ") + n.no.text + " " + n.block.title
+                }
+                val t = measurer.measure(label, hintStyle.copy(color = if (past) onInk else subInk), maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = (size.width - 48.dp.toPx()).toInt().coerceAtLeast(1)))
+                val gap = kotlin.math.abs(pulled)
+                val y = if (top) (gap - t.size.height) / 2f else size.height - (gap + t.size.height) / 2f
+                drawText(t, topLeft = androidx.compose.ui.geometry.Offset((size.width - t.size.width) / 2f, y), alpha = (gap / (pullAt * 0.4f)).coerceIn(0f, 1f))
+            }
+            .graphicsLayer {
+                translationX = dragX * 0.35f
+                translationY = pulled + enter.value * 48.dp.toPx()
+                alpha = (1f - (kotlin.math.abs(dragX) / (flipAt * 6)).coerceAtMost(0.25f)) * (1f - kotlin.math.abs(enter.value) * 0.6f)
+            }
+            .verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter,
     ) {
     Column(
         Modifier.widthIn(max = 640.dp).fillMaxWidth()
-            // 위쪽 오른편에 분류 색 빛이 번진다(2026-11-18, 우중충하지 않게).
             .drawBehind {
-                drawRect(
-                    androidx.compose.ui.graphics.Brush.radialGradient(
-                        listOf(kc.copy(alpha = if (dark) 0.20f else 0.16f), kc.copy(alpha = 0f)),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, 150.dp.toPx()),
-                        radius = 280.dp.toPx(),
-                    ),
-                )
+                if (diary) {
+                    // 줄 공책 힌트(옅게).
+                    val step = 28.dp.toPx()
+                    var y = step
+                    val line = ink.copy(alpha = 0.06f)
+                    while (y < size.height) {
+                        drawLine(line, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx())
+                        y += step
+                    }
+                } else {
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.radialGradient(
+                            listOf(kc.copy(alpha = if (dark) 0.20f else 0.16f), kc.copy(alpha = 0f)),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.88f, 150.dp.toPx()),
+                            radius = 280.dp.toPx(),
+                        ),
+                    )
+                }
             }
             .navigationBarsPadding()
             .padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
     ) {
-        // 도구 줄: 왼쪽 나가기(하늘색 둥근 네모), 오른쪽 편집과 휴지통(배경 없는 회색)
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(12.dp)).background(Paper.accent).clickable(onClick = onClose)
-                    .semantics { contentDescription = "나가기" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(GraphIcons.Back, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp)) }
-            Spacer(Modifier.weight(1f))
-            if (shareCredit != null) ToolIcon(GraphIcons.ShareOut, "SNS로 공유", { shareOpen = true })
-            if (onShare != null) ToolIcon(GraphIcons.People, "멤버 초대", onShare)
-            // 연필은 하늘빛 먹색, 휴지통은 빨강(2026-11-17, 둘을 다르게).
-            if (onEdit != null) ToolIcon(GraphIcons.Edit, "편집", onEdit, Paper.accentInk)
-            if (onDelete != null) ToolIcon(GraphIcons.Trash, "삭제", onDelete, Paper.error)
-        }
-        // 이전·다음 아카이브(2026-11-18 다시): 도구 줄 바로 아래 한 줄. 같은 분류의 대상 번호 순. 옆으로 밀어도 넘어간다.
-        if (prevNo != null || nextNo != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (prevNo != null) FlipLink("‹", prevNo, start = true) { onFlip(prevNo.block.id) } else Spacer(Modifier.width(1.dp))
-                if (nextNo != null) FlipLink("›", nextNo, start = false) { onFlip(nextNo.block.id) }
-            }
-        }
-        // 대표 사진
+        // 대표 사진(스킨: 둥근 / 폴라로이드, 2026-11-23).
         block.cover?.let { cover ->
             // 폰은 190dp 안팎, 넓으면 폭의 16:10 비율로 최대 320dp(2026-11-17).
+            // 누르면 크게 보기(2026-11-19, 타임라인 사진과 같은 창). 사진이 여럿이면 옆으로 넘김.
+            var viewer by remember(block.id) { mutableStateOf(false) }
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val h = (maxWidth * 0.625f).coerceIn(190.dp, 320.dp)
-                RemoteImage(
-                    if (cover.startsWith("users/")) GraphWire.thumbOf(cover) else cover,
-                    Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(12.dp)),
-                    contentDescription = "대표 사진",
-                )
+                val url = if (cover.startsWith("users/")) GraphWire.thumbOf(cover) else cover
+                if (skin.cover == CoverSlot.Polaroid) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { rotationZ = -1.2f }
+                            .shadow(6.dp, RoundedCornerShape(2.dp))
+                            .background(Color(0xFFF4F1E8))
+                            .padding(top = 10.dp, start = 10.dp, end = 10.dp, bottom = 28.dp)
+                            .clickable { viewer = true },
+                    ) {
+                        RemoteImage(
+                            url,
+                            Modifier.fillMaxWidth().height(h - 24.dp).clip(RoundedCornerShape(1.dp)),
+                            contentDescription = "대표 사진, 눌러 크게 보기",
+                        )
+                    }
+                } else {
+                    RemoteImage(
+                        url,
+                        Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(12.dp)).clickable { viewer = true },
+                        contentDescription = "대표 사진, 눌러 크게 보기",
+                    )
+                }
             }
+            if (viewer) PhotoViewer(block.photos, title = block.title) { viewer = false }
             Spacer(Modifier.height(16.dp))
         }
         // 상위 머리글 줄(2026-11-17): 왼쪽 `종로 ›`(누르면 그 기록으로), 오른쪽 끝 `글 sohyeon`. 상위가 없어도 글쓴이는 오른쪽.
@@ -224,42 +387,106 @@ internal fun DetailSheet(
             )
         }
         Spacer(Modifier.height(4.dp))
-        // 잡지 윗줄(2026-11-18 다시): 왼쪽은 분류 색 굵은 띠, 오른쪽으로 갈수록 가는 먹색으로 흐려진다.
-        Box(
-            Modifier.fillMaxWidth().height(3.dp).background(
-                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                    0f to kc, 0.28f to kc, 0.42f to rule2.copy(alpha = 0.45f), 1f to rule2.copy(alpha = 0.15f),
+        // 잡지 윗줄 / 다이어리면 분류 테이프(2026-11-23).
+        if (skin.periodMark == PeriodMarkSlot.Tape) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .graphicsLayer { rotationZ = -0.8f }
+                    .drawBehind {
+                        drawRect(kc.copy(alpha = 0.78f))
+                        val step = 6.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(
+                                Color.White.copy(alpha = 0.18f),
+                                androidx.compose.ui.geometry.Offset(x, 0f),
+                                androidx.compose.ui.geometry.Offset(x + size.height, size.height),
+                                1.2.dp.toPx(),
+                            )
+                            x += step
+                        }
+                    }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    "@${block.keyword}",
+                    color = com.arch.sns.core.designsystem.ArchPaper.onKeyword,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = skin.handFamily,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Box(
+                Modifier.fillMaxWidth().height(3.dp).background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        0f to kc, 0.28f to kc, 0.42f to rule2.copy(alpha = 0.45f), 1f to rule2.copy(alpha = 0.15f),
+                    ),
                 ),
-            ),
-        )
+            )
+        }
         Spacer(Modifier.height(10.dp))
         // 눈썹·타이틀 뒤에 큰 명조 아카이브 번호(잡지 호수처럼, 분류 색 옅게).
         Box(Modifier.fillMaxWidth()) {
             ArchiveNo.of(graph, block)?.let { no ->
                 Text(
                     "%03d".format(no.base), color = kc.copy(alpha = if (dark) 0.16f else 0.22f),
-                    fontSize = 96.sp, lineHeight = 96.sp, fontFamily = SerifFamily, fontWeight = FontWeight.Bold,
+                    fontSize = 96.sp, lineHeight = 96.sp, fontFamily = titleFam, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.TopEnd).offset(y = (-14).dp),
                 )
             }
             Column {
-                // 눈썹 글 줄: 분류 이름 알약(분류 색 옅은 바탕)과 `ARCHIVE NO.004`, 오른쪽 끝 날짜 알약.
+                // 눈썹 글 줄: 분류 이름 알약(기본) / 테이프일 땐 ARCHIVE만 · 날짜. 완료 도장.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (skin.periodMark != PeriodMarkSlot.Tape) {
+                        Text(
+                            block.keyword, color = ink, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(kc.copy(alpha = if (dark) 0.26f else 0.32f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
                     Text(
-                        block.keyword, color = ink, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1,
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(kc.copy(alpha = if (dark) 0.26f else 0.32f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                    )
-                    Text(
-                        archive?.let { "  $it" } ?: "",
+                        archive?.let { if (skin.periodMark == PeriodMarkSlot.Tape) it else "  $it" } ?: "",
                         color = Sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 12.dp),
                     )
+                    if (diary && block.planStatus == PlanStatus.Done) {
+                        Box(
+                            Modifier
+                                .padding(end = 8.dp)
+                                .size(28.dp)
+                                .graphicsLayer { rotationZ = stampTilt(block.id) }
+                                .clip(CircleShape)
+                                .background(kc.copy(alpha = 0.92f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stampLabel(block.title),
+                                color = com.arch.sns.core.designsystem.ArchPaper.onKeyword,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = skin.handFamily,
+                            )
+                        }
+                    }
                     DatePill(graph, block, onPick)
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(block.title, color = ink, fontSize = 30.sp, lineHeight = 36.sp, fontFamily = SerifFamily, fontWeight = FontWeight.Bold)
+                Text(block.title, color = ink, fontSize = 30.sp, lineHeight = 36.sp, fontFamily = titleFam, fontWeight = FontWeight.Bold)
+                block.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+                    Text(
+                        sub,
+                        color = Sub,
+                        fontSize = 14.sp,
+                        fontFamily = if (diary) skin.handFamily else null,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
         }
 
@@ -267,12 +494,99 @@ internal fun DetailSheet(
         if (cells.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
             HorizontalDivider(color = Rule)
+            // 값 탭=복사(URL·장소는 열기), 꾹=메뉴(복사·편집)(2026-11-24).
+            // 열기는 바깥에서 처리: 안쪽 clickable을 두면 combinedClickable에 가로막힐 수 있음.
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            var cellMenu by remember(block.id) { mutableStateOf<String?>(null) }
+            fun copyCell(c: RecordDetail.Cell) {
+                val t = RecordDetail.copyText(c)
+                if (t.isBlank()) return
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
+                onToast("값을 복사했어요")
+            }
             cells.forEach { c ->
-                if (inlineCell(c)) InlineCell(c, onOpenUrl) else CellView(c, onOpenUrl, Modifier.fillMaxWidth())
+                Box {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {
+                                    when (c.kind) {
+                                        "url" -> c.field["value"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(onOpenUrl)
+                                        "place" -> mapUrlOf(listOf(c.field))?.let(onOpenUrl)
+                                        else -> copyCell(c)
+                                    }
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    cellMenu = c.key
+                                },
+                            ),
+                    ) {
+                        // URL·장소 아이콘/칸은 바깥 탭이 열기를 받음(clickable=false).
+                        if (inlineCell(c)) InlineCell(c, onOpenUrl, openInside = false) else CellView(c, onOpenUrl, Modifier.fillMaxWidth(), openInside = false)
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = cellMenu == c.key,
+                        onDismissRequest = { cellMenu = null },
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("값 복사", color = Paper.ink, fontSize = 13.sp) },
+                            onClick = { copyCell(c); cellMenu = null },
+                        )
+                        if (onEdit != null) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("편집", color = Paper.ink, fontSize = 13.sp) },
+                                onClick = { cellMenu = null; onEdit() },
+                            )
+                        }
+                    }
+                }
                 HorizontalDivider(color = Rule)
             }
         }
-        // 하위·링크: 머리글 없이 가는 줄로 나눈 아래 구역(하위 한 줄, 링크 이름마다 한 줄, 받은 링크 한 줄)
+        // 본문(2026-11-30): 항목 아래 긴 글. 줄바꿈 그대로, 왼쪽 정렬. 꾹=복사·편집.
+        block.body?.takeIf { it.isNotBlank() }?.let { body ->
+            val bodyClip = androidx.compose.ui.platform.LocalClipboardManager.current
+            var bodyMenu by remember(block.id) { mutableStateOf(false) }
+            Spacer(Modifier.height(18.dp))
+            Box {
+                Text(
+                    body,
+                    color = ink,
+                    fontSize = if (diary) 18.sp else 15.5.sp,
+                    lineHeight = if (diary) 30.sp else 26.sp,
+                    fontFamily = if (diary) skin.handFamily else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                bodyMenu = true
+                            },
+                        )
+                        .semantics { contentDescription = "본문" },
+                )
+                androidx.compose.material3.DropdownMenu(expanded = bodyMenu, onDismissRequest = { bodyMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("본문 복사", color = Paper.ink, fontSize = 13.sp) },
+                        onClick = {
+                            bodyClip.setText(androidx.compose.ui.text.AnnotatedString(body))
+                            onToast("본문을 복사했어요")
+                            bodyMenu = false
+                        },
+                    )
+                    if (onEdit != null) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("편집", color = Paper.ink, fontSize = 13.sp) },
+                            onClick = { bodyMenu = false; onEdit() },
+                        )
+                    }
+                }
+            }
+        }
+        // 하위·링크: 머리글 없이. 링크는 이름마다 한 줄(이름 없으면 비움, 2026-11-23).
         val kids = remember(graph, block.id) { RecordPath.children(graph, block) }
         if (kids.isNotEmpty() || notes.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
@@ -284,31 +598,32 @@ internal fun DetailSheet(
             if (kids.size > 12) {
                 Text(
                     "전체 보기 ›", color = Paper.accentInk, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 84.dp, bottom = 8.dp).clip(RoundedCornerShape(6.dp)).clickable { onGo(block.id) }.padding(vertical = 4.dp),
+                    modifier = Modifier.align(Alignment.End).padding(bottom = 8.dp).clip(RoundedCornerShape(6.dp)).clickable { onGo(block.id) }.padding(vertical = 4.dp),
                 )
             }
             HorizontalDivider(color = Rule)
         }
         if (notes.isNotEmpty()) {
-            // 링크(2026-11-17 다시): 건 링크는 이름마다 한 줄(왼쪽 링크 이름, 오른쪽에 기록 pill들을 한눈에),
-            // 받은 링크는 한 줄(왼쪽 글 `받은 링크`, 오른쪽에 링크한 기록 pill들). 기호는 쓰지 않는다.
-            val out = notes.filter { !it.incoming }.groupBy { it.key }
-            val inc = notes.filter { it.incoming }
-            out.forEach { (key, list) ->
-                LinkPills(key, list, onGo, name = true)
-                HorizontalDivider(color = Rule)
-            }
-            if (inc.isNotEmpty()) {
-                LinkPills("받은 링크", inc, onGo)
+            // 링크 통일: 이 기록 쪽 이름끼리 묶음. 없으면 빈 이름 한 줄. 꾹=이름·대상 고치기.
+            val groups = notes.groupBy { it.key }
+            groups.forEach { (key, list) ->
+                val linkHold = if (onSaveWire == null) Modifier else Modifier.pointerInput(key, list.map { it.block.id }) {
+                    detectTapGestures(onLongPress = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        linkEdit = key to list.map { it.block }
+                    })
+                }
+                Box(linkHold) { LinkPills(key, list, onGo, name = key.isNotBlank()) }
                 HorizontalDivider(color = Rule)
             }
         }
     }
     }
+    }
 }
 
 @Composable
-private fun ToolIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, tint: Color = Sub) {
+internal fun ToolIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, tint: Color = Sub) {
     Box(
         Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -394,21 +709,73 @@ private fun DatePill(graph: ConnectionGraph, block: GraphBlock, onPick: (String)
     }
 }
 
-/** 항목 칸 하나: 위에 이름(11sp 흐리게), 아래 자료형별 값. */
+/** 주소 열기 전에 묻기(2026-11-20). 모양은 [UrlOpenDialog](2026-11-24). */
+@Composable
+internal fun UrlAskDialog(url: String?, onDismiss: () -> Unit) = UrlOpenDialog(url, onDismiss)
+
+/** URL 호스트 아이콘만(2026-11-20). 이름·도메인 글자는 안 씀. [clickable] false면 표 칸처럼 바깥이 누름을 받는다. */
+@Composable
+internal fun UrlHostIcon(
+    url: String,
+    onOpen: (String) -> Unit,
+    size: Int = 22,
+    clickable: Boolean = true,
+    tint: Color = Paper.accentInk,
+) {
+    val raw = url.trim()
+    val host = RecordDetail.urlHost(raw)
+    val icon = when (host) {
+        RecordDetail.UrlHost.Instagram -> GraphIcons.Instagram
+        RecordDetail.UrlHost.YouTube -> GraphIcons.YouTube
+        RecordDetail.UrlHost.Other -> GraphIcons.Link
+    }
+    val label = when (host) {
+        RecordDetail.UrlHost.Instagram -> "Instagram"
+        RecordDetail.UrlHost.YouTube -> "YouTube"
+        RecordDetail.UrlHost.Other -> RecordDetail.domainOf(raw).ifBlank { "링크" }
+    }
+    Icon(
+        icon, contentDescription = label,
+        tint = tint,
+        modifier = Modifier.size(size.dp).clip(RoundedCornerShape(6.dp))
+            .then(if (clickable) Modifier.clickable { onOpen(raw) } else Modifier)
+            .semantics { contentDescription = label },
+    )
+}
+
+/** 항목 칸 하나: 위에 이름(11sp 흐리게), 아래 자료형별 값. URL은 이름 아래 호스트 아이콘. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CellView(c: RecordDetail.Cell, onOpenUrl: (String) -> Unit, modifier: Modifier) {
+private fun CellView(
+    c: RecordDetail.Cell,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier,
+    /** false면 URL·장소 탭을 부모가 받음(상세 복사 줄, 2026-11-24). */
+    openInside: Boolean = true,
+) {
+    val skin = LocalArchSkin.current
+    val valueFam = if (skin.handValues || skin.fieldValue == FieldValueSlot.Hand) skin.handFamily else skin.titleFamily
     val ink = Paper.ink
     val rule2 = if (com.arch.sns.core.designsystem.ArchPaper.dark) ink.copy(alpha = 0.55f) else ink
-    Column(modifier.padding(vertical = 12.dp)) {
-        Text(c.key, color = Sub, fontSize = 11.5.sp)
+    // URL(2026-11-20 다시): 위에 항목 이름, 아래 주소 대신 호스트 아이콘.
+    if (c.kind == "url") {
+        Column(modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.End) {
+            Text(c.key, color = Sub, fontSize = 11.5.sp, modifier = Modifier.align(Alignment.Start))
+            Spacer(Modifier.height(4.dp))
+            UrlHostIcon(c.field["value"].toString(), onOpenUrl, clickable = openInside)
+        }
+        return
+    }
+    // 오른쪽 정렬(2026-11-20): 이름은 왼쪽 위, 값은 오른쪽 끝(긴 글도 오른쪽 맞춤).
+    Column(modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.End) {
+        Text(c.key, color = Sub, fontSize = 11.5.sp, modifier = Modifier.align(Alignment.Start))
         Spacer(Modifier.height(4.dp))
         when (c.kind) {
             "score" -> Row(verticalAlignment = Alignment.Bottom) {
-                Text(c.text.substringBefore(" /"), color = ink, fontSize = 26.sp, fontFamily = SerifFamily, fontWeight = FontWeight.Bold)
+                Text(c.text.substringBefore(" /"), color = ink, fontSize = 26.sp, fontFamily = valueFam, fontWeight = FontWeight.Bold)
                 Text(" / " + c.text.substringAfter("/ ", "5"), color = Sub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
             }
-            "items" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            "items" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ((c.field["value"] as? List<*>).orEmpty()).mapNotNull { it?.toString()?.takeIf { s -> s.isNotBlank() } }.forEach { v ->
                     Text(v, color = ink, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.chip).padding(horizontal = 10.dp, vertical = 4.dp))
                 }
@@ -427,50 +794,50 @@ private fun CellView(c: RecordDetail.Cell, onOpenUrl: (String) -> Unit, modifier
                 val v = c.field["value"] as? Map<*, *>
                 val area = ((v?.get("area") as? String) ?: (v?.get("address") as? String))?.takeIf { it.isNotBlank() }
                 val url = mapUrlOf(listOf(c.field))
-                Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = url != null) { url?.let(onOpenUrl) }) {
+                val placeMod = if (openInside && url != null) {
+                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { onOpenUrl(url) }
+                } else Modifier
+                Column(placeMod, horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(GraphIcons.Locate, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text(c.text, color = ink, fontSize = 15.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold)
+                        Text(c.text, color = ink, fontSize = 15.sp, fontFamily = valueFam, fontWeight = FontWeight.SemiBold)
                     }
-                    if (area != null) Text(area, color = Sub, fontSize = 11.5.sp, modifier = Modifier.padding(start = 20.dp, top = 2.dp))
+                    if (area != null) Text(area, color = Sub, fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp))
                 }
             }
-            "url" -> Text(
-                c.text, color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onOpenUrl(c.field["value"].toString().trim()) },
-            )
             // 테이블 폐기(2026-11-18): 예전 값은 글자처럼(valueText).
             "table", "text" -> {
                 val body = if (c.kind == "table") GraphWire.valueText(c.field) else c.text
                 if (c.wide || c.kind == "table") {
+                    // 인용 줄은 오른쪽 끝으로(글 오른쪽 맞춤).
                     Row(Modifier.height(IntrinsicSize.Min)) {
-                        Box(Modifier.width(2.dp).fillMaxHeight().background(rule2))
+                        Text(body, color = ink, fontSize = 15.sp, lineHeight = 23.sp, fontFamily = valueFam, fontStyle = FontStyle.Italic, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(10.dp))
-                        Text(body, color = ink, fontSize = 15.sp, lineHeight = 23.sp, fontFamily = SerifFamily, fontStyle = FontStyle.Italic)
+                        Box(Modifier.width(2.dp).fillMaxHeight().background(rule2))
                     }
                 } else {
-                    Text(body, color = ink, fontSize = 15.sp, fontFamily = SerifFamily)
+                    Text(body, color = ink, fontSize = 15.sp, fontFamily = valueFam, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
-            else -> Text(c.text, color = ink, fontSize = 17.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold)
+            else -> Text(c.text, color = ink, fontSize = 17.sp, fontFamily = valueFam, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }
 }
 
-/** 상세 링크 한 줄: 왼쪽 링크 이름 또는 `받은 링크`, 오른쪽에 기록 pill(분류 색 점 + 명조 타이틀)들. 누르면 그 기록으로. */
+/** 상세 링크 한 줄: 왼쪽 이름(없으면 빈 칸), 오른쪽에 기록 pill. 누르면 그 기록으로. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun LinkPills(label: String, list: List<RecordPath.Note>, onGo: (String) -> Unit, name: Boolean = false) {
     val dark = com.arch.sns.core.designsystem.ArchPaper.dark
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
-        // 링크 이름은 먹색 조금 굵게, 대표 글 `받은 링크`는 흐리게(2026-11-17).
         Text(
             label, color = if (name) Paper.ink else Sub, fontSize = if (name) 12.sp else 11.sp,
             fontWeight = if (name) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.width(84.dp).padding(top = 6.dp, end = 8.dp),
         )
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 오른쪽 정렬(2026-11-20): 항목 값과 같게 기록 pill이 오른쪽 끝에 맞는다.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             list.forEach { n ->
                 val kc = GraphColors.keyword(n.block.keyword)
                 val src = remember { MutableInteractionSource() }
@@ -512,48 +879,190 @@ private fun FlipLink(arrow: String, n: ArchiveNo.Neighbor, start: Boolean, onCli
 
 /** 한 줄로 그리는 항목(2026-11-18): 숫자·통화·점수·백분율·날짜·체크·URL·짧은 글(16자까지). 리스트·장소·긴 글·예전 테이블은 이름 아래. */
 private fun inlineCell(c: RecordDetail.Cell): Boolean = when (c.kind) {
-    "items", "place", "table" -> false
+    // 리스트도 사양표 줄로(2026-11-19): 이름 왼쪽, 칩은 오른쪽 정렬(넘치면 줄바꿈).
+    "place", "table" -> false
     "text" -> c.text.length <= 16
     else -> true
 }
 
 /**
  * 사양표 한 줄(2026-11-18): 왼쪽 항목 이름(흐리게), 오른쪽 값(오른쪽 정렬). 숫자끼리 오른쪽 끝이 맞는다.
- * 체크는 오른쪽 끝 상자(22dp), 점수는 `4 / 5`, URL은 하늘색(누르면 열기).
+ * 체크는 오른쪽 끝 상자(22dp), 점수는 `4 / 5`, URL은 이름 왼쪽, 오른쪽 호스트 아이콘(누르면 열기, 2026-11-20 다시).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InlineCell(c: RecordDetail.Cell, onOpenUrl: (String) -> Unit) {
+private fun InlineCell(c: RecordDetail.Cell, onOpenUrl: (String) -> Unit, openInside: Boolean = true) {
+    val skin = LocalArchSkin.current
+    val valueFam = if (skin.handValues || skin.fieldValue == FieldValueSlot.Hand) skin.handFamily else skin.titleFamily
     val ink = Paper.ink
+    if (c.kind == "url") {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.key, color = Sub, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            UrlHostIcon(c.field["value"].toString(), onOpenUrl, clickable = openInside)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(c.key, color = Sub, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 12.dp))
         when (c.kind) {
             "check" -> {
                 val yes = GraphWire.checkOf(c.field["value"])
+                // 이름과 한 줄일 때 상자가 위로 떠 보여 위에 4dp를 줘 아래로 내린다(2026-11-24, 글자 중심과 맞춤).
                 Box(
-                    Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.padding(top = 4.dp).size(22.dp).clip(RoundedCornerShape(6.dp))
                         .then(if (yes) Modifier.background(ink) else Modifier.border(1.5.dp, Paper.boxLine, RoundedCornerShape(6.dp)))
                         .semantics { contentDescription = if (yes) "네" else "아니요" },
                     contentAlignment = Alignment.Center,
                 ) { if (yes) Text("✓", color = Paper.onInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
             "score" -> Row(verticalAlignment = Alignment.Bottom) {
-                Text(c.text.substringBefore(" /"), color = ink, fontSize = 17.sp, fontFamily = SerifFamily, fontWeight = FontWeight.Bold)
+                Text(c.text.substringBefore(" /"), color = ink, fontSize = 17.sp, fontFamily = valueFam, fontWeight = FontWeight.Bold)
                 Text(" / " + c.text.substringAfter("/ ", "5"), color = Sub, fontSize = 11.5.sp, modifier = Modifier.padding(bottom = 2.dp))
             }
             // 선택 칸(2026-11-19): 옵션 색 칩, 오른쪽 정렬.
             "choice", "choices" -> Box(Modifier.widthIn(max = 240.dp)) {
                 ChoiceValueChips(c.field, com.arch.sns.core.domain.graph.ScopeFields.picked(c.field), end = true)
             }
-            "url" -> Text(
-                c.text, color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(6.dp)).clickable { onOpenUrl(c.field["value"].toString().trim()) },
-            )
+            "items" -> FlowRow(
+                Modifier.widthIn(max = 240.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ((c.field["value"] as? List<*>).orEmpty()).mapNotNull { it?.toString()?.takeIf { v -> v.isNotBlank() } }.forEach { v ->
+                    Text(v, color = ink, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Paper.chip).padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
             else -> Text(
-                c.text, color = ink, fontSize = 15.sp, fontFamily = SerifFamily, fontWeight = FontWeight.SemiBold,
+                c.text, color = ink, fontSize = 15.sp, fontFamily = valueFam, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.widthIn(max = 240.dp),
             )
         }
     }
+}
+
+/** 상세 링크 저장: [oldKey] 칸을 빼고 [newKey]로 대상을 씀. 이름 비우면 첫 대상 분류를 씀. 대상 없으면 칸만 뺌. */
+internal fun applyDetailLinks(
+    block: GraphBlock,
+    oldKey: String,
+    newKey: String,
+    targets: List<GraphBlock>,
+): List<Map<String, Any?>> {
+    var wire = block.wire
+    if (oldKey.isNotBlank()) {
+        wire = wire.filterNot { it["key"] == oldKey && GraphWire.kindOf(it) == "block" }
+    }
+    if (targets.isEmpty()) return wire
+    val key = newKey.trim().ifEmpty { targets.first().keyword.trim() }.ifEmpty { return wire }
+    val field = RecordTable.linkField(key, targets) ?: return wire
+    // 같은 이름 칸이 있으면 덮어씀.
+    wire = wire.filterNot { it["key"] == key && GraphWire.kindOf(it) == "block" }
+    return wire + field
+}
+
+/**
+ * 상세 링크 고치기(2026-11-23): 이름(없으면 비움→저장 시 분류) · 대상 칩 · 찾기.
+ * 상대만 걸어 둔 줄도 여기서 이름을 붙이면 이 기록에 칸이 생김.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailLinkDialog(
+    @Suppress("UNUSED_PARAMETER") graph: ConnectionGraph,
+    block: GraphBlock,
+    oldKey: String,
+    initialTargets: List<GraphBlock>,
+    search: (String) -> List<GraphBlock>,
+    onDismiss: () -> Unit,
+    onSave: (String, List<GraphBlock>) -> Unit,
+) {
+    var name by remember(oldKey) { mutableStateOf(oldKey) }
+    val picked = remember(initialTargets) { mutableStateListOf<GraphBlock>().apply { addAll(initialTargets) } }
+    var q by remember { mutableStateOf("") }
+    val found = remember(q, picked.toList()) { search(q).filter { f -> f.id != block.id } }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Paper.white,
+        title = { Text("링크", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("이름", color = Sub, fontSize = 11.5.sp)
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Paper.ink, fontSize = 14.sp),
+                    cursorBrush = SolidColor(Paper.ink),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Paper.chip)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics { contentDescription = "링크 이름" },
+                    decorationBox = { inner ->
+                        Box {
+                            if (name.isEmpty()) Text("없으면 비워 두어요", color = Paper.sub, fontSize = 13.sp)
+                            inner()
+                        }
+                    },
+                )
+                if (picked.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        picked.toList().forEach { t ->
+                            LinkChip(t.title, GraphColors.keyword(t.keyword)) { picked.remove(t) }
+                        }
+                    }
+                }
+                BasicTextField(
+                    value = q,
+                    onValueChange = { q = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Paper.ink, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Paper.ink),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Paper.chip)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics { contentDescription = "기록 찾기" },
+                    decorationBox = { inner ->
+                        Box {
+                            if (q.isEmpty()) Text("기록 찾기", color = Paper.sub, fontSize = 13.sp)
+                            inner()
+                        }
+                    },
+                )
+                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    found.forEach { f ->
+                        val on = picked.any { it.id == f.id }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (on) Paper.accent.copy(alpha = 0.6f) else Color.Transparent)
+                                .clickable {
+                                    if (on) picked.removeAll { it.id == f.id }
+                                    else if (picked.size < 10) picked += f
+                                }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(f.keyword)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(f.title, color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("@${f.keyword}", color = Paper.sub, fontSize = 11.5.sp, maxLines = 1)
+                            if (on) Text("  ✓", color = Paper.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onSave(name, picked.toList()) }) {
+                Text("저장", color = Paper.accentInk, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("취소", color = Paper.sub) }
+        },
+    )
 }

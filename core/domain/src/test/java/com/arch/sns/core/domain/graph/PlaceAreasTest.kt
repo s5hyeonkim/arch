@@ -83,4 +83,48 @@ class PlaceAreasTest {
         assertEquals("성남시", d[1].parent)
         assertEquals("강원특별자치도", d[0].parent)
     }
+
+    @Test
+    fun googleAreaJoinsKakaoArea() {
+        // 구글로 찾은 예전 장소: 긴 시도, 동 없음. 주소에 동이 있으면 채운다.
+        assertEquals(listOf("서울", "종로구", "예지동"), PlaceAreas.normalizeArea(listOf("서울특별시", "종로구"), "대한민국 서울특별시 종로구 예지동 123-4"))
+        assertEquals(listOf("서울", "중구"), PlaceAreas.normalizeArea(listOf("대한민국", "서울특별시", "서울특별시", "중구"), "서울특별시 중구 세종대로 110"))
+        assertEquals(listOf("도쿄도", "시부야구", "진구마에"), PlaceAreas.normalizeArea(listOf("도쿄도", "시부야구", "진구마에")))
+        val mixed = listOf(
+            g(rec("k", "광장시장 빈대떡", "서울 종로구 예지동")),
+            g(rec("gg", "종로 노포", "서울특별시 종로구")),
+        ).mapNotNull { PlaceAreas.spotOf(it) }
+        val gu = PlaceAreas.areas(mixed, PlaceAreas.Level.District)
+        assertEquals(listOf("종로구"), gu.map { it.name })
+        // 동 단계: 동을 모르는 장소는 구로 묶인다(동네 모름 아님).
+        assertEquals(setOf("예지동", "종로구"), PlaceAreas.areas(mixed, PlaceAreas.Level.Dong).map { it.name }.toSet())
+    }
+
+    @Test
+    fun moneyRanksPerCurrency() {
+        fun shop(id: String, title: String, area: String, code: String, v: Double) = GraphBlock(
+            id, "맛집", title,
+            wire = listOf(
+                GraphWire.field("장소", "place", mapOf("name" to title, "area" to area)),
+                GraphWire.moneyField("가격", code, v),
+            ),
+        )
+        val list = listOf(
+            g(shop("s", "서울 국밥", "서울 종로구 예지동", "KRW", 11000.0)),
+            g(shop("t", "도쿄 라멘", "서울 종로구 예지동", "JPY", 1200.0)),
+            g(shop("u", "서울 냉면", "서울 종로구 예지동", "KRW", 15000.0)),
+        ).mapNotNull { PlaceAreas.spotOf(it) }
+        val ms = PlaceAreas.metrics(list)
+        assertEquals(listOf("방문", "가격(원)", "가격(엔)"), ms.map { it.label })
+        val area = PlaceAreas.areas(list, PlaceAreas.Level.District)[0]
+        assertEquals(listOf("15,000원", "11,000원"), PlaceAreas.rank(area, ms[1]).map { it.text })
+        assertEquals(listOf("1,200엔"), PlaceAreas.rank(area, ms[2]).map { it.text })
+    }
+
+    @Test
+    fun areaFromAddressWhenAreaMissing() {
+        assertEquals(listOf("서울", "종로구"), PlaceAreas.normalizeArea(emptyList(), "대한민국 서울특별시 종로구 종로 123"))
+        assertEquals(listOf("경기", "성남시", "분당구", "정자동"), PlaceAreas.normalizeArea(emptyList(), "경기도 성남시 분당구 정자동 178-1"))
+        assertEquals(emptyList<String>(), PlaceAreas.normalizeArea(emptyList(), "Shibuya City, Tokyo"))
+    }
 }

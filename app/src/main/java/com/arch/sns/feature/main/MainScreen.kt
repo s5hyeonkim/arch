@@ -200,7 +200,6 @@ fun MainScreen(
                         onNewRecord = { same, title -> navController.navigate(Destinations.newRecord(same, title)) },
                         onNewChild = { parent, title, keyword -> navController.navigate(Destinations.newBlock(parent, title, keyword)) },
                         onNewAt = { parent, at -> navController.navigate(Destinations.newBlock(parent, at = at)) },
-                        onNewKeyword = { kw -> navController.navigate(Destinations.newRecord(null, null, kw)) },
                         focusRequest = focusBlock,
                         onFocusConsumed = { entry.savedStateHandle["focusBlock"] = null },
                         onImportCsv = { navController.navigate(Destinations.CsvImport) },

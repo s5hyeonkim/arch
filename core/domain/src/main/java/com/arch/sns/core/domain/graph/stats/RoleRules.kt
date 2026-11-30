@@ -11,13 +11,13 @@ object RoleRules {
     private val numericKinds = setOf("number", "money", "percent", "score")
 
     /** 범주로 세는 자료형. */
-    private val countKinds = setOf("text", "items", "check")
+    private val countKinds = setOf("text", "items", "check", "choice", "choices")
 
     /** 자료형만으로 정한 역할(④). */
     fun byType(kind: String): Role = when (kind) {
         "money" -> Role.Sum
         "score", "number", "percent" -> Role.Average
-        "text", "items", "check" -> Role.Count
+        "text", "items", "check", "choice", "choices" -> Role.Count
         "place" -> Role.Place
         "date" -> Role.Period
         else -> Role.None

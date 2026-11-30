@@ -13,7 +13,7 @@ object RecordTable {
      */
     enum class Agg { Auto, Sum, Average }
 
-    /** 열: 항목 이름과 자료형. [numeric]이면 오른쪽 정렬. */
+    /** 열: 항목 이름과 자료형. [numeric]은 합계·평균용(화면 값 정렬은 모두 왼쪽, 2026-11-24). */
     data class Column(val key: String, val kind: String) {
         val numeric: Boolean get() = kind == "money" || kind == "number" || kind == "percent" || kind == "score"
     }
@@ -69,8 +69,12 @@ object RecordTable {
     /** 표에서 새 항목·자료형 바꾸기에 고를 수 있는 것(2026-11-17·19). 장소·테이블·링크는 편집·자료형 관리에서. */
     val NEW_KINDS = listOf("text", "items", "choice", "choices", "number", "percent", "money", "date", "check", "score", "url")
 
-    /** 새 항목 자료형 짐작: 쉼표 뺀 숫자면 숫자, 아니면 텍스트. */
-    fun guessKind(text: String): String = if (text.trim().replace(",", "").toDoubleOrNull() != null) "number" else "text"
+    /** 새 항목 자료형 짐작: `http(s)://`면 URL, 쉼표 뺀 숫자면 숫자, 아니면 텍스트(2026-11-20). */
+    fun guessKind(text: String): String {
+        val t = text.trim()
+        if (t.startsWith("http://") || t.startsWith("https://")) return "url"
+        return if (t.replace(",", "").toDoubleOrNull() != null) "number" else "text"
+    }
 
     /** 표에서 새로 연 열(2026-11-17). 아직 어느 기록에도 없어 자료형이 없다. 처음 적은 값이 숫자면 숫자, 아니면 글자. */
     const val NEW_KIND = "new"
@@ -185,6 +189,88 @@ object RecordTable {
         if (i == j) return keys
         return keys.toMutableList().apply { removeAt(i); add(j, key) }
     }
+
+    /** 정렬 기준의 타이틀 열 열쇠(2026-11-19). 항목 이름과 겹치지 않는다. */
+    const val TITLE_SORT = "\u0000title"
+
+    /** 정렬(2026-11-19): [key] 열(또는 [TITLE_SORT]), [desc]면 거꾸로. 빈 칸은 늘 맨 아래. */
+    data class Sort(val key: String, val desc: Boolean)
+
+    /** 정렬 방식 이름: 숫자는 오름·내림, 날짜는 오래된·최근, 그 밖은 가나다·역순. */
+    enum class SortKind { Text, Number, Date }
+
+    fun sortKind(kind: String?): SortKind = when (kind) {
+        "number", "money", "percent", "score" -> SortKind.Number
+        "date" -> SortKind.Date
+        else -> SortKind.Text
+    }
+
+    /** [sort]대로 줄을 다시 세운 표. 같은 값은 원래 순서. 값은 가장 최근 회차에서. */
+    fun sortRows(sheet: Sheet, sort: Sort?): Sheet {
+        if (sort == null) return sheet
+        val col = sheet.columns.firstOrNull { it.key == sort.key }
+        if (sort.key != TITLE_SORT && col == null) return sheet
+        val kind = if (sort.key == TITLE_SORT) SortKind.Text else sortKind(col!!.kind)
+        fun keyOf(r: Row): Comparable<*>? {
+            val b = r.group.latest
+            if (sort.key == TITLE_SORT) return b.title.trim().takeIf { it.isNotEmpty() }
+            val f = b.wire.firstOrNull { it["key"] == sort.key } ?: return null
+            val v = f["value"] ?: return null
+            return when (kind) {
+                SortKind.Number -> (v as? Number)?.toDouble()
+                SortKind.Date -> (v as? String)?.replace('-', '/')?.take(10)?.takeIf { it.isNotBlank() }
+                SortKind.Text -> when (v) {
+                    is Boolean -> if (v) "네" else "아니요"
+                    is List<*> -> v.joinToString(", ") { it.toString() }.takeIf { it.isNotBlank() }
+                    is Map<*, *> -> (v["name"] as? String)?.takeIf { it.isNotBlank() }
+                    else -> v.toString().trim().takeIf { it.isNotEmpty() }
+                }
+            }
+        }
+        val collator = java.text.Collator.getInstance(java.util.Locale.KOREAN)
+        @Suppress("UNCHECKED_CAST")
+        val cmp = Comparator<Comparable<*>> { a, b ->
+            if (a is String && b is String) collator.compare(a, b) else (a as Comparable<Any>).compareTo(b)
+        }
+        val keyed = sheet.rows.map { it to keyOf(it) }
+        val filled = keyed.filter { it.second != null }.sortedWith { x, y -> cmp.compare(x.second!!, y.second!!) }
+        val ordered = (if (sort.desc) filled.reversed() else filled) + keyed.filter { it.second == null }
+        return sheet.copy(rows = ordered.map { it.first })
+    }
+
+    /** 선택 열 거르기(2026-11-19): [key] 열에서 [values] 중 하나라도 고른 기록만. */
+    data class ChoiceFilter(val key: String, val values: Set<String>)
+
+    /** 칩으로 거를 수 있는 열(2026-11-30): 단일·다중 선택에 **리스트**(`items`, 항목 하나하나가 칩). */
+    val filterKinds: Set<String> = ScopeFields.choiceKinds + "items"
+
+    /** 칸에서 거르기 값: 선택이면 고른 옵션, 리스트면 항목들(앞뒤 공백 지움, 빈 것·겹친 것 뺌). */
+    fun filterValues(field: Map<String, Any?>): List<String> = when (GraphWire.kindOf(field)) {
+        in ScopeFields.choiceKinds -> ScopeFields.picked(field)
+        "items" -> when (val v = field["value"]) {
+            is List<*> -> v.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            is String -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            else -> emptyList()
+        }.distinct()
+        else -> emptyList()
+    }
+
+    /** 이 기록이 [filter]를 통과하나(없으면 통과). 그 칸이 없으면 탈락. 고른 값 중 하나라도 있으면 통과. */
+    fun passes(b: GraphBlock, filter: ChoiceFilter?): Boolean {
+        if (filter == null || filter.values.isEmpty()) return true
+        val f = b.wire.firstOrNull { it["key"] == filter.key && GraphWire.kindOf(it) in filterKinds } ?: return false
+        return filterValues(f).any { it in filter.values }
+    }
+
+    /** 표의 선택·리스트 열마다 값과 그 값이 든 줄 수(많은 것부터, 같으면 이름순). 거르기 메뉴용. */
+    fun choiceCounts(sheet: Sheet): Map<String, List<Pair<String, Int>>> =
+        sheet.columns.filter { it.kind in filterKinds }.associate { c ->
+            val counts = sheet.rows.flatMap { r ->
+                r.group.latest.wire.firstOrNull { it["key"] == c.key && GraphWire.kindOf(it) in filterKinds }
+                    ?.let { filterValues(it) }.orEmpty()
+            }.groupingBy { it }.eachCount()
+            c.key to counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key to it.value }
+        }
 
     /** 열 숨기기(2026-11-19): [keys] 열을 뺀 표(칸·합계 줄도 같이). 없는 이름은 무시. */
     fun hideColumns(sheet: Sheet, keys: Set<String>): Sheet {

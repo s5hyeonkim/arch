@@ -31,7 +31,8 @@ sealed interface FieldValue {
         val category: String? = null,
     ) : FieldValue {
         val verified: Boolean get() = kakaoId != null
-        val url: String? get() = kakaoId?.let { "https://place.map.kakao.com/$it" }
+        /** 카카오 장소, 또는 `g:` 구글 장소면 구글 지도(2026-11-22). */
+        val url: String? get() = kakaoId?.let { com.arch.sns.core.domain.graph.MapLinks.place(it, name) }
     }
 
     /**

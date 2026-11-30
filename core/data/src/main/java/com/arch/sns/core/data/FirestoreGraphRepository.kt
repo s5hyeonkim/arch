@@ -51,7 +51,7 @@ class FirestoreGraphRepository(
                         // 기록 시간을 바꿨으면(recordedAt) 그 시간을 쓴다(2026-11-11).
                         createdAt = (doc.getTimestamp("recordedAt") ?: doc.getTimestamp("createdAt"))?.toDate()?.time ?: 0L,
                         updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
-                    )
+                    ).copy(endAt = doc.getTimestamp("recordedEnd")?.toDate()?.time)
                 }
                 trySend(blocks)
             }
@@ -112,6 +112,8 @@ class FirestoreGraphRepository(
 
     // 통계 설정(2026-11-14): users/{uid}/settings/statsPrefs 문서 하나에 { roles, methods, hidden, updatedAt }.
     private val statsPrefsDoc get() = db.collection("users").document(uid).collection("settings").document("statsPrefs")
+    // 보기 스킨(2026-11-23): users/{uid}/settings/ui 문서 { skin, updatedAt }.
+    private val uiDoc get() = db.collection("users").document(uid).collection("settings").document("ui")
 
     override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = callbackFlow {
         val registration = statsPrefsDoc.addSnapshotListener { snapshot, _ ->
@@ -130,6 +132,220 @@ class FirestoreGraphRepository(
                     "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                 ),
             ).await()
+        }
+    }
+
+    override fun observeUiSkin(): Flow<com.arch.sns.core.domain.graph.UiSkin> = callbackFlow {
+        val registration = uiDoc.addSnapshotListener { snapshot, _ ->
+            trySend(com.arch.sns.core.domain.graph.UiSkin.fromWire(snapshot?.getString("skin")))
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun saveUiSkin(id: com.arch.sns.core.domain.graph.UiSkinId) {
+        runCatching {
+            uiDoc.set(
+                mapOf(
+                    "skin" to id.wire,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                ),
+                com.google.firebase.firestore.SetOptions.merge(),
+            ).await()
+        }
+    }
+
+    // 꾸미기 샵(2026-11-23): users/{uid}/settings/shop { owned, handFont, titleFont, stampPack, stickerPack, updatedAt }.
+    private val shopDoc get() = db.collection("users").document(uid).collection("settings").document("shop")
+
+    override fun observeShop(): Flow<com.arch.sns.core.domain.graph.UiShop> = callbackFlow {
+        val registration = shopDoc.addSnapshotListener { snapshot, _ ->
+            trySend(
+                com.arch.sns.core.domain.graph.UiShop.fromWire(
+                    snapshot?.get("owned") as? List<*>,
+                    snapshot?.getString("handFont"),
+                    snapshot?.getString("titleFont"),
+                    snapshot?.getString("stampPack"),
+                    snapshot?.getString("stickerPack"),
+                ),
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    private suspend fun writeShop(shop: com.arch.sns.core.domain.graph.UiShop) {
+        runCatching {
+            shopDoc.set(
+                shop.wire() + ("updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()),
+                com.google.firebase.firestore.SetOptions.merge(),
+            ).await()
+        }
+    }
+
+    private suspend fun shopIndex(): com.arch.sns.core.domain.graph.ShopIndex {
+        val remote = runCatching {
+            db.collection("shopListings").get().await().documents.mapNotNull { parseListing(it) }
+        }.getOrElse { emptyList() }
+        return com.arch.sns.core.domain.graph.ShopIndex.merge(remote)
+    }
+
+    override suspend fun claimShopItem(id: String) {
+        val cur = runCatching { shopDoc.get().await() }.getOrNull()
+        val index = shopIndex()
+        val base = com.arch.sns.core.domain.graph.UiShop.fromWire(
+            cur?.get("owned") as? List<*>,
+            cur?.getString("handFont"),
+            cur?.getString("titleFont"),
+            cur?.getString("stampPack"),
+            cur?.getString("stickerPack"),
+            index,
+        )
+        val next = base.withClaim(id, index) ?: return
+        writeShop(next)
+    }
+
+    override suspend fun applyShopSlot(id: String) {
+        val cur = runCatching { shopDoc.get().await() }.getOrNull()
+        val index = shopIndex()
+        val base = com.arch.sns.core.domain.graph.UiShop.fromWire(
+            cur?.get("owned") as? List<*>,
+            cur?.getString("handFont"),
+            cur?.getString("titleFont"),
+            cur?.getString("stampPack"),
+            cur?.getString("stickerPack"),
+            index,
+        )
+        val next = base.withApply(id, index) ?: return
+        writeShop(next)
+    }
+
+    private fun parseListing(doc: com.google.firebase.firestore.DocumentSnapshot): com.arch.sns.core.domain.graph.ShopListing? {
+        val slot = when (doc.getString("slot")) {
+            "stamp" -> com.arch.sns.core.domain.graph.ShopSlot.Stamp
+            "sticker" -> com.arch.sns.core.domain.graph.ShopSlot.Sticker
+            else -> return null
+        }
+        val itemId = doc.getString("itemId")?.trim().orEmpty()
+        val title = doc.getString("title")?.trim().orEmpty()
+        val preview = doc.getString("previewPath")?.trim().orEmpty()
+        val creator = doc.getString("creatorUid")?.trim().orEmpty()
+        if (itemId.isEmpty() || title.isEmpty() || preview.isEmpty() || creator.isEmpty()) return null
+        return com.arch.sns.core.domain.graph.ShopListing(
+            id = doc.id,
+            itemId = itemId,
+            slot = slot,
+            skinScope = doc.getString("skinScope")?.trim()?.ifEmpty { null } ?: "diary",
+            title = title,
+            priceWon = (doc.getLong("priceWon") ?: 0L).toInt().coerceAtLeast(0),
+            previewPath = preview,
+            creatorUid = creator,
+            approvedAt = doc.getTimestamp("approvedAt")?.toDate()?.time ?: 0L,
+        )
+    }
+
+    private fun parseSubmission(doc: com.google.firebase.firestore.DocumentSnapshot): com.arch.sns.core.domain.graph.ShopSubmission? {
+        val kind = com.arch.sns.core.domain.graph.ShopTokenKind.fromWire(doc.getString("kind")) ?: return null
+        val title = doc.getString("title")?.trim().orEmpty()
+        val preview = doc.getString("previewPath")?.trim().orEmpty()
+        val uid = doc.getString("uid")?.trim().orEmpty()
+        if (title.isEmpty() || preview.isEmpty() || uid.isEmpty()) return null
+        return com.arch.sns.core.domain.graph.ShopSubmission(
+            id = doc.id,
+            uid = uid,
+            kind = kind,
+            title = title,
+            previewPath = preview,
+            priceWon = (doc.getLong("priceWon") ?: 0L).toInt().coerceAtLeast(0),
+            attestOk = doc.getBoolean("attestOk") == true,
+            status = com.arch.sns.core.domain.graph.ShopSubmissionStatus.fromWire(doc.getString("status")),
+            rejectReason = doc.getString("rejectReason"),
+            reviewerId = doc.getString("reviewerId"),
+            createdAt = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+        )
+    }
+
+    override fun observeShopListings(): Flow<List<com.arch.sns.core.domain.graph.ShopListing>> = callbackFlow {
+        val registration = db.collection("shopListings").addSnapshotListener { snap, _ ->
+            trySend(snap?.documents.orEmpty().mapNotNull { parseListing(it) })
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override fun observeMyShopSubmissions(): Flow<List<com.arch.sns.core.domain.graph.ShopSubmission>> = callbackFlow {
+        val registration = db.collection("shopSubmissions").whereEqualTo("uid", uid)
+            .addSnapshotListener { snap, _ ->
+                trySend(snap?.documents.orEmpty().mapNotNull { parseSubmission(it) })
+            }
+        awaitClose { registration.remove() }
+    }
+
+    override fun observePendingShopSubmissions(): Flow<List<com.arch.sns.core.domain.graph.ShopSubmission>> = callbackFlow {
+        val registration = db.collection("shopSubmissions").whereEqualTo("status", "pending")
+            .addSnapshotListener { snap, _ ->
+                trySend(snap?.documents.orEmpty().mapNotNull { parseSubmission(it) })
+            }
+        awaitClose { registration.remove() }
+    }
+
+    override fun shopOpsUids(): Set<String> =
+        // 빌드/원격 설정으로 덮어쓸 수 있게. 비우면 검토 UI 숨김.
+        (System.getProperty("arch.shopOpsUids") ?: "").split(',')
+            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    override suspend fun submitShopToken(
+        kind: com.arch.sns.core.domain.graph.ShopTokenKind,
+        title: String,
+        previewPath: String,
+        priceWon: Int,
+        attestOk: Boolean,
+    ): Result<String> {
+        val err = com.arch.sns.core.domain.graph.ShopSubmission.validate(title, kind, previewPath, priceWon, attestOk)
+        if (err != null) return Result.failure(IllegalArgumentException(err))
+        val id = db.collection("shopSubmissions").document().id
+        return runCatching {
+            db.collection("shopSubmissions").document(id).set(
+                mapOf(
+                    "uid" to uid,
+                    "kind" to kind.wire,
+                    "title" to title.trim().take(com.arch.sns.core.domain.graph.ShopSubmission.TITLE_MAX),
+                    "previewPath" to previewPath,
+                    "priceWon" to priceWon.coerceAtLeast(0),
+                    "attestOk" to true,
+                    "status" to "pending",
+                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            id
+        }
+    }
+
+    override suspend fun reviewShopSubmission(id: String, approve: Boolean, rejectReason: String?): Result<Unit> {
+        val fns = functions ?: return Result.failure(IllegalStateException("no_functions"))
+        return runCatching {
+            fns.getHttpsCallable("reviewShopSubmission").call(
+                mapOf(
+                    "id" to id,
+                    "approve" to approve,
+                    "rejectReason" to rejectReason,
+                ),
+            ).await()
+            Unit
+        }.recoverCatching { e ->
+            if (e is FirebaseFunctionsException) throw IllegalStateException(e.message ?: "review_failed")
+            throw e
+        }
+    }
+
+    override suspend fun reportShopListing(listingId: String, reason: String, note: String?): Result<Unit> {
+        val fns = functions ?: return Result.failure(IllegalStateException("no_functions"))
+        return runCatching {
+            fns.getHttpsCallable("reportShopListing").call(
+                mapOf("listingId" to listingId, "reason" to reason, "note" to note),
+            ).await()
+            Unit
+        }.recoverCatching { e ->
+            if (e is FirebaseFunctionsException) throw IllegalStateException(e.message ?: "report_failed")
+            throw e
         }
     }
 
@@ -205,6 +421,9 @@ class FirestoreGraphRepository(
     override suspend fun setRecordedAt(blockId: String, at: Long): GraphWriteResult =
         call("setRecordedAt", mapOf("blockId" to blockId, "at" to at), blockId)
 
+    override suspend fun setPeriod(blockId: String, at: Long, end: Long?): GraphWriteResult =
+        call("setRecordedAt", mapOf("blockId" to blockId, "at" to at, "end" to end), blockId)
+
     override suspend fun setPlanStatus(blockId: String, status: com.arch.sns.core.domain.graph.PlanStatus): GraphWriteResult =
         call("setPlanStatus", mapOf("blockId" to blockId, "status" to status.wire), blockId)
 
@@ -212,6 +431,13 @@ class FirestoreGraphRepository(
         call(
             "setSubtitle",
             mapOf("blockId" to blockId, "subtitle" to (com.arch.sns.core.domain.graph.RecordSubtitle.clean(subtitle) ?: "")),
+            blockId,
+        )
+
+    override suspend fun setBody(blockId: String, body: String?): GraphWriteResult =
+        call(
+            "setBody",
+            mapOf("blockId" to blockId, "body" to (com.arch.sns.core.domain.graph.RecordBody.clean(body) ?: "")),
             blockId,
         )
 
@@ -230,6 +456,58 @@ class FirestoreGraphRepository(
             trySend(snapshot?.documents.orEmpty().map { d -> shareInfoOf(d.id, d.data.orEmpty()) })
         }
         awaitClose { registration.remove() }
+    }
+
+    /** 시네마 하트(2026-11-24): 묶음 아래 cinemaHeartLikes 한 컬렉션을 듣고 사진별로 모은다. */
+    override fun observeCinemaHearts(shareRootId: String): Flow<Map<String, com.arch.sns.core.domain.graph.CinemaHearts.Stat>> =
+        callbackFlow {
+            if (shareRootId.isBlank()) {
+                trySend(emptyMap())
+                awaitClose { }
+                return@callbackFlow
+            }
+            val registration = db.collection("shares").document(shareRootId).collection("cinemaHeartLikes")
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        android.util.Log.w("ArchGraph", "시네마 하트 읽기 실패", error)
+                        trySend(emptyMap())
+                        return@addSnapshotListener
+                    }
+                    val pairs = snapshot?.documents.orEmpty().mapNotNull { d ->
+                        val photo = d.getString("photo")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val liker = d.getString("uid")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        photo to liker
+                    }
+                    val photos = pairs.map { it.first }.toSet()
+                    trySend(com.arch.sns.core.domain.graph.CinemaHearts.tally(pairs, photos, uid))
+                }
+            awaitClose { registration.remove() }
+        }
+
+    override suspend fun toggleCinemaHeart(shareRootId: String, photo: String): GraphWriteResult {
+        val p = photo.trim()
+        if (shareRootId.isBlank() || p.isEmpty()) return GraphWriteResult.Err("invalid_argument")
+        val photoId = com.arch.sns.core.domain.graph.CinemaHearts.photoId(p)
+        val ref = db.collection("shares").document(shareRootId).collection("cinemaHeartLikes")
+            .document(com.arch.sns.core.domain.graph.CinemaHearts.likeDocId(p, uid))
+        return try {
+            if (ref.get().await().exists()) {
+                ref.delete().await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "uid" to uid,
+                        "photo" to p,
+                        "photoId" to photoId,
+                        "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+            GraphWriteResult.Ok(shareRootId)
+        } catch (e: Exception) {
+            android.util.Log.w("ArchGraph", "시네마 하트 실패", e)
+            GraphWriteResult.Err(e.message ?: "cinema_heart_failed")
+        }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -256,7 +534,7 @@ class FirestoreGraphRepository(
                         createdAt = (doc.getTimestamp("recordedAt") ?: doc.getTimestamp("createdAt"))?.toDate()?.time ?: 0L,
                         updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
                         mine = false,
-                    )
+                    ).copy(endAt = doc.getTimestamp("recordedEnd")?.toDate()?.time)
                 },
             )
         }
@@ -325,6 +603,21 @@ class FirestoreGraphRepository(
             android.util.Log.w("ArchGraph", "importBlocks 실패(서버에 닿기 전)", e)
             com.arch.sns.core.domain.graph.GraphImportResult.Err(if (e.isAuthProblem()) "unauthenticated" else "import_failed")
         }
+    }
+
+    override suspend fun uploadShopPreview(localPath: String): String? {
+        val st = storage ?: return null
+        val ctx = context ?: return null
+        return runCatching {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PhotoShrinker.shrink(ctx, localPath, maxSide = 512)
+            } ?: return null
+            val name = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+            val path = "shop/$uid/$name.jpg"
+            val meta = com.google.firebase.storage.StorageMetadata.Builder().setContentType("image/jpeg").build()
+            st.reference.child(path).putBytes(bytes, meta).await()
+            path
+        }.onFailure { android.util.Log.w("ArchGraph", "샵 미리보기 올리기 실패", it) }.getOrNull()
     }
 
     /** 기록 사진: 줄인 원본(긴 변 2048px)과 작은 사진(256px)을 `users/{uid}/blocks/{blockId}/`에 올린다. */

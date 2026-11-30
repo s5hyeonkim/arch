@@ -58,10 +58,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.PlanStatus
+import com.arch.sns.core.domain.graph.RecordDetail
 import com.arch.sns.core.domain.graph.RecordPath
 import com.arch.sns.core.domain.graph.RecordSubtitle
+import com.arch.sns.core.domain.graph.ReorderDrop
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -72,8 +75,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 궤도: 큰 원의 아랫부분에 칸 5개(가운데가 크다), 좌우로 밀어 넘긴다.
- * 칸: 탭=들어가기, 꾹=메뉴(편집·내보내기·삭제·초대·설정), 꾹한 채 위=같은 기록 추가, 끌기=자리 옮기기.
- * 편집은 메뉴 연필(2026-11-19): 아래로 밀기는 쓰지 않는다.
+ * 칸: 탭=들어가기(찾기 중이면 절반 상세), 꾹=메뉴, 꾹한 채 위=같은 기록 추가, 끌기=자리 옮기기.
+ * 다른 원자 **위**에 놓으면 하위로 넣기(대상이 살짝 커지고 진동, 2026-11-23).
+ * 편집은 메뉴 연필(2026-11-19). 찾기 중 들어가기는 꾹 메뉴(2026-11-23).
  */
 @Composable
 internal fun Orbit(
@@ -92,16 +96,35 @@ internal fun Orbit(
     onInvite: (RecordPath.Group) -> Unit = {},
     /** 꾹 메뉴 설정(2026-11-18): 자료형 추가 시트. */
     onSettings: (RecordPath.Group) -> Unit = {},
+    /** 기록 복사(2026-11-24). */
+    onCopy: (RecordPath.Group) -> Unit = {},
+    /** 이 기록 아래에 붙여넣기. null이면 메뉴에 안 둠. */
+    onPaste: ((RecordPath.Group) -> Unit)? = null,
+    /** 찾기 중 꾹 메뉴「들어가기」(2026-11-23). null이면 메뉴에 안 둠. */
+    onEnter: ((RecordPath.Group) -> Unit)? = null,
+    /** 꾹 메뉴 열림·닫힘(2026-11-19): 검색창 잠시 숨기기. */
+    onMenuOpen: (Boolean) -> Unit = {},
     onSetStatus: (RecordPath.Group, PlanStatus) -> Unit = { _, _ -> },
     canEdit: (GraphBlock) -> Boolean = { true },
     /** 꾹 눌러 끌어 자리 옮기기(2026-11-16). null이면 옮기지 않는다(찾기 결과). */
     onMove: ((from: Int, to: Int) -> Unit)? = null,
+    /** 다른 원자 위에 놓아 하위로 넣기(2026-11-23). null이면 넣기 없음. */
+    onNest: ((from: Int, into: Int) -> Unit)? = null,
     /** 화면 크기 대응(2026-11-17, 도메인 PathSizing): 반지름, 칸 사이 각도, 가운데에서 몇 칸까지 그리나. 기본은 폰 값. */
     radius: androidx.compose.ui.unit.Dp = width * 0.95f,
     step: Float = 0.30f,
     reach: Float = 2.6f,
     /** Fold·Tablet: 구슬·글자를 조금 키움(2026-11-17). */
     large: Boolean = false,
+    /**
+     * 찾기 중이면 항목 힌트(2026-11-22·23: 가운데뿐 아니라 옆 칸도, 이름+값).
+     * null이면 안 그림(기록 안·처음 화면).
+     */
+    fieldHintQuery: String? = null,
+    /** 찾기 중 상위 타이틀(구분용, 2026-11-23). */
+    pathHint: ((RecordPath.Group) -> String?)? = null,
+    /** 찾기에서 링크 타이틀 매칭용(2026-11-24). */
+    graph: ConnectionGraph? = null,
 ) {
     // 햅틱(2026-11-18): 꾹 누르기 시작, 끌기 끝, 기준 넘음, 확정에 짧게.
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -115,6 +138,8 @@ internal fun Orbit(
     val count = slots.size
     var dragging by remember(key) { mutableStateOf<Int?>(null) }
     var dragDx by remember(key) { mutableStateOf(0f) }
+    /** 끌기 시작할 때의 궤도 위치(2026-11-24). 가장자리에서 궤도가 저절로 넘어가면 그만큼 끈 거리에 더한다. */
+    var dragStartPos by remember(key) { mutableStateOf(0f) }
     /** 꾹 중 위/아래 밀기 강조: 칸 index → 말. */
     var swipeHint by remember(key) { mutableStateOf<Pair<Int, String>?>(null) }
     /** 손가락이 닿아 있는 동안만 위·아래 화살표(2026-11-17). 떼면 지움. */
@@ -122,14 +147,47 @@ internal fun Orbit(
     val glitter = twinkle()
     val loop = false
     val pull = 0.5f
-    val pos = remember(key) { Animatable(0f) }
+    // 자리 기억(2026-11-22): 들어갔다 돌아오면 눌렀던 칸이 가운데. 궤도마다(key) 앱이 켜져 있는 동안.
+    val pos = remember(key) { Animatable(OrbitMemory.get(key, count)) }
+    LaunchedEffect(key) {
+        androidx.compose.runtime.snapshotFlow { pos.value }.collect { OrbitMemory.put(key, it) }
+    }
+    /** 가운데가 아니면 먼저 가운데로 돌린다(2026-11-22). 이미 가운데면 바로. */
+    suspend fun centerOn(idx: Int) {
+        if (abs(pos.value - idx) > 0.02f) pos.animateTo(idx.toFloat(), tween(260))
+    }
     var menu by remember(key) { mutableStateOf<Int?>(null) }
+    // 메뉴가 열리면 검색창을 잠시 숨기고, 닫히면 원래대로(2026-11-19).
+    val menuOn = menu != null
+    androidx.compose.runtime.LaunchedEffect(menuOn) { onMenuOpen(menuOn) }
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { onMenuOpen(false) } }
     val bob = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val pxPerSlot = with(density) { (radius * step).toPx() }
     val swipeThresh = with(density) { 40.dp.toPx() }
     fun clamp(x: Float) = if (loop) x else x.coerceIn(0f, (count - 1).toFloat())
+
+    // 이웃 비켜주기(2026-11-24): 칸마다 천천히(340ms, 부드럽게 감속) 자리를 비운다. 놓으면 바로 0으로.
+    val gapAnim = remember(key, count) { List(count) { Animatable(0f) } }
+    // 가장자리 넘기기(2026-11-24): 끈 원자를 화면 끝 쪽(가운데에서 1.7칸 넘게)에 두고 있으면
+    // 궤도가 한 칸씩 저절로 넘어가 다음 칸들이 하나씩 들어온다. 손가락 아래 원자는 그대로.
+    LaunchedEffect(dragging) {
+        if (dragging == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(320)
+            val rel = dragDx / pxPerSlot
+            val dir = when {
+                rel > 1.7f -> 1
+                rel < -1.7f -> -1
+                else -> 0
+            }
+            if (dir == 0) continue
+            val next = (kotlin.math.round(pos.value) + dir).coerceIn(0f, (count - 1).toFloat())
+            if (next == pos.value) continue
+            pos.animateTo(next, tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
 
     LaunchedEffect(menu) {
         if (menu == null) {
@@ -171,11 +229,39 @@ internal fun Orbit(
     ) {
         val p = pos.value
         val base = floor(p).toInt()
+        // 끈 거리 + 저절로 넘어간 만큼(2026-11-24). 판정·그리기·놓기가 같은 값.
+        val effDx = dragDx + (p - dragStartPos) * pxPerSlot
+        // 끄는 동안 놓을 칸(2026-11-23): 이웃이 비울 자리. ReorderDrop과 커밋이 같은 판정.
+        // 다른 원자 **위**면 하위로 넣기(자리 비움 대신 대상 확대·진동).
+        val dragFrom = dragging
+        val nestInto = if (dragFrom != null && onNest != null) {
+            ReorderDrop.nestIndex(dragFrom, effDx, pxPerSlot, count)
+        } else -1
+        val dragTo = if (dragFrom != null && onMove != null && nestInto < 0) {
+            ReorderDrop.indexByDelta(dragFrom, effDx, pxPerSlot, count)
+        } else -1
+        // 넣기 대상이 바뀌면 짧게 진동(들어가려는 표시, 2026-11-23).
+        androidx.compose.runtime.LaunchedEffect(nestInto) {
+            if (nestInto >= 0) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        }
+        androidx.compose.runtime.LaunchedEffect(dragFrom, dragTo, nestInto) {
+            gapAnim.forEachIndexed { i, a ->
+                val target = if (dragFrom != null && nestInto < 0 && dragTo >= 0) ReorderDrop.gapSlots(dragFrom, dragTo, i).toFloat() else 0f
+                if (dragFrom == null) a.snapTo(0f)
+                else if (a.targetValue != target) launch { a.animateTo(target, tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            }
+        }
         val span = kotlin.math.ceil(reach).toInt() + 1
-        for (k in (base - span)..(base + span)) {
-            val d = k - p
-            if (abs(d) > reach) continue
+        // 끄는 원자는 궤도가 넘어가도 늘 그린다(손가락 아래, 2026-11-24).
+        val ks = ((base - span)..(base + span)).toMutableList().apply { if (dragFrom != null && dragFrom !in this) add(dragFrom) }
+        for (k in ks) {
             val idx = if (loop) Math.floorMod(k, count) else k
+            // 자리 비움(2026-11-23): 놓을 칸 사이 이웃이 한 칸씩 밀려 빈자리가 보인다. 넣기 중에는 안 밈.
+            val gap = if (idx in 0 until count) gapAnim.getOrNull(idx)?.value ?: 0f else 0f
+            val held = dragFrom != null && idx == dragFrom
+            // 끄는 원자: 끌기 시작한 궤도 위치 기준 + 손가락 거리(저절로 넘어가도 손가락 아래 그대로).
+            val d = if (held) k - dragStartPos else k - p + gap
+            if (abs(d) > reach && !held) continue
             if (idx !in 0 until count) {
                 val over = if (k < 0) -p else p - (count - 1)
                 if ((k == -1 || k == count) && over > 0.05f && slots.firstOrNull() is RecordPath.Slot.Item) {
@@ -208,6 +294,13 @@ internal fun Orbit(
             val fade = if (abs(d) > reach - 0.6f) (reach - abs(d)) / 0.6f else 1f
             val a = ((1f - 0.08f * near) * fade).coerceIn(0f, 1f)
             val pressingSlot = pressIdx == idx
+            val nestTarget = nestInto == idx
+            // 넣기 대상: 살짝 커짐(2026-11-23). 끄는 칸은 1.1배 유지.
+            val scaleMul = when {
+                dragging == idx -> 1.1f
+                nestTarget -> 1.18f
+                else -> 1f
+            }
             Column(
                 Modifier.align(Alignment.TopCenter)
                     .offset {
@@ -220,21 +313,25 @@ internal fun Orbit(
                             }
                         IntOffset(x.roundToPx() + (if (dragging == idx) dragDx.roundToInt() else 0), dy)
                     }
-                    .zIndex(if (dragging == idx || menu == idx || pressingSlot) 2f else 0f)
-                    .width(titleW).scale(if (dragging == idx) sc * 1.1f else sc).alpha(a)
+                    .zIndex(if (dragging == idx || nestTarget || menu == idx || pressingSlot) 2f else 0f)
+                    .width(titleW).scale(sc * scaleMul).alpha(a)
                     .padding(top = 18.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when (val s = slots[idx]) {
                     is RecordPath.Slot.Item -> {
-                        val gc = GraphColors.keyword(s.group.latest.keyword)
+                        val face = remember(s.group, fieldHintQuery, graph) {
+                            if (fieldHintQuery != null) s.group.faceForSearch(fieldHintQuery, graph) else s.group.latest
+                        }
+                        val gc = GraphColors.keyword(face.keyword)
                         val pulse = 0.5f + 0.5f * kotlin.math.sin((glitter + idx * 0.37f) * 2f * Math.PI.toFloat()).toFloat()
                         val pressing = pressingSlot
+                        val tapHint = if (fieldHintQuery != null) "탭하면 상세 엿보기" else "탭하면 들어가기"
                         // 원·타이틀만 제스처. 상태 드롭은 아래 따로(먹히지 않게, 2026-11-17).
                         Column(
                             Modifier
-                                .semantics { contentDescription = "탭하면 들어가기. 꾹 누르면 메뉴. 꾹한 채 위=같은 기록 추가. 끌면 자리 옮기기" }
-                                .pointerInput(idx, slots, onMove != null, swipeThresh) {
+                                .semantics { contentDescription = "$tapHint. 꾹 누르면 메뉴. 꾹한 채 위=같은 기록 추가. 끌면 자리 옮기기. 다른 원자 위에 놓으면 하위로 넣기" }
+                                .pointerInput(idx, slots, onMove != null, onNest != null, swipeThresh) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         var moved = false
@@ -255,8 +352,9 @@ internal fun Orbit(
                                             moved -> Unit
                                             up != null -> {
                                                 up.consume()
+                                                // 옆 칸을 누르면 가운데로 돌린 뒤 들어간다(2026-11-22).
                                                 if (menu != null) menu = null
-                                                else onItem(s.group)
+                                                else scope.launch { centerOn(idx); onItem(s.group) }
                                             }
                                             else -> {
                                                 // 꾹하는 동안은 위(추가) 힌트만. 편집은 메뉴 연필(2026-11-19).
@@ -264,6 +362,8 @@ internal fun Orbit(
                                                 menu = null
                                                 pressIdx = idx
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                // 옆 칸을 꾹 누르면 누른 채로 가운데로 돌린다(메뉴·힌트도 가운데에서, 2026-11-22).
+                                                scope.launch { centerOn(idx) }
                                                 swipeHint = null
                                                 dragging = null
                                                 dragDx = 0f
@@ -282,23 +382,31 @@ internal fun Orbit(
                                                             swipeHint = idx to "같은 기록 추가"
                                                         } else {
                                                             swipeHint = null
-                                                            if (onMove != null && abs(totalX) > viewConfiguration.touchSlop && abs(totalX) >= abs(totalY)) {
+                                                            if ((onMove != null || onNest != null) && abs(totalX) > viewConfiguration.touchSlop && abs(totalX) >= abs(totalY)) {
+                                                                if (dragging == null) dragStartPos = pos.value
                                                                 dragging = idx
                                                                 dragDx = totalX
                                                             }
                                                         }
                                                     }
                                                     val addUp = totalY < 0 && abs(totalY) > abs(totalX) && abs(totalY) > swipeThresh
-                                                    val shift = (totalX / pxPerSlot).roundToInt()
+                                                    // 저절로 넘어간 만큼 더해서 판정(2026-11-24): 깊숙이 넣어도 취소되지 않게.
+                                                    val moved = totalX + (if (dragging != null) (pos.value - dragStartPos) * pxPerSlot else 0f)
+                                                    val nest = if (onNest != null) ReorderDrop.nestIndex(idx, moved, pxPerSlot, count) else -1
+                                                    val to = ReorderDrop.indexByDelta(idx, moved, pxPerSlot, count)
                                                     when {
                                                         addUp -> {
                                                             menu = null
                                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
                                                             onAddSame(s.group)
                                                         }
-                                                        onMove != null && abs(totalX) > viewConfiguration.touchSlop && shift != 0 -> {
+                                                        onNest != null && nest >= 0 -> {
                                                             menu = null
-                                                            val to = (idx + shift).coerceIn(0, count - 1)
+                                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                                                            onNest(idx, nest)
+                                                        }
+                                                        onMove != null && abs(moved) > viewConfiguration.touchSlop && to != idx -> {
+                                                            menu = null
                                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
                                                             onMove(idx, to)
                                                             scope.launch { pos.snapTo(to.toFloat()) }
@@ -324,11 +432,11 @@ internal fun Orbit(
                                         Canvas(Modifier.requiredSize(glow)) {
                                             drawCircle(Brush.radialGradient(listOf(gc.copy(alpha = 0.22f + 0.18f * pulse), gc.copy(alpha = 0f))))
                                         }
-                                        Ball(s.group.latest, ball)
+                                        Ball(face, ball)
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        orbitTitle(s.group.latest.title),
+                                        orbitTitle(face.title),
                                         color = GraphColors.label,
                                         fontSize = titleSp,
                                         fontWeight = FontWeight.SemiBold,
@@ -336,6 +444,41 @@ internal fun Orbit(
                                         overflow = TextOverflow.Clip,
                                         textAlign = TextAlign.Center,
                                     )
+                                    // 찾기: 상위 경로 + 항목 힌트(이름·값). 옆 칸도 구분을 위해 그림(2026-11-23).
+                                    if (fieldHintQuery != null) {
+                                        val parentTitle = pathHint?.invoke(s.group)
+                                        if (!parentTitle.isNullOrBlank()) {
+                                            Text(
+                                                parentTitle,
+                                                color = GraphColors.muted.copy(alpha = if (near < 0.35f) 0.9f else 0.65f),
+                                                fontSize = metaSp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                softWrap = false,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(top = 2.dp).fillMaxWidth(),
+                                            )
+                                        }
+                                        // 요약·본문에만 걸렸으면 그 자리 한 줄(2026-11-30), 아니면 항목 힌트.
+                                        val hints = remember(face.id, face.wire, face.body, face.subtitle, fieldHintQuery) {
+                                            com.arch.sns.core.domain.graph.RecordQuery.snippet(face, fieldHintQuery, max = 18)?.let { listOf(it) }
+                                                ?: RecordDetail.previewHints(face, fieldHintQuery, labeled = true)
+                                        }
+                                        if (hints.isNotEmpty()) {
+                                            Text(
+                                                hints.joinToString(" · "),
+                                                color = GraphColors.muted.copy(alpha = if (near < 0.35f) 1f else 0.7f),
+                                                fontSize = metaSp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                softWrap = false,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(top = 1.dp).fillMaxWidth(),
+                                            )
+                                        }
+                                    }
                                 }
                                 if (pressing) {
                                     SwipeCue(
@@ -348,8 +491,8 @@ internal fun Orbit(
                             }
                         }
                         PlanWhenLabel(
-                            block = s.group.latest,
-                            canEdit = canEdit(s.group.latest),
+                            block = face,
+                            canEdit = canEdit(face),
                             onStatus = { menu = null; onSetStatus(s.group, it) },
                             onOpen = { menu = null },
                             fontSize = metaSp,
@@ -405,7 +548,14 @@ internal fun Orbit(
                     .offset { IntOffset(mx.roundToPx(), my.roundToPx() + bob.value.roundToInt()) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (onEnter != null) {
+                    ActionDot(GraphIcons.Orbit, "들어가기", Paper.accent, Paper.accentInk) { menu = null; onEnter(ms.group) }
+                }
                 if (canEdit(ms.group.latest)) ActionDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk) { menu = null; onEdit(ms.group) }
+                ActionDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onCopy(ms.group) }
+                if (onPaste != null && canEdit(ms.group.latest)) {
+                    ActionDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onPaste(ms.group) }
+                }
                 ActionDot(GraphIcons.Download, "내보내기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onExport(ms.group) }
                 ActionDot(GraphIcons.Trash, "삭제", Glass.copy(alpha = 0.16f), StatusColors.dangerOnDark) { menu = null; onDelete(ms.group) }
                 ActionDot(GraphIcons.People, "멤버 초대", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onInvite(ms.group) }
@@ -413,6 +563,14 @@ internal fun Orbit(
             }
         }
     }
+}
+
+/** 궤도 자리 기억(2026-11-22): key → 가운데 칸 위치. 개수가 줄면 끝 칸으로. */
+private object OrbitMemory {
+    private val map = HashMap<String, Float>()
+    fun get(key: String, count: Int): Float =
+        (map[key]?.let { kotlin.math.round(it) } ?: 0f).coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+    fun put(key: String, v: Float) { if (map.size > 300) map.clear(); map[key] = v }
 }
 
 /** 하위 궤도 칸 폭: 타이틀 15자가 들어가게(2026-11-16). */

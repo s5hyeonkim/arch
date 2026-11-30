@@ -90,7 +90,7 @@ internal fun MiniTable(
             )
             Column(Modifier.horizontalScroll(rememberScrollState())) {
                 Row(Modifier.height(HeadH)) {
-                    GridCell(NumW + TitleW, HeadH, tone.head) { HeadText("타이틀") }
+                    TitleHead(sheet, NumW + TitleW, tone.head)
                     sheet.columns.forEach { col -> HeadCell(sheet, col, tone.head, tone.ring) }
                 }
                 sheet.rows.forEachIndexed { i, r ->
@@ -193,7 +193,14 @@ internal fun OneTable(
     var kindMenu by remember(data.keyword) { mutableStateOf(false) }
     /** [moveTo]는 손가락이 옮겨 간 새 열 칸(줄 열쇠, 머리는 "head"), 없으면 null. */
     val sendCol: (String?) -> Unit = send@{ moveTo ->
-        val name = colName.trim()
+        // URL은 이름 자동(2026-11-20). CSV만 열 이름을 받는다.
+        val name = when {
+            colKind == "url" -> colName.trim().ifEmpty {
+                com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key } + newCols.map { it.key })
+                    .also { colName = it }
+            }
+            else -> colName.trim()
+        }
         val filled = colVals.filterValues { it.isNotBlank() }.mapValues { it.value.trim() }
         // 이름 없이 값만 적었으면 `새 항목`을 빨갛게, 보내지 않는다.
         if (name.isEmpty()) { colMissing = filled.isNotEmpty(); return@send }
@@ -250,7 +257,7 @@ internal fun OneTable(
                 Column(Modifier.width(NumW + TitleW)) {
                     Row(Modifier.height(HeadH)) {
                         GridCell(NumW, HeadH, tone.head) {}
-                        GridCell(TitleW, HeadH, tone.head) { HeadText("타이틀") }
+                        TitleHead(sheet, TitleW, tone.head)
                     }
                     sheet.rows.forEachIndexed { i, r ->
                         Row(Modifier.height(RowH)) {
@@ -278,7 +285,10 @@ internal fun OneTable(
                         sheet.columns.forEach { c -> HeadCell(sheet, c, tone.head, tone.ring) }
                         NewNameCell(
                             newW, HeadH, colName, { colName = it; if (it.isNotBlank()) colMissing = false }, colMissing,
-                            colKind, { colKind = it; kindPicked = true }, { kindMenu = it },
+                            colKind, { k ->
+                                colKind = k; kindPicked = true
+                                if (k == "url") colName = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key } + newCols.map { it.key })
+                            }, { kindMenu = it },
                             tone, onFocus = { colFocus["head"] = it; if (!it) colTick++ }, onDone = { sendCol(null) },
                         )
                     }
@@ -288,7 +298,16 @@ internal fun OneTable(
                             if (canEdit(r.visit)) {
                                 NewValueCell(
                                     newW, colKind, colVals[r.visit.id].orEmpty(),
-                                    { v -> colVals[r.visit.id] = v; if (!kindPicked && colKind != "check" && v.isNotBlank()) colKind = RecordTable.guessKind(v) },
+                                    { v ->
+                                        colVals[r.visit.id] = v
+                                        if (!kindPicked && colKind != "check" && v.isNotBlank()) {
+                                            colKind = RecordTable.guessKind(v)
+                                            // URL 짐작이면 이름 자동(2026-11-20, 빠른 기록).
+                                            if (colKind == "url" && colName.isBlank()) {
+                                                colName = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key } + newCols.map { it.key })
+                                            }
+                                        }
+                                    },
                                     tone, "${r.visit.title} 새 항목 값",
                                     onFocus = { colFocus[r.visit.id] = it; if (!it) colTick++ },
                                     onDone = { if (colKind == "check") colTick++ else sendCol(r.visit.id) },
@@ -398,7 +417,13 @@ internal fun SelfTable(
     var menu by remember(b.id) { mutableStateOf(false) }
     val focus = remember(b.id) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
     val send: () -> Unit = send@{
-        val n = name.trim()
+        // URL은 이름 자동(2026-11-20).
+        val n = when {
+            kind == "url" -> name.trim().ifEmpty {
+                com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key }).also { name = it }
+            }
+            else -> name.trim()
+        }
         val v = value.trim()
         if (n.isEmpty()) { nameMissing = v.isNotEmpty(); return@send }
         // 이름만 있어도 만든다(2026-11-17): 값이 없으면 빈 값으로.
@@ -417,14 +442,14 @@ internal fun SelfTable(
             // 머리: `@분류 타이틀`. 꾹 누르면(내 기록) 이름 바꾸기·지우기.
             if (ops != null && ops.renameRow == r.group.key) {
                 EditCell(
-                    KeyW + ValW, b.title, false, tone.ring, "${b.title} 타이틀 바꾸기", height = HeadH,
+                    KeyW + ValW, b.title, tone.ring, "${b.title} 타이틀 바꾸기", height = HeadH,
                     onDone = { t -> val n = t.trim(); if (n.isEmpty()) false else { if (n != b.title) ops.rename(r.group, n); ops.renameRow = null; true } },
                     onCancel = { ops.renameRow = null },
                 )
             } else {
                 Box(
                     Modifier.width(KeyW + ValW).height(HeadH).background(tone.head).border(0.5.dp, tone.grid)
-                        .then(if (mine && ops != null) Modifier.combinedClickable(onClick = {}, onLongClick = { ops.rowMenu = r.group.key }) else Modifier)
+                        .then(if (mine && ops != null) Modifier.combinedClickable(onClick = {}, onLongClick = withBuzz { ops.rowMenu = r.group.key }) else Modifier)
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -452,11 +477,22 @@ internal fun SelfTable(
                 Row(Modifier.height(RowH)) {
                     NewNameCell(
                         KeyW, RowH, name, { name = it; if (it.isNotBlank()) nameMissing = false }, nameMissing,
-                        kind, { kind = it; picked = true }, { menu = it },
+                        kind, { k ->
+                            kind = k; picked = true
+                            if (k == "url") name = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key })
+                        }, { menu = it },
                         tone, onFocus = { focus[0] = it; if (!it) tick++ }, onDone = send,
                     )
                     NewValueCell(
-                        ValW, kind, value, { v -> value = v; if (!picked && kind != "check" && v.isNotBlank()) kind = RecordTable.guessKind(v) },
+                        ValW, kind, value, { v ->
+                            value = v
+                            if (!picked && kind != "check" && v.isNotBlank()) {
+                                kind = RecordTable.guessKind(v)
+                                if (kind == "url" && name.isBlank()) {
+                                    name = com.arch.sns.core.domain.graph.FieldDefs.nextUrlKey(sheet.columns.map { it.key })
+                                }
+                            }
+                        },
                         tone, "새 항목 값",
                         onFocus = { focus[1] = it; if (!it) tick++ }, onDone = { if (kind == "check") tick++ else send() },
                     )

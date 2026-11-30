@@ -8,6 +8,44 @@ object RecordPath {
     /** 같은 기록 묶음. [instances]는 오래된 회차부터, [latest]는 가장 최근 회차, [touchedAt]은 묶음에서 가장 늦게 고친 시각. */
     data class Group(val instances: List<GraphBlock>, val touchedAt: Long) {
         val latest: GraphBlock get() = instances.last()
+
+        /**
+         * 찾기에서 보여줄 회차(2026-11-23): 검색어가 항목·타이틀에 걸린 회차 우선, 없으면 최근.
+         * 같은 기록으로 나무를 타이틀에 넣어도 회차마다 항목이 다르면 구분된다.
+         */
+        fun faceForSearch(word: String?, graph: ConnectionGraph? = null): GraphBlock {
+            // 낱말마다(2026-11-30): 하나라도 걸린 회차.
+            val words = word?.let { RecordQuery.parse(it).texts.map { t -> t.n } }.orEmpty()
+            if (words.isEmpty() || instances.size == 1) return latest
+            fun fieldHitOne(b: GraphBlock, n: String): Boolean {
+                if (b.fields.any { f ->
+                        ConnectionGraph.normalize(f.key).contains(n) ||
+                            ConnectionGraph.normalize(f.text).contains(n)
+                    }
+                ) return true
+                if (RecordDetail.cells(b).any { c ->
+                        ConnectionGraph.normalize(c.key).contains(n) ||
+                            ConnectionGraph.normalize(c.text).contains(n)
+                    }
+                ) return true
+                // 건 링크 타이틀(칸 이름·라벨·이어진 기록 타이틀, 2026-11-24).
+                return linkHit(b, n, graph)
+            }
+            fun fieldHit(b: GraphBlock): Boolean = words.any { n -> fieldHitOne(b, n) }
+            fun textHit(b: GraphBlock): Boolean = words.any { n ->
+                ConnectionGraph.normalize(b.title).contains(n) || ConnectionGraph.normalize(b.keyword).contains(n) ||
+                    RecordQuery.bodyHit(b, n) || b.subtitle?.let { ConnectionGraph.normalize(it).contains(n) } == true
+            }
+            return instances.maxWith(
+                compareBy<GraphBlock> { b ->
+                    when {
+                        fieldHit(b) -> 2
+                        textHit(b) -> 1
+                        else -> 0
+                    }
+                }.thenBy { maxOf(it.updatedAt, it.createdAt) },
+            )
+        }
         val id: String get() = latest.id
         /** 순서를 저장할 때 쓰는 열쇠: 가장 오래된 회차 id(새 회차가 생겨도 바뀌지 않는다). */
         val key: String get() = instances.first().id
@@ -26,7 +64,10 @@ object RecordPath {
     data class Head(val records: Int, val thisWeek: Int)
 
     /** 가운데 원자 둘레의 링크 쪽지. 나가는 것과 들어오는 것을 함께, 방향은 없다. */
-    /** 링크 쪽지. [incoming]이면 다른 기록이 이 기록을 건 링크(받은 링크, 2026-11-17). */
+    /**
+     * 링크 쪽지(2026-11-23: 건/받은 구분 없이 **링크**).
+     * [key]는 **이 기록 쪽 이름**(없으면 빈 글자). [incoming]이면 아직 이 기록에 칸이 없고 상대가 건 것만 있음.
+     */
     data class Note(val key: String, val block: GraphBlock, val incoming: Boolean = false)
 
     private const val DAY = 86_400_000L
@@ -58,6 +99,15 @@ object RecordPath {
         arrange(groups(graph, graph.children[instance.id].orEmpty()), order)
 
     /**
+     * 같은 기록 [group]의 **모든 회차** 직속 하위를 한 목록으로(2026-11-20, 표 회차 「전체」).
+     * 같은 하위 기록은 한 묶음으로 합치고, [order]가 있으면 [arrange].
+     */
+    fun childrenAll(graph: ConnectionGraph, group: Group, order: List<String> = emptyList()): List<Group> {
+        val blocks = group.instances.flatMap { graph.children[it.id].orEmpty() }
+        return arrange(groups(graph, blocks), order)
+    }
+
+    /**
      * 사용자가 옮긴 순서(2026-11-16, 꾹 눌러 끌기). [order]는 [Group.key]의 차례. 차례에 있는 것을 먼저 그 순서로,
      * 없는 것(새로 생긴 기록)은 그 뒤에 원래 순서(최근 고친 순)로.
      */
@@ -81,24 +131,35 @@ object RecordPath {
     fun path(graph: ConnectionGraph, b: GraphBlock): List<GraphBlock> = graph.ancestors(b).reversed() + b
 
     /**
-     * 링크 쪽지(4개까지): 고른 회차가 링크한 기록과, 같은 기록 어느 회차든 링크해 온 기록. 자기 묶음은 빼고,
-     * 같은 기록은 하나로(가장 최근 회차).
+     * 링크 쪽지(4개까지, 2026-11-23): 이 기록이 건 것과, 이 기록을 가리킨 것을 **링크**로 합침.
+     * 같은 대상은 하나(우리가 건 이름 우선). 우리 칸이 없으면 [Note.key]는 빈 글자.
+     * 대상은 최근 회차, 상대가 건 것만 있으면 링크가 적힌 회차.
      */
     fun notes(graph: ConnectionGraph, instance: GraphBlock, max: Int = 4): List<Note> {
         val mine = groupOf(graph, instance).instances.map { it.id }.toSet()
-        val raw = graph.linkTargets(instance).map { (b, k) -> Note(k, b) } +
-            mine.flatMap { id -> graph.linkedFrom[id].orEmpty().map { (b, k) -> Note(k, b, incoming = true) } }
         val own = mine.map { graph.repOf(it) }.toSet()
-        // 링크는 대상을 가리킨다(2026-11-18): 건 링크는 대상의 가장 최근 회차로.
-        // 받은 링크는 링크가 실제로 적힌 회차로(같은 기록 여러 회차가 걸었으면 가장 최근 것). 둘 다 기록마다 하나.
-        val newestSource = raw.filter { it.incoming }.groupBy { graph.repOf(it.block.id) }
+        val out = graph.linkTargets(instance).map { (b, k) ->
+            val rep = graph.repOf(b.id)
+            Note(k, graph.byId[rep] ?: b, incoming = false)
+        }
+        val inRaw = mine.flatMap { id -> graph.linkedFrom[id].orEmpty().map { (b, k) -> Note(k, b, incoming = true) } }
+        val newestSource = inRaw.groupBy { graph.repOf(it.block.id) }
             .mapValues { (_, l) -> l.maxWith(compareBy<Note>({ it.block.createdAt }, { it.block.archiveNo ?: 0 })).block }
+        val outReps = out.map { graph.repOf(it.block.id) }.toSet()
         val seen = HashSet<String>()
-        return raw.mapNotNull { n ->
+        val merged = ArrayList<Note>(out.size + inRaw.size)
+        for (n in out) {
             val rep = graph.repOf(n.block.id)
-            if (rep in own || !seen.add(rep + if (n.incoming) "\u0000in" else "")) null
-            else Note(n.key, if (n.incoming) newestSource.getValue(rep) else graph.byId[rep] ?: n.block, n.incoming)
-        }.take(max)
+            if (rep in own || !seen.add(rep)) continue
+            merged += n
+        }
+        for (n in inRaw) {
+            val rep = graph.repOf(n.block.id)
+            if (rep in own || rep in outReps || !seen.add(rep)) continue
+            // 이 기록에 칸이 없으면 이름은 비움(상대 칸 이름을 쓰지 않음, 2026-11-23).
+            merged += Note("", newestSource.getValue(rep), incoming = true)
+        }
+        return merged.take(max)
     }
 
     /**
@@ -151,8 +212,23 @@ object RecordPath {
     }
 
     /**
-     * 바로 쓰기 칩(2026-11-19): **최근 추가** [recent]개 + **기록 많은** [frequent]개.
-     * 최근은 그 분류에 가장 늦게 만든 기록 시각, 많음은 개수(같으면 최근 고친 순). 겹치면 최근 쪽만 두고 많은 순에서 채운다.
+     * 검색줄 위 빠른 추가(2026-11-30): **최근 만든** 같은 기록 묶음 [n]개(맨 왼쪽이 가장 최근).
+     * 칩에 상위 타이틀을 같이 보여 주므로 [parentTitle]을 붙인다(상위 없으면 null).
+     */
+    data class QuickAdd(val group: Group, val parentTitle: String?)
+
+    fun quickRecords(graph: ConnectionGraph, n: Int = 4): List<QuickAdd> =
+        groups(graph, graph.blocks)
+            .sortedWith(
+                compareByDescending<Group> { g -> g.instances.maxOf { it.createdAt } }
+                    .thenByDescending { it.touchedAt }
+                    .thenBy { it.id },
+            )
+            .take(n.coerceAtLeast(0))
+            .map { g -> QuickAdd(g, graph.parentOf(g.latest)?.title) }
+
+    /**
+     * 예전 바로 쓰기 분류 칩(2026-11-23). 화면은 [quickRecords]로 바꿈(2026-11-30). 테스트·호환용.
      */
     fun quickKeywords(graph: ConnectionGraph, n: Int = 4, recent: Int = 2, frequent: Int = 2): List<String> {
         val byKw = graph.blocks.groupBy { it.keyword }
@@ -181,35 +257,50 @@ object RecordPath {
     fun head(graph: ConnectionGraph, now: Long): Head =
         Head(graph.blocks.size, graph.blocks.count { now - it.createdAt in 0 until 7 * DAY })
 
+    /** 이번 달(달력 보기 처음 화면 머리, 2026-11-24): [now]와 같은 연·월에 남긴 기록 수(앞으로 예정 포함). */
+    fun thisMonth(graph: ConnectionGraph, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Int {
+        val ym = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(now).atZone(zone))
+        return graph.blocks.count { java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.createdAt).atZone(zone)) == ym }
+    }
+
     /**
-     * 찾기: 타이틀이나 분류에 [word]가 들어간 묶음, 또는 항목 값에 들어간 묶음.
-     * 순서: 똑같음, 앞부분이 같음, 들어 있음, 항목 값에만 있음. 같으면 최근 고친 순.
+     * 찾기: 타이틀·분류·항목 값, 또는 **건 링크 타이틀**(칸 이름·라벨·이어진 기록 타이틀).
+     * 순서: 똑같음, 앞부분, 들어 있음, 항목·링크에만. 같으면 최근 고친 순.
      * [within]이 있으면 그 기록과 아래만. [allInstances]면 같은 기록 회차까지(기본).
-     * 타임라인은 최근 회차만 보므로 [allInstances]=false(2026-11-18). null이면 전체.
+     * 타임라인·달력 찾기는 회차마다 잎이므로 [allInstances]=true(2026-11-23·24). null이면 전체.
+     */
+    /**
+     * 기록 찾기(2026-11-30 다시, [RecordQuery]): 낱말마다 나눠 **모두** 들어 있는 기록. `@분류`는 거르기, 초성·날짜도 읽는다.
+     * 타이틀 > 요약·항목·링크 > 본문 순, 같으면 최근 고친 것 먼저.
      */
     fun search(
         graph: ConnectionGraph,
         word: String,
         within: GraphBlock? = null,
         allInstances: Boolean = true,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): List<Group> {
-        val n = ConnectionGraph.normalize(word)
-        if (n.isEmpty()) return emptyList()
-        fun score(g: Group): Int {
-            val t = ConnectionGraph.normalize(g.latest.title)
-            val k = ConnectionGraph.normalize(g.latest.keyword)
-            return when {
-                t == n || k == n -> 3
-                t.startsWith(n) || k.startsWith(n) -> 2
-                t.contains(n) || k.contains(n) -> 1
-                g.instances.any { b -> b.fields.any { ConnectionGraph.normalize(it.text).contains(n) } } -> 0
-                else -> -1
-            }
-        }
+        val q = RecordQuery.parse(word)
+        if (q.isEmpty) return emptyList()
         val pool = if (within == null) graph.blocks else subtree(graph, within, allInstances = allInstances)
-        return groups(graph, pool).map { it to score(it) }.filter { it.second >= 0 }
+        return groups(graph, pool).map { it to RecordQuery.score(it.instances, it.latest, q, graph, zone) }.filter { it.second >= 0 }
             .sortedWith(compareByDescending<Pair<Group, Int>> { it.second }.thenByDescending { it.first.touchedAt })
             .map { it.first }
+    }
+
+    /** 건 링크에 [n](정규화 말)이 있나: 칸 이름·라벨·이어진 기록 타이틀(2026-11-24). */
+    internal fun linkHit(b: GraphBlock, n: String, graph: ConnectionGraph?): Boolean {
+        for (link in b.links) {
+            if (ConnectionGraph.normalize(link.key).contains(n)) return true
+            if (link.label.isNotEmpty() && ConnectionGraph.normalize(link.label).contains(n)) return true
+            if (graph != null) {
+                for (id in link.targetIds) {
+                    val t = graph.byId[id] ?: continue
+                    if (ConnectionGraph.normalize(t.title).contains(n)) return true
+                }
+            }
+        }
+        return false
     }
 
     /**
