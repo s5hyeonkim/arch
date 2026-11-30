@@ -149,7 +149,8 @@ async function targetText(kind: TargetKind, targetId: string, postId: string): P
     const block = await db.collection("blocks").doc(targetId).get();
     const fields = (block.get("fields") ?? []) as { key?: string; value?: unknown }[];
     return {
-      text: [block.get("keyword"), block.get("title"), ...fields.map((f) => `${f.key ?? ""} ${JSON.stringify(f.value ?? "")}`)]
+      // 요약·본문도 판정 글에 넣는다(2026-11-30).
+      text: [block.get("keyword"), block.get("title"), block.get("subtitle"), block.get("body"), ...fields.map((f) => `${f.key ?? ""} ${JSON.stringify(f.value ?? "")}`)]
         .map((part) => String(part ?? "")).join("\n"),
       privateContent: block.get("visibility") === "private",
     };
