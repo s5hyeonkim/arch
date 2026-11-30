@@ -38,6 +38,12 @@
     "public": "hosting",
     "cleanUrls": true,
     "trailingSlash": true,
+    "rewrites": [
+      {
+        "source": "/r/**",
+        "function": { "functionId": "publicRecord", "region": "asia-northeast3" }
+      }
+    ],
     "ignore": [
       "firebase.json",
       "**/.*"

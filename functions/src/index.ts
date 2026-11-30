@@ -29,3 +29,4 @@ export { syncPostSearch, syncBlockSearch, syncLinkSearch } from "./searchSync.js
 export { refreshExploreHot } from "./hot.js";
 export { searchPlace } from "./place.js";
 export { staticMap } from "./staticMap.js";
+export { setPublicLink, publicRecord } from "./publicLink.js";
