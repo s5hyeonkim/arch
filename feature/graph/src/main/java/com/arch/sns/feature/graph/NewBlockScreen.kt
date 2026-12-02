@@ -176,7 +176,7 @@ private fun DuplicatePanel(state: NewBlockState, vm: NewBlockViewModel, onOpen: 
                         Text(d.title.trim(), color = Paper.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = com.arch.sns.core.designsystem.SerifFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(
-                        listOfNotNull("기록 ${same.size.coerceAtLeast(1)}개", same.maxByOrNull { it.createdAt }?.takeIf { it.createdAt > 0 }?.let { "마지막 ${fullDate(it.createdAt)}" }).joinToString(" · "),
+                        listOfNotNull("기록 ${same.size.coerceAtLeast(1)}개", same.maxByOrNull { it.createdAt }?.takeIf { it.createdAt > 0 }?.let { "마지막 ${fullDate(it.createdAt)}" }).joinToString("   "),
                         color = Paper.sub,
                         fontSize = 11.sp,
                     )

@@ -189,7 +189,7 @@ internal fun BoxScope.PathTableOrTimeline(
                 val b = state.graph.byId[editId]
                 when {
                     b == null -> Unit
-                    !state.canEdit(b) -> actions.showToast("편집 권한이 없습니다.")
+                    !state.canEdit(b) -> actions.showToast("편집 권한이 없어요")
                     else -> { actions.open(editId); actions.startEdit() }
                 }
             },
@@ -290,7 +290,7 @@ internal fun PathOrbitBody(
         onDelete = { g -> actions.askDelete(g.latest.id) },
         onEdit = { g ->
             val b = g.latest
-            if (!state.canEdit(b)) actions.showToast("편집 권한이 없습니다.")
+            if (!state.canEdit(b)) actions.showToast("편집 권한이 없어요")
             else { actions.open(b.id); actions.startEdit() }
         },
         onExport = { g -> onExport(RecordPath.subtree(graph, g.latest, allInstances = true).reversed(), g.latest.title) },
@@ -314,7 +314,7 @@ internal fun PathOrbitBody(
             val under = items.getOrNull(into)
             when {
                 child == null || under == null -> Unit
-                !state.canEdit(child.latest) -> actions.showToast("편집 권한이 없습니다.")
+                !state.canEdit(child.latest) -> actions.showToast("편집 권한이 없어요")
                 else -> actions.nestUnder(child, under)
             }
         }),

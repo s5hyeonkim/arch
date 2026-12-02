@@ -70,7 +70,7 @@ internal fun DateButton(
 ) {
     var open by remember { mutableStateOf(false) }
     Box(
-        Modifier.padding(start = 4.dp).size(28.dp).clip(CircleShape).background(Paper.accentSoft).clickable { open = true },
+        Modifier.padding(start = 4.dp).size(36.dp).clip(CircleShape).background(Paper.accentSoft).clickable { open = true },
         contentAlignment = Alignment.Center,
     ) { Icon(GraphIcons.Calendar, contentDescription = "달력에서 고르기", tint = Paper.accentInk, modifier = Modifier.size(16.dp)) }
     if (!open) return

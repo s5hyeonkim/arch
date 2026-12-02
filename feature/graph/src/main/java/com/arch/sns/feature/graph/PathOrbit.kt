@@ -490,7 +490,7 @@ internal fun Orbit(
                                         }
                                         if (hints.isNotEmpty()) {
                                             Text(
-                                                hints.joinToString(" · "),
+                                                hints.joinToString("   "),
                                                 color = GraphColors.muted.copy(alpha = if (near < 0.35f) 1f else 0.7f),
                                                 fontSize = metaSp,
                                                 fontWeight = FontWeight.Medium,

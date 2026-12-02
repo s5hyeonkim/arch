@@ -65,11 +65,11 @@ internal fun KeywordDot(keyword: String, enabled: Boolean, onPick: (Int) -> Unit
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
-            Modifier.size(18.dp).clip(CircleShape).clickable(enabled = enabled && keyword.isNotBlank()) { open = true }
+            Modifier.size(32.dp).clip(CircleShape).clickable(enabled = enabled && keyword.isNotBlank()) { open = true }
                 .semantics { contentDescription = "$keyword 색 바꾸기" },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(10.dp).clip(CircleShape).background(GraphColors.keyword(keyword))) }
-        TilePicker(open, { open = false }, "@$keyword 색 · 이 분류의 모든 기록에 적용") {
+        TilePicker(open, { open = false }, "@$keyword 색, 이 분류의 모든 기록에 적용돼요") {
             KeywordSwatches(
                 com.arch.sns.core.domain.graph.KeywordColors.indexOf(keyword, GraphColors.assigned),
                 { open = false; onPick(it) },

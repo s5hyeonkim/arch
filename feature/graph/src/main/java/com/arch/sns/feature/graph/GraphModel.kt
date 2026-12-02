@@ -87,7 +87,7 @@ fun atomOf(state: GraphUiState): Atom? {
         val bad = draft.errorKey
         draft.rows.forEachIndexed { i, r ->
             if (r.kind == "parent") {
-                r.targets.firstOrNull()?.let { graph.byId[it] }?.let { outers += Outer(it, OuterKind.Parent, "상위 · ${it.keyword}") }
+                r.targets.firstOrNull()?.let { graph.byId[it] }?.let { outers += Outer(it, OuterKind.Parent, "상위  @${it.keyword}") }
                 return@forEachIndexed
             }
             if (r.isEmptyPlaceSlot) return@forEachIndexed
@@ -101,7 +101,7 @@ fun atomOf(state: GraphUiState): Atom? {
             electrons += Electron(r.key.ifBlank { "키" }, text, targets, i, bad = r.key.isBlank() || (bad != null && bad == r.key.trim()), unverified = r.kind == "block" && targets.isEmpty() && r.text.isNotBlank())
         }
     } else {
-        graph.parentOf(core)?.let { outers += Outer(it, OuterKind.Parent, "상위 · ${it.keyword}") }
+        graph.parentOf(core)?.let { outers += Outer(it, OuterKind.Parent, "상위  @${it.keyword}") }
         for (l in core.links) {
             val targets = l.targetIds.mapNotNull { graph.byId[it] }.filter { it.id != core.id }
             electrons += Electron(l.key, if (targets.isNotEmpty()) refText(targets) else l.label, targets, unverified = targets.isEmpty())
@@ -135,7 +135,7 @@ fun atomOf(state: GraphUiState): Atom? {
             outers += Outer(t, OuterKind.Link, label, ei)
         }
     }
-    for (c in graph.children[core.id].orEmpty()) outers += Outer(c, OuterKind.Child, "하위 · ${c.keyword}")
+    for (c in graph.children[core.id].orEmpty()) outers += Outer(c, OuterKind.Child, "하위  @${c.keyword}")
     // 가리켜진 링크(2026-11-13): 다른 기록이 이 기록을 가리키면 바깥 궤도에 점선으로. 이름표는 "← 그 링크 칸 이름".
     // 같은 기록(같은 종류·타이틀, 예: 시음 ×2)은 하나로 묶어 최근 것을 두고 "← 시음 2". 이미 다른 자리(상위·하위·링크)에 있는 기록은 뺀다. 8개까지.
     if (draft == null) {

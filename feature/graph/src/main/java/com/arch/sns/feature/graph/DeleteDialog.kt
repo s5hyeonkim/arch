@@ -185,7 +185,7 @@ private fun RoundPick(
         else -> {
             val b = rounds.find { it.id == pickId }
             val date = b?.let { RecordDetail.shortDate(it.createdAt) }.orEmpty()
-            if (pickId == currentId) "$date · 이 회차" else date
+            if (pickId == currentId) "$date  이 회차" else date
         }
     }
     Column(Modifier.fillMaxWidth()) {
@@ -222,8 +222,8 @@ private fun RoundPick(
                     val date = RecordDetail.shortDate(b.createdAt)
                     val mark = buildString {
                         append(date)
-                        if (i == 0) append(" · 최근")
-                        if (b.id == currentId) append(" · 이 회차")
+                        if (i == 0) append("  최근")
+                        if (b.id == currentId) append("  이 회차")
                     }
                     DropdownMenuItem(
                         text = {

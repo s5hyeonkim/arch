@@ -35,7 +35,7 @@ internal class GraphEditSession(
         val id = blockId ?: s.focus ?: s.sheet ?: return@update s
         val b = s.graph.byId[id] ?: return@update s
         if (!s.canEdit(b)) return@update s.copy(
-            toast = "편집 권한이 없습니다.",
+            toast = "편집 권한이 없어요",
         )
         var rows = rowsOf(b)
         if (rows.none { it.kind == "parent" }) rows = listOf(EditRow("", "parent")) + rows
