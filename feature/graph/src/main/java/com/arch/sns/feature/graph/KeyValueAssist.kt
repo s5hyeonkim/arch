@@ -121,6 +121,6 @@ private fun HintChip(text: String, sub: String?, strong: Boolean = false, onClic
             Text(" ", fontSize = 12.sp)
         }
         Text(text, color = Paper.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        sub?.let { Text(" · $it", color = Paper.sub, fontSize = 11.sp, maxLines = 1) }
+        sub?.let { Text("  $it", color = Paper.sub, fontSize = 11.sp, maxLines = 1) }
     }
 }

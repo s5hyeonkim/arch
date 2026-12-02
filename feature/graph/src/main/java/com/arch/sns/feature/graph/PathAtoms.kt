@@ -244,7 +244,7 @@ internal fun CenterTitle(
     ) {
         Text("@${b.keyword}", color = GraphColors.muted, fontSize = 11.5.sp, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (center && onExit != null) Spacer(Modifier.width(30.dp))
+            if (center && onExit != null) Spacer(Modifier.width(36.dp))
             Text(
                 b.title,
                 color = GraphColors.label,
@@ -258,7 +258,7 @@ internal fun CenterTitle(
             )
             if (onExit != null) {
                 Box(
-                    Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onExit).semantics { contentDescription = "나가기" },
+                    Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onExit).semantics { contentDescription = "나가기" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(GraphIcons.Exit, contentDescription = null, tint = GraphColors.muted, modifier = Modifier.size(17.dp)) }
             }

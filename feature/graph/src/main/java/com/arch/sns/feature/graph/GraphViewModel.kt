@@ -332,7 +332,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         cinemaReturnAt = null
         _state.update { s ->
             val b = s.graph.byId[id]
-            if (b != null && !s.canEdit(b)) s.copy(toast = "편집 권한이 없습니다.") else s.copy(confirmDelete = id)
+            if (b != null && !s.canEdit(b)) s.copy(toast = "편집 권한이 없어요") else s.copy(confirmDelete = id)
         }
     }
     fun cancelDelete() = _state.update { it.copy(confirmDelete = null) }
@@ -521,7 +521,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 표에서 칸 하나를 고쳐 저장(2026-11-17). 타이틀은 그대로, 칸 목록만 바꿔 다시 발행. */
     fun saveCell(blockId: String, wire: List<Map<String, Any?>>) {
         val b = _state.value.graph.byId[blockId] ?: return
-        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없습니다."); return }
+        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없어요"); return }
         // 서버보다 먼저 표에 보인다(2026-11-17). 서버의 수정 시각이 바뀌면 서버 값으로.
         val since = pendingWire[blockId]?.second ?: (lastBlocks.find { it.id == blockId }?.updatedAt ?: b.updatedAt)
         pendingWire = pendingWire + (blockId to (wire to since))
@@ -802,7 +802,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val parent = under.latest
         val targets = child.instances
         if (targets.isEmpty() || targets.any { it.id == parent.id }) return
-        if (targets.any { !s.canEdit(it) }) { showToast("편집 권한이 없습니다."); return }
+        if (targets.any { !s.canEdit(it) }) { showToast("편집 권한이 없어요"); return }
         if (s.graph.ancestors(parent).any { a -> targets.any { it.id == a.id } }) {
             showToast("상위 기록이 이 기록의 하위예요"); return
         }
@@ -838,7 +838,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                     else -> Unit
                 }
             }
-            showToast("'${child.latest.title}'을(를) '${parent.title}' 아래로 넣었어요")
+            showToast("${com.arch.sns.core.domain.graph.stats.PathStats.josa(child.latest.title, "을", "를")} ${parent.title} 아래로 넣었어요")
         }
     }
     fun pickInstance(id: String) = path.pickInstance(id)
@@ -885,7 +885,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 꾹 설정 → 자료형 관리(목록) 먼저. 추가는 관리 화면의 +(2026-11-19). */
     fun openFields(id: String) {
         val b = _state.value.graph.byId[id] ?: return
-        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없습니다."); return }
+        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없어요"); return }
         _state.update { it.copy(fields = id, fieldsPage = true) }
     }
 
@@ -939,7 +939,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val g = _state.value.graph
         val from = g.byId[fromId] ?: return true
         val to = g.byId[toId] ?: return true
-        if (!_state.value.canEdit(to)) { showToast("편집 권한이 없습니다."); return true }
+        if (!_state.value.canEdit(to)) { showToast("편집 권한이 없어요"); return true }
         val moving = from.wire.firstOrNull { (it["key"] as? String) == key } ?: return true
         val existing = to.wire.firstOrNull { (it["key"] as? String) == key }
         if (existing != null && !overwrite) return false
@@ -997,7 +997,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val b = s.graph.byId[blockId] ?: return
         val t = title.trim()
         if (t.isEmpty() || t == b.title) return
-        if (!s.canEdit(b)) { showToast("편집 권한이 없습니다."); return }
+        if (!s.canEdit(b)) { showToast("편집 권한이 없어요"); return }
         val ids = if (all) s.graph.sameRecords(b).map { it.id }.ifEmpty { listOf(blockId) } else listOf(blockId)
         pendingTitle = pendingTitle + ids.associateWith { t }
         onBlocks(lastBlocks)
@@ -1036,7 +1036,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
 
     private fun movePeriod(id: String, at: Long, end: Long?, touchEnd: Boolean, toast: String?) {
         val b = _state.value.graph.byId[id] ?: return
-        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없습니다."); return }
+        if (!_state.value.canEdit(b)) { showToast("편집 권한이 없어요"); return }
         if (!com.arch.sns.core.domain.graph.PlanWhen.ok(at)) { showToast("1년 뒤까지만 고를 수 있어요"); return }
         if (end != null && end < at) { showToast("끝이 시작보다 앞서요"); return }
         pendingTime = pendingTime + (id to at)
@@ -1061,7 +1061,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun setPlanStatus(id: String, status: PlanStatus) {
         val b = _state.value.graph.byId[id] ?: return
         if (!_state.value.canEdit(b)) {
-            _state.update { it.copy(toast = "편집 권한이 없습니다.") }
+            _state.update { it.copy(toast = "편집 권한이 없어요") }
             return
         }
         if (PlanStatus.of(b) == status) return

@@ -83,7 +83,7 @@ internal fun PhotoRow(photos: List<PhotoSlot>, vm: RecordForm, error: String?) {
         }
         // 빈 상태에는 설명 글 없이 + 버튼만(2026-11-10). 사진이 있으면 고치는 법만 짧게.
         if (photos.isNotEmpty()) {
-            Text("${photos.size}/3 · 사진을 누르면 대표로 바꾸거나 뺄 수 있어요", color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("${photos.size}/3  사진을 누르면 대표로 바꾸거나 뺄 수 있어요", color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
         if (error != null) Text(error, color = Paper.error, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }

@@ -341,6 +341,20 @@ service cloud.firestore {
 
     // ---------- 신고 ----------
     // 신고자는 만들기만 한다. 결과는 알림으로 받고, 처리는 함수와 운영자 페이지(Admin SDK)가 한다.
+    // 앱이 꺼진 이유 보고(2026-12-01): 로그인한 사람이 자기 것만 남긴다. 읽기는 콘솔(운영자)만.
+    match /crashReports/{id} {
+      allow create: if signedIn()
+        && exactKeys(['uid', 'error', 'stack', 'appVersion', 'device', 'sdk', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.error is string && request.resource.data.error.size() <= 300
+        && request.resource.data.stack is string && request.resource.data.stack.size() <= 8000
+        && request.resource.data.appVersion is string && request.resource.data.appVersion.size() <= 40
+        && request.resource.data.device is string && request.resource.data.device.size() <= 80
+        && request.resource.data.sdk is int
+        && nowStamp('createdAt');
+      allow read, update, delete: if false;
+    }
+
     // 링크 공개(2026-12-01): 토큰 → 기록. 함수만 쓰고 읽는다(웹 페이지는 함수가 그린다).
     match /publicLinks/{token} {
       allow read, write: if false;

@@ -520,7 +520,7 @@ fun GraphScreen(
                             is AtomTap.Row -> vm.focusRow(t.index)
                             is AtomTap.RowLong -> {
                                 if (state.canEdit(atom.core)) vm.startEdit(row = t.index, part = "value")
-                                else vm.showToast("편집 권한이 없습니다.")
+                                else vm.showToast("편집 권한이 없어요")
                             }
                             is AtomTap.RowDelete -> vm.removeRow(t.index)
                             is AtomTap.MapLink -> runCatching { uriHandler.openUri(t.url) }
@@ -611,7 +611,7 @@ fun GraphScreen(
                     val (_, down, links) = atomCounts(state.graph, atom.core)
                     // 다른 블록을 숨기면 캔버스 글 대신 개수 줄 끝에 "숨김"(2026-11-10).
                     // 상위는 하나뿐이라 세지 않는다(2026-11-15). 하위와 링크만.
-                    Hud("하위 $down · 링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) " · 숨김" else "", Modifier.align(Alignment.BottomStart))
+                    Hud("하위 $down   링크 $links" + if (state.hideOthers && atom.outers.isNotEmpty()) "   숨김" else "", Modifier.align(Alignment.BottomStart))
                 }
             }
             state.loading -> Unit

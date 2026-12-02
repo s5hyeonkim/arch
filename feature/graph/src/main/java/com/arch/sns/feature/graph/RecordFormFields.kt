@@ -83,7 +83,7 @@ internal fun NeedPill(text: String) {
         text,
         // 비중을 낮춘 작은 pill(2026-11-10)
         color = if (need) Paper.error else Paper.faint,
-        fontSize = 9.sp,
+        fontSize = 10.5.sp,
         modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(if (need) Paper.dangerSoft else Paper.chip).padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }
@@ -180,8 +180,8 @@ internal fun TitleList(state: RecordFormState, vm: RecordForm) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(GraphColors.keyword(d.keyword.trim())))
                 Text("  ${t.title}", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 // 상위가 있으면 흐리게 `· 상위 타이틀`(같은 이름이 여러 상위에 있을 때 가르려고).
-                Text(t.parentTitle?.let { " · $it" }.orEmpty(), color = Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("기록 ${t.count} · ${fullDate(t.latestAt).drop(2)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+                Text(t.parentTitle?.let { "  $it" }.orEmpty(), color = Paper.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("기록 ${t.count}  ${fullDate(t.latestAt).drop(2)}", color = Paper.sub, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
             }
         }
         if (typed.isNotEmpty() && !exact) {
@@ -259,7 +259,7 @@ internal fun FieldRow(
             }
             if (r.kind == "money") CodeChip(r.code) { vm.setCode(i, it) }
             if (r.kind == "date") DateButton(r.text) { vm.setText(i, it) }
-            Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clickable { vm.removeRow(i) }.padding(horizontal = 6.dp))
+            Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clip(CircleShape).clickable { vm.removeRow(i) }.padding(horizontal = 10.dp, vertical = 8.dp))
         }
         if (r.kind != "url") KeyHints(i, r, d, graph, d.keyword) { vm.setRow(i, it) }
         ValueHints(i, r, d, graph) { vm.setRow(i, it) }
@@ -289,7 +289,7 @@ internal fun ParentLine(i: Int, r: EditRow, state: RecordFormState, vm: RecordFo
         return
     }
     LabeledLine("상위", trailing = "선택", bad = bad) {
-        Box(Modifier.weight(1f).padding(vertical = 6.dp)) { Picker(i, r, state, vm, bad, "예: 독서 · 헤르만 헤세 읽기") }
+        Box(Modifier.weight(1f).padding(vertical = 6.dp)) { Picker(i, r, state, vm, bad, "예: @독서 헤르만 헤세 읽기") }
     }
     Suggestions(i, r, state, vm)
     // 관계 이름은 받지 않는다(2026-11-10): 상위 칸의 키는 고른 블록의 종류(양식에 있으면 그 이름)로 저장.
@@ -334,7 +334,7 @@ internal fun Picker(
             Row(Modifier.height(LinkPillH).clip(RoundedCornerShape(999.dp)).background(Paper.accentSoft).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(GraphColors.keyword(t.keyword)))
                 Text(" ${t.keyword} ${t.title}", color = Paper.accentInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
-                Text("×", color = Paper.sub, modifier = Modifier.clickable { vm.unpick(i, t.id) }.padding(horizontal = 6.dp))
+                Text("×", color = Paper.sub, modifier = Modifier.clip(CircleShape).clickable { vm.unpick(i, t.id) }.padding(horizontal = 10.dp, vertical = 8.dp))
             }
         }
         if (if (r.kind == "parent") r.targets.isEmpty() else r.targets.size < 10) {
@@ -419,7 +419,7 @@ internal fun LinkRow(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm)
             Box(Modifier.weight(1f)) {
                 Picker(i, r, state, vm, bad, "예: 수레바퀴 아래서")
             }
-            Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clickable { vm.removeRow(i) }.padding(horizontal = 6.dp))
+            Text("×", color = Paper.faint, fontSize = 18.sp, modifier = Modifier.clip(CircleShape).clickable { vm.removeRow(i) }.padding(horizontal = 10.dp, vertical = 8.dp))
         }
         Suggestions(i, r, state, vm)
         if (bad) Err(d.error)

@@ -243,7 +243,7 @@ private fun MemberRow(
         Box {
             RoleChip(role, enabled = manage && !busy) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("편집 — 추가·묶음 안 고치기") }, onClick = { menu = false; if (role != ShareRole.EDITOR) onRole(ShareRole.EDITOR) })
+                DropdownMenuItem(text = { Text("편집: 추가하고 묶음 안을 고쳐요") }, onClick = { menu = false; if (role != ShareRole.EDITOR) onRole(ShareRole.EDITOR) })
                 DropdownMenuItem(text = { Text("보기 — 보기만") }, onClick = { menu = false; if (role != ShareRole.VIEWER) onRole(ShareRole.VIEWER) })
             }
         }
@@ -397,7 +397,7 @@ private fun InviteForm(busy: Boolean, note: InviteNote?, onTyping: () -> Unit, o
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("@${note.text} 님에게 초대를 보냈어요", color = ArchColors.starlight, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("수락하면 멤버가 돼요 · 14일 동안 기다려요", color = ArchColors.mist, fontSize = 12.sp)
+                    Text("수락하면 멤버가 돼요. 14일 동안 기다려요", color = ArchColors.mist, fontSize = 12.sp)
                 }
             }
             else -> Text(note.text, color = Danger, fontSize = 13.sp)
@@ -422,7 +422,7 @@ internal fun InviteBanner(invite: ShareInvite, more: Int, busy: Boolean, onAccep
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                ShareRole.label(invite.role) + (if (more > 0) " · 초대 ${more}개 더" else ""),
+                ShareRole.label(invite.role) + (if (more > 0) "  초대 ${more}개 더" else ""),
                 color = ArchColors.mist, fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
             SmallButton("거절", enabled = !busy, onClick = onDecline)

@@ -136,7 +136,7 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
             onBlur = { focused = false },
         )
         if (picked) {
-            Text(listOfNotNull(row.place?.get("address") as? String, "확인된 장소").joinToString(" · "), color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(listOfNotNull(row.place?.get("address") as? String, "확인된 장소").joinToString("  "), color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
         // 최근 장소: 고르면 검색 없이 확인된 장소로.
         if (focused && !picked) recent.forEach { s ->
@@ -146,7 +146,7 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
             ) {
                 Text("최근 ", color = Paper.accentInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Text(s.text, color = Paper.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                (s.place?.get("address") as? String)?.let { Text(" · $it", color = Paper.sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                (s.place?.get("address") as? String)?.let { Text("  $it", color = Paper.sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         val recentIds: Set<String> = recent.mapNotNull { it.place?.get("kakaoId")?.toString() }.toSet()

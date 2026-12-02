@@ -187,7 +187,7 @@ fun tabsOf(
         )
     }
     val dup = raw.filter { !it.custom }.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys
-    return raw.map { t -> if (!t.custom && t.name in dup && t.keyword != null) t.copy(name = "${t.name} · ${t.keyword}", auto = "${t.auto} · ${t.keyword}") else t }
+    return raw.map { t -> if (!t.custom && t.name in dup && t.keyword != null) t.copy(name = "${t.name}  @${t.keyword}", auto = "${t.auto}  @${t.keyword}") else t }
         .sortedByDescending { it.count }
 }
 

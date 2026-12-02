@@ -131,6 +131,10 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 
 링크 공개 토큰 → 기록. `blockId`, `ownerId`, `children`(하위 포함), `createdAt`. 함수만 읽고 쓴다(규칙은 모두 막음). 블록에는 같은 값을 `publicLink {token, children, at}`로 두고, 앱은 이것으로 켜짐과 주소를 안다. 둘이 어긋나면(토큰 다름) 페이지는 404.
 
+### crashReports/{id} (2026-12-01)
+
+앱이 꺼진 이유 보고. 다음에 켤 때 뜨는 창의 [보고하기]. `uid`, `error`(오류 이름과 메시지, 300자), `stack`(8000자), `appVersion`, `device`, `sdk`, `createdAt`. 로그인한 사람이 자기 것만 만든다(규칙), 읽기는 콘솔만. 서버가 없거나 실패하면 앱이 안드로이드 공유 창으로 넘긴다.
+
 ### 나머지 컬렉션
 
 | 경로 | 필드 |

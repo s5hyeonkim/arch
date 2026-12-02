@@ -286,7 +286,7 @@ fun CsvImportScreen(
                     val sheet = state.sheet
                     val n = sheet?.goodRows?.size ?: 0
                     WideButton("다른 파일", filled = false, modifier = Modifier.weight(1f), onClick = onPick)
-                    WideButton(if (n > 0) "가져오기 · ${n}줄" else "가져올 줄이 없어요", filled = true, enabled = sheet?.error == null && n > 0, modifier = Modifier.weight(1f), onClick = onStart)
+                    WideButton(if (n > 0) "${n}줄 가져오기" else "가져올 줄이 없어요", filled = true, enabled = sheet?.error == null && n > 0, modifier = Modifier.weight(1f), onClick = onStart)
                 }
                 CsvStepKind.Running -> {}
                 CsvStepKind.Done -> WideButton(if (state.rootId != null) "기록 모음 보기" else "연결 화면으로", filled = true, modifier = Modifier.weight(1f), onClick = onDone)
@@ -352,17 +352,17 @@ private fun CsvGuide(onBundled: (String) -> Unit) {
     Card {
         Text("자료형 예시", color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
-        Text("열 이름 뒤에 `:자료형`을 붙이거나, 미리보기 칩에서 고르세요. 없으면 값으로 짐작해요(단일·다중 선택은 짐작 안 함).", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
+        Text("열 이름 뒤에 `:자료형`을 붙이거나, 미리보기 칩에서 고르세요. 없으면 값으로 짐작해요(단일, 다중 선택은 짐작 안 함).", color = Paper.sub, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(8.dp))
         KindExampleTable()
     }
     Card {
         GuideRow("@분류 열", "왼쪽이 상위, 오른쪽이 하위. 칸 값이 그 기록의 타이틀")
         GuideRow("항목 열", "@ 없는 열. 맨 오른쪽 계층 기록에 들어가요")
-        GuideRow("날짜 열", "이름이 '날짜'인 열은 언제(2026/11/12). 항목의 날짜·기간도 / 로 적어요")
-        GuideRow("이미 있으면", "같은 상위 아래 같은 분류·타이틀이면 그 기록을 써요. 맨 아래 기록은 같은 기록으로 추가돼요")
+        GuideRow("날짜 열", "이름이 '날짜'인 열은 언제(2026/11/12). 항목의 날짜와 기간도 / 로 적어요")
+        GuideRow("이미 있으면", "같은 상위 아래 같은 분류와 타이틀이면 그 기록을 써요. 맨 아래 기록은 같은 기록으로 추가돼요")
         GuideRow("빈 칸", "@분류 칸이 비면 그 단계를 건너뛰어요. 항목 칸이 비면 그 항목만 빠져요")
-        GuideRow("종류가 여럿", "맛집·숙박·명소처럼 같은 깊이면 @맛집,@숙박,@명소 열을 나누고, 줄마다 하나만 채워요", last = true)
+        GuideRow("종류가 여럿", "맛집, 숙박, 명소처럼 같은 깊이면 @맛집,@숙박,@명소 열을 나누고, 줄마다 하나만 채워요", last = true)
     }
     Text(
         "엑셀은 'CSV UTF-8'로 저장하면 가장 좋아요(그냥 CSV도 읽어요). 사진과 기록 링크는 가져오지 않아요.",
@@ -375,9 +375,9 @@ private val KIND_EXAMPLES = listOf(
     Triple("텍스트", "메모:텍스트", "한 줄 메모"),
     Triple("숫자", "숙성년수:숫자", "10"),
     Triple("백분율", "ABV:백분율", "40 또는 40%"),
-    Triple("통화", "가격:통화(원)", "₩12,000 · 12000원"),
+    Triple("통화", "가격:통화(원)", "₩12,000 또는 12000원"),
     Triple("점수", "점수:점수(5)", "4 또는 4/5"),
-    Triple("체크", "재방문:체크", "네 · 아니요 · TRUE (빈 칸=생략)"),
+    Triple("체크", "재방문:체크", "네, 아니요, TRUE (빈 칸은 생략)"),
     Triple("날짜", "다녀온날:날짜", "2026/11/12"),
     Triple("기간", "기간:날짜", "2025/04/03~2025/04/05"),
     Triple("URL", "링크:URL", "https://…"),
@@ -467,7 +467,7 @@ private fun TreeLine(l: com.arch.sns.core.domain.graph.CsvTreeLine) {
         Spacer(Modifier.width(6.dp))
         Text("@${l.keyword} ", color = Paper.sub, fontSize = 13.sp)
         Text(l.title, color = Paper.ink, fontSize = 13.sp, fontWeight = if (l.leaf) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (l.count > 1) Text(" ×${l.count}", color = Paper.sub, fontSize = 12.sp)
+        if (l.count > 1) Text("  ${l.count}회", color = Paper.sub, fontSize = 12.sp)
         Spacer(Modifier.width(6.dp))
         Tag(if (l.fresh) "새로" else if (l.leaf) "같은 기록" else "있음", on = l.fresh)
     }
@@ -514,7 +514,7 @@ private fun CsvRunning(state: CsvImportState) {
 
 @Composable
 private fun ProgressBar(sent: Int, total: Int, fraction: Float) {
-    Text("$sent / ${total}줄 · ${(fraction * 100).toInt()}%", color = Paper.sub, fontSize = 14.sp)
+    Text("$sent / ${total}줄  ${(fraction * 100).toInt()}%", color = Paper.sub, fontSize = 14.sp)
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Paper.line)) {
         Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(6.dp).background(Paper.accentInk))
     }
