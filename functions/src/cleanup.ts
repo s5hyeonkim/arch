@@ -8,6 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT_MS = 30 * DAY_MS;
 const SEARCH_MS = 30 * DAY_MS;
 const NOTIFICATION_MS = 90 * DAY_MS;
+/** 앱 오류 보고 보관(2026-12-03, 개인정보처리방침 3). */
+const CRASH_MS = 365 * DAY_MS;
 
 /**
  * 하루 한 번. 30일이 지난 삭제 요청 계정을 지우고,
@@ -19,6 +21,7 @@ export const dailyCleanup = onSchedule(
     await purgeDueAccounts();
     await trimRecentSearches();
     await deleteOldNotifications();
+    await deleteOldCrashReports();
   },
 );
 
@@ -37,7 +40,16 @@ async function purgeDueAccounts() {
   }
 }
 
+/** 1년이 지난 앱 오류 보고를 지운다. */
+async function deleteOldCrashReports() {
+  const cutoff = Timestamp.fromMillis(Date.now() - CRASH_MS);
+  await deleteQuery(getFirestore().collection("crashReports").where("createdAt", "<=", cutoff).limit(2000));
+}
+
 async function purgeUser(uid: string) {
+  // 링크 공개 토큰과 앱 오류 보고도 지운다(2026-12-03).
+  await deleteQuery(getFirestore().collection("publicLinks").where("ownerId", "==", uid));
+  await deleteQuery(getFirestore().collection("crashReports").where("uid", "==", uid));
   const db = getFirestore();
   const userRef = db.collection("users").doc(uid);
   const user = await userRef.get();

@@ -388,6 +388,10 @@ CSV 가져오기(명세 "CSV 가져오기·내보내기"). 앱이 CSV를 읽고 
 
 호스팅 `/r/{token}/` rewrite. GET은 공개 페이지 HTML(명세 share.md `링크로 공개`), POST `/r/{token}/report/`(form `reason`, `note`)는 `reports`에 쓰고 같은 페이지에 `신고를 받았어요`. 없는·꺼진·가린 기록은 404 페이지. 앱이 부르지 않는다.
 
+## 알림 트리거 (2026-12-03, notices.ts)
+
+`noticeShareInvite`(users/{uid}/shareInvites 생성), `noticeShareRecord`(blocks 생성, shareId 있을 때 쓴 사람 말고 멤버에게, 묶음·날마다 한 줄 `shareRecord_{shareId}_{yyyyMMdd}`, 푸시 10분 간격), `noticeShareJoined`(shares 수정, memberIds가 늘면 주인에게). `judgeReport`가 가리면 `Report`. 모두 `notice()`로 알림함 + 푸시(설정과 토큰을 봄, 무효 토큰은 지움).
+
 ## 횟수 제한과 App Check (2026-11-12)
 
 모든 호출 함수는 `common.ts`의 `callable()`로 만든다. 리전(서울)과 App Check를 한곳에서 정한다.

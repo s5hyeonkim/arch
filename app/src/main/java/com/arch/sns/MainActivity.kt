@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArchTheme {
                 ThemeSystemBars()
-                AppEntry(auth)
+                AppEntry(auth, startRoute = intent?.getStringExtra("route"))
             }
         }
     }
@@ -98,7 +98,7 @@ private fun ThemeSystemBars() {
 private enum class Gate { SignIn, SignUp, Reset, Boot, Verify, Setup, App }
 
 @Composable
-private fun AppEntry(auth: AuthClient) {
+private fun AppEntry(auth: AuthClient, startRoute: String? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var gate by remember { mutableStateOf(if (auth.current() == null) Gate.SignIn else Gate.Boot) }
     var graph by remember { mutableStateOf<SocialGraph?>(null) }
@@ -189,8 +189,20 @@ private fun AppEntry(auth: AuthClient) {
                     CircularProgressIndicator()
                 }
             } else {
+                val user = auth.current()
                 MainScreen(
                     graph = ready,
+                    // 설정의 계정 칸(2026-12-03): 이메일 가입이면 비밀번호 바꾸기 메일.
+                    account = user?.let { u ->
+                        com.arch.sns.feature.main.AccountInfo(
+                            email = u.email,
+                            provider = u.provider,
+                            canResetPassword = u.provider == "email" && u.email.isNotBlank(),
+                            sendPasswordReset = { auth.sendPasswordReset(u.email) },
+                        )
+                    },
+                    // 폰 알림을 눌러 열었으면 알림함으로.
+                    startRoute = startRoute,
                     onSignOut = {
                         auth.signOut()
                         graph = null

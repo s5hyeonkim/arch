@@ -1,6 +1,7 @@
 import { refreshLastComment } from "./counts.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { notice } from "./notices.js";
 import { fail, REGION, callable } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
@@ -88,16 +89,14 @@ export const judgeReport = onDocumentCreated(
     }, { merge: true });
     if (status !== "hidden" || alreadyHidden) return;
     await hideTarget(kind, targetId, ownerId, postId);
-    await db.collection("users").doc(ownerId).collection("notifications").doc(`report_${kind}_${targetId}`).set({
+    // 알림함 + 푸시(2026-12-03, notices.ts). 기록이면 타이틀을 넣어 무엇이 가려졌는지 알게.
+    const hiddenTitle = kind === "block" ? String((await db.collection("blocks").doc(targetId).get()).get("title") ?? "") : "";
+    await notice(ownerId, `report_${kind}_${targetId}`, {
       kind: "Report",
-      actorIds: [],
-      actorCount: 0,
-      targetPostId: postId || null,
-      targetBlockId: kind === "block" ? targetId : null,
-      read: false,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+      title: "기록이 가려졌어요",
+      body: hiddenTitle ? `'${hiddenTitle}'이 신고 확인 중이라 다른 사람에게 보이지 않아요` : "내 콘텐츠가 신고 확인 중이라 다른 사람에게 보이지 않아요",
+      blockId: kind === "block" ? targetId : null,
+    }, { targetPostId: postId || null });
   },
 );
 
