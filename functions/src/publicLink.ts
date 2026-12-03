@@ -305,7 +305,7 @@ ${REASONS.map(([v, l], i) => `<label><input type="radio" name="reason" value="${
 <button type="submit">신고</button></form></details>`;
   return shell(page.root.title, `<div class="top-bar"><b>아치</b><span>링크로 공개된 기록</span></div>
 ${order.map((r, i) => recordHtml(r, page, photoUrl, i === 0)).join("\n")}
-<footer>아치에서 만든 기록이에요${report}</footer>`);
+<footer>아치에서 만든 기록이에요  <a href="/terms/">이용약관</a>  <a href="/privacy/">개인정보처리방침</a>${report}</footer>`);
 }
 
 function recordOf(doc: DocumentSnapshot): PublicRecord {
