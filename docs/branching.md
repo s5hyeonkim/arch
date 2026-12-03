@@ -1,0 +1,35 @@
+# 브랜치와 커밋 규칙 (2026-12-03)
+
+## 브랜치
+
+| 브랜치 | 쓰임 | 예 |
+| --- | --- | --- |
+| `main` | 늘 빌드되고 바로 출시할 수 있는 상태. 여기서 직접 작업하지 않는다 | |
+| `feature/…` | 새 기능 | `feature/notices-settings` |
+| `fix/…` | 버그, 빌드 오류 | `fix/settings-crash` |
+| `design/…` | 화면 다듬기, 문구, 크기 | `design/topbar-icons` |
+| `docs/…` | 명세, 정책 문서만 | `docs/privacy-push` |
+
+- 이름은 영어 소문자와 하이픈. 하루 이틀 안에 끝나는 크기로 자른다.
+- `main`에서 브랜치를 만들고, Mac 빌드(와 `functions`의 `npm test`)가 통과하면 `main`에 병합 커밋으로 합친다(`git merge --no-ff`). 병합 메시지: `병합: feature/… ` + 빈 줄 + 한 줄 요약.
+- 합친 브랜치는 지운다. `main`의 첫 부모만 따라가면(`git log --first-parent`) 기능 단위로 읽힌다.
+- 세션이 여럿이면 세션마다 자기 브랜치. 남의 브랜치 파일은 건드리지 않는다.
+
+## 커밋 메시지
+
+`[앱] 내용`, `[서버] 내용`, `[명세] 내용`, `[설정] 내용`. 여러 곳을 고치면 `[앱][서버]`처럼 잇는다. 내용은 한국어, 무엇이 바뀌었는지 한 줄. 필요하면 빈 줄 뒤에 설명.
+
+| 머리말 | 파일 |
+| --- | --- |
+| `[앱]` | `app/`, `core/`, `feature/`, gradle 파일 |
+| `[서버]` | `functions/`, `hosting/`, `rules-test/`, `firestore.rules`, `storage.rules`, `firebase.json` |
+| `[명세]` | `docs/`, `*.md` |
+| `[설정]` | `.gitignore` 같은 그 밖의 것 |
+
+## 출시
+
+Play에 올릴 때마다 `main`에 `v1.0.0`, `v1.0.1` 태그. 출시 뒤 급한 수정은 `fix/…`에서 해서 다음 번호로.
+
+## 지난 기록
+
+2026-10-28 ~ 12-03의 커밋 491개는 단계별 브랜치 13개로 나눠 `main`에 병합해 두었다(원래 순서와 날짜 그대로). 옛 저장소는 `Kotlines/arch`, 백업은 `Kotlines/arch-backup/arch-20261203-1357.bundle`.
