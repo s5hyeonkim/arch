@@ -23,19 +23,23 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +49,7 @@ import com.arch.sns.core.designsystem.ArchColors
 import com.arch.sns.core.domain.graph.ShareInvite
 import com.arch.sns.core.domain.graph.ShareRole
 import com.arch.sns.core.domain.graph.ShareRules
+import kotlinx.coroutines.launch
 
 private val SheetGlass = ArchColors.glass
 private val SheetLine = ArchColors.starFaint
@@ -166,6 +171,36 @@ internal fun ShareSheet(rootId: String, state: GraphUiState, actions: ShareActio
                 }
                 // 방금 보내서 아직 서버 목록에 없는 초대(취소는 목록에 뜬 뒤에).
                 waitingLocal.forEach { (h, role) -> WaitingRow(h, role, canCancel = false, busy = true) {} }
+            }
+
+            // 기록마다 멤버 알림(2026-12-03): 멤버가 새 기록을 남기거나 새 멤버가 들어오면.
+            val mute = LocalShareNoticeMute.current
+            if (share != null && mute != null) {
+                val mutedSet by remember(mute) { mute.muted() }.collectAsState(initial = emptySet())
+                val scope = rememberCoroutineScope()
+                val on = rootId !in mutedSet
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SheetGlass).border(1.dp, SheetLine, RoundedCornerShape(18.dp))
+                        .clickable { scope.launch { mute.setMuted(rootId, on) } }
+                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "알림 받기, ${if (on) "켜짐" else "꺼짐"}" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("알림 받기", color = ArchColors.starlight, fontSize = 15.sp)
+                        Text("멤버가 새 기록을 남기거나 새 멤버가 들어오면 알려요", color = ArchColors.mist, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = on,
+                        onCheckedChange = { want -> scope.launch { mute.setMuted(rootId, !want) } },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = ArchColors.starlight, checkedThumbColor = ArchColors.sky,
+                            uncheckedTrackColor = SheetGlass, uncheckedThumbColor = ArchColors.mist, uncheckedBorderColor = SheetLine,
+                        ),
+                    )
+                }
             }
 
             if (share != null) {

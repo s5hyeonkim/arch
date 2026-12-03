@@ -269,7 +269,8 @@ service cloud.firestore {
       match /settings/notifications {
         allow read: if isMe(uid);
         allow create, update: if isMe(uid)
-          && request.resource.data.keys().hasOnly(['push', 'shareInvite', 'shareRecord', 'shareJoined', 'recordHidden', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['push', 'shareInvite', 'shareRecord', 'shareJoined', 'recordHidden', 'mutedShares', 'updatedAt'])
+          && (!('mutedShares' in request.resource.data) || (request.resource.data.mutedShares is list && request.resource.data.mutedShares.size() <= 500))
           && request.resource.data.get('push', true) is bool
           && request.resource.data.get('shareInvite', true) is bool
           && request.resource.data.get('shareRecord', true) is bool

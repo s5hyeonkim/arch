@@ -39,13 +39,14 @@ data class RecordNotice(
     enum class Kind { ShareInvite, ShareRecord, ShareJoined, RecordHidden }
 }
 
-/** 알림 설정. 없으면 모두 켬. */
+/**
+ * 알림 설정. 없으면 모두 켬(12-03). 내 기록이 가려짐은 끌 수 없음.
+ * [mutedShares]: 멤버 창에서 `알림 받기`를 끈 공유 기록(새 기록·새 멤버 알림을 안 받음).
+ */
 data class NoticeSettings(
     val push: Boolean = true,
     val shareInvite: Boolean = true,
-    val shareRecord: Boolean = true,
-    val shareJoined: Boolean = true,
-    val recordHidden: Boolean = true,
+    val mutedShares: Set<String> = emptySet(),
 )
 
 /**
@@ -110,7 +111,8 @@ object RecordNotices {
             val reg = FirebaseFirestore.getInstance().collection("users").document(me).collection("settings").document("notifications")
                 .addSnapshotListener { snap, _ ->
                     fun b(k: String) = snap?.getBoolean(k) != false
-                    trySend(NoticeSettings(b("push"), b("shareInvite"), b("shareRecord"), b("shareJoined"), b("recordHidden")))
+                    val muted = (snap?.get("mutedShares") as? List<*>).orEmpty().filterIsInstance<String>().toSet()
+                    trySend(NoticeSettings(b("push"), b("shareInvite"), muted))
                 }
             awaitClose { reg.remove() }
         }
@@ -121,10 +123,25 @@ object RecordNotices {
         return runCatching {
             FirebaseFirestore.getInstance().collection("users").document(me).collection("settings").document("notifications").set(
                 mapOf(
-                    "push" to s.push, "shareInvite" to s.shareInvite, "shareRecord" to s.shareRecord,
-                    "shareJoined" to s.shareJoined, "recordHidden" to s.recordHidden,
+                    "push" to s.push, "shareInvite" to s.shareInvite,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
+                SetOptions.merge(),
+            ).await()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** 멤버 창의 `알림 받기`: 이 공유 기록의 새 기록·새 멤버 알림을 끄거나 켠다. */
+    suspend fun setShareMuted(shareId: String, muted: Boolean): Boolean {
+        val me = uid ?: return false
+        return runCatching {
+            FirebaseFirestore.getInstance().collection("users").document(me).collection("settings").document("notifications").set(
+                mapOf(
+                    "mutedShares" to if (muted) FieldValue.arrayUnion(shareId) else FieldValue.arrayRemove(shareId),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+                SetOptions.merge(),
             ).await()
             true
         }.getOrDefault(false)

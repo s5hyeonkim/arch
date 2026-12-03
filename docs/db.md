@@ -131,7 +131,7 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 
 알림 줄: `kind`(ShareInvite·ShareRecord·ShareJoined·Report, 예전 소셜 종류도 같은 곳), `title`, `body`, `shareId`, `targetBlockId`, `count`(새 기록 묶음), `lastPushAt`, `read`, `createdAt`, `updatedAt`. 앱은 `read`만 바꿀 수 있음.
 `pushTokens/{fid}`: 이 기기의 FCM 설치 ID(V1 등록, 토큰과 같은 값). `platform`(android), `updatedAt`. 본인만 쓰고 지움.
-`settings/notifications`: `push`, `shareInvite`, `shareRecord`, `shareJoined`, `recordHidden`(없으면 켬).
+`settings/notifications`: `push`, `shareInvite`(없으면 켬), `mutedShares`(멤버 알림을 끈 공유 기록 id, 500개까지). 예전 키 `shareRecord`, `shareJoined`, `recordHidden`은 규칙상 남아도 되지만 서버가 보지 않음(12-03).
 
 ### publicLinks/{token} (2026-12-01)
 

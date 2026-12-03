@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -81,6 +82,8 @@ fun AppTopBar(
                     }
                 }
             }
+            // 오른쪽이 버튼 둘(종 + 톱니)이면 왼쪽도 같은 폭을 채워 워드마크가 화면 가운데에 오게(12-03).
+            if (onSettings != null) Spacer(Modifier.width(44.dp))
             // arch 워드마크(명조 arc + 아치 모양 h, 2026-11-05). 글자색으로 칠해 어두운 테마에서도 보이게.
             Image(
                 painter = painterResource(R.drawable.logo_arch),
@@ -90,13 +93,14 @@ fun AppTopBar(
             )
             if (onSettings != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BellButton(onNotifications, hasUnread)
+                    BellButton(onNotifications, hasUnread, large = true)
                     ChromeButton(onClick = onSettings, description = "설정") {
                         androidx.compose.material3.Icon(
                             androidx.compose.material.icons.Icons.Outlined.Settings,
                             contentDescription = null,
                             tint = colors.onSurface,
-                            modifier = Modifier.size(21.dp),
+                            // 24dp: 그림 약 20dp로 종(20dp)과 높이가 같고, 왼쪽 + 상자(32dp)와 무게가 맞는다(12-03).
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
@@ -210,11 +214,13 @@ private fun TabItem(
 }
 
 @Composable
-private fun BellButton(onNotifications: () -> Unit, hasUnread: Boolean) {
+private fun BellButton(onNotifications: () -> Unit, hasUnread: Boolean, large: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     ChromeButton(onClick = onNotifications, description = if (hasUnread) "알림, 새 알림 있음" else "알림") {
                 Box {
-                    AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null, tint = colors.onSurface)
+                    // large: 1.0 상단 바(종 + 톱니)에서 왼쪽 + 상자와 무게를 맞춰 1.2배(12-03).
+                    if (large) AssetIcon("ic_bell.svg", 16.dp, 20.dp, contentDescription = null, tint = colors.onSurface)
+                    else AssetIcon("ic_bell.svg", 13.333.dp, 16.667.dp, contentDescription = null, tint = colors.onSurface)
                     // 안 읽은 알림 점: 종 오른쪽 위, 좋아요와 같은 빨강. 바탕색 테두리로 종과 떼어 보이게.
                     if (hasUnread) {
                         Box(

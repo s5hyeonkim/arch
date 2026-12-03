@@ -1,7 +1,7 @@
 import { refreshLastComment } from "./counts.js";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
-import { notice } from "./notices.js";
+import { notice, quoted } from "./notices.js";
 import { fail, REGION, callable } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 
@@ -94,7 +94,7 @@ export const judgeReport = onDocumentCreated(
     await notice(ownerId, `report_${kind}_${targetId}`, {
       kind: "Report",
       title: "기록이 가려졌어요",
-      body: hiddenTitle ? `'${hiddenTitle}'이 신고 확인 중이라 다른 사람에게 보이지 않아요` : "내 콘텐츠가 신고 확인 중이라 다른 사람에게 보이지 않아요",
+      body: hiddenTitle ? `${quoted(hiddenTitle, "이가")} 신고 확인 중이라 다른 사람에게 보이지 않아요` : "내 콘텐츠가 신고 확인 중이라 다른 사람에게 보이지 않아요",
       blockId: kind === "block" ? targetId : null,
     }, { targetPostId: postId || null });
   },

@@ -146,6 +146,14 @@ fun MainScreen(
             restoreState = true
         }
     }
+    // 멤버 창의 `알림 받기`(기록마다 멤버 알림, 2026-12-03).
+    val shareMute = remember {
+        if (!com.arch.sns.core.data.RecordNotices.available()) null else object : com.arch.sns.feature.graph.ShareNoticeMute {
+            override fun muted() = com.arch.sns.core.data.RecordNotices.observeSettings().map { it.mutedShares }
+            override suspend fun setMuted(shareId: String, muted: Boolean) = com.arch.sns.core.data.RecordNotices.setShareMuted(shareId, muted)
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(com.arch.sns.feature.graph.LocalShareNoticeMute provides shareMute) {
     ProvideEditorialImages {
         // 바로 뜨는 알림(발행 완료!·실패)은 모든 화면 위에(2026-11-17).
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
@@ -524,5 +532,6 @@ fun MainScreen(
         com.arch.sns.feature.graph.ServerNoticeHost(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
         com.arch.sns.CrashReport()
         }
+    }
     }
 }
