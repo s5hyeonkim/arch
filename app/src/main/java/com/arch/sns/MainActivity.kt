@@ -192,7 +192,7 @@ private fun AppEntry(auth: AuthClient, startRoute: String? = null) {
                 val user = auth.current()
                 MainScreen(
                     graph = ready,
-                    // 설정의 계정 칸(2026-12-03): 이메일 가입이면 비밀번호 바꾸기 메일.
+                    // 설정의 계정 칸(2026-12-03): 이메일 가입이면 비밀번호 재설정 메일.
                     account = user?.let { u ->
                         com.arch.sns.feature.main.AccountInfo(
                             email = u.email,

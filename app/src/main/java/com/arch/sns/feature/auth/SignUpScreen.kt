@@ -87,6 +87,8 @@ import java.io.File
 
 /** 개인정보처리방침(Firebase Hosting, hosting/privacy/index.html). */
 const val PRIVACY_URL = "https://arch-d5077.web.app/privacy/"
+/** 문의 이메일. 개인정보처리방침의 개인정보 보호 담당 이메일과 같아야 한다(2026-12-03). */
+const val CONTACT_EMAIL = "vividpj1016@gmail.com"
 
 /** 이용약관(2026-12-03, hosting/terms/index.html). */
 const val TERMS_URL = "https://arch-d5077.web.app/terms/"
