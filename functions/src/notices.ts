@@ -8,21 +8,28 @@ import { REGION } from "./common.js";
  * 기록 앱 알림(2026-12-03, 1.0). 알림함 `users/{uid}/notifications/{id}`에 한 줄을 쓰고, 켜 두었으면 폰 푸시(FCM)도 보낸다.
  * 종류: ShareInvite(공유 초대), ShareRecord(공유 묶음에 새 기록, 하루 한 줄로 묶음), ShareJoined(묶음에 멤버가 들어옴),
  * Report(내 기록이 신고로 가려짐, report.ts가 부른다).
- * 설정 `users/{uid}/settings/notifications`: { push, shareInvite, shareRecord, shareJoined, recordHidden } (없으면 모두 켬).
+ * 설정 `users/{uid}/settings/notifications`: { push, shareInvite, mutedShares } (없으면 모두 켬).
+ * 12-03: 내 기록이 가려짐(Report)은 끌 수 없다. 공유 기록의 새 기록·새 멤버는 기록마다(멤버 창의 `알림 받기`, mutedShares).
  * 기기 토큰 `users/{uid}/pushTokens/{token}`: 앱이 로그인할 때 쓴다. 보내다 무효가 된 토큰은 지운다.
  */
 
 export type NoticeKind = "ShareInvite" | "ShareRecord" | "ShareJoined" | "Report";
 
-const SETTING_KEY: Record<NoticeKind, string> = {
-  ShareInvite: "shareInvite",
-  ShareRecord: "shareRecord",
-  ShareJoined: "shareJoined",
-  Report: "recordHidden",
-};
-
 /** 같은 알림 줄(ShareRecord)의 푸시는 이 간격 안에서는 한 번만. */
 export const PUSH_GAP_MS = 10 * 60 * 1000;
+
+/** 조사: 앞말 끝 글자에 받침이 있으면 앞쪽(을, 이), 없으면 뒤쪽(를, 가). 한글이 아니면 앞쪽. */
+export function josa(word: string, pair: "을를" | "이가"): string {
+  const ch = word.trim().slice(-1);
+  const code = ch ? ch.charCodeAt(0) - 0xac00 : -1;
+  const batchim = code < 0 || code > 11171 ? true : code % 28 !== 0;
+  return word + (batchim ? pair[0] : pair[1]);
+}
+
+/** 따옴표로 감싼 말 + 조사. 조사는 따옴표 안 끝 글자를 본다. `'긴카쿠지'를` */
+export function quoted(word: string, pair: "을를" | "이가"): string {
+  return `'${word}'` + josa(word, pair).slice(word.length);
+}
 
 export type NoticeInput = { kind: NoticeKind; title: string; body: string; shareId?: string | null; blockId?: string | null };
 
@@ -32,10 +39,18 @@ export function kstDay(ms: number): string {
   return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
-/** 이 사람이 이 종류(와 푸시)를 받는지. 설정이 없으면 켬. */
-export function allows(settings: Record<string, unknown> | undefined, kind: NoticeKind): { inbox: boolean; push: boolean } {
+/**
+ * 이 사람이 이 알림(과 푸시)을 받는지. 설정이 없으면 켬.
+ * 공유 초대: `shareInvite`. 새 기록·새 멤버: 그 공유 기록을 `mutedShares`에 넣었으면 안 받음. 가려짐: 늘 받음.
+ * 예전 키(shareRecord, shareJoined, recordHidden)는 보지 않는다.
+ */
+export function allows(settings: Record<string, unknown> | undefined, kind: NoticeKind, shareId?: string | null): { inbox: boolean; push: boolean } {
   const s = settings ?? {};
-  const on = s[SETTING_KEY[kind]] !== false;
+  const muted = Array.isArray(s.mutedShares) ? (s.mutedShares as unknown[]) : [];
+  const on =
+    kind === "Report" ? true
+    : kind === "ShareInvite" ? s.shareInvite !== false
+    : !(shareId && muted.includes(shareId));
   return { inbox: on, push: on && s.push !== false };
 }
 
@@ -47,7 +62,7 @@ async function settingsOf(db: Firestore, uid: string) {
 /** 알림함에 쓰고(같은 id면 덮어씀) 푸시. [pushNow]가 false면 알림함만. */
 export async function notice(uid: string, id: string, n: NoticeInput, extra: Record<string, unknown> = {}, pushNow = true) {
   const db = getFirestore();
-  const ok = allows(await settingsOf(db, uid), n.kind);
+  const ok = allows(await settingsOf(db, uid), n.kind, n.shareId);
   if (!ok.inbox) return;
   await db.collection("users").doc(uid).collection("notifications").doc(id).set({
     kind: n.kind,
@@ -142,7 +157,9 @@ export const noticeShareRecord = onDocumentCreated(
       await notice(uid, id, {
         kind: "ShareRecord",
         title: name,
-        body: count <= 1 ? `${who}님이 '${title}'을 남겼어요` : `오늘 새 기록 ${count}개, 마지막은 ${who}님의 '${title}'`,
+        body: !title.trim()
+          ? (count <= 1 ? `${who}님이 새 기록을 남겼어요` : `오늘 새 기록 ${count}개, 마지막은 ${who}님`)
+          : (count <= 1 ? `${who}님이 ${quoted(title, "을를")} 남겼어요` : `오늘 새 기록 ${count}개, 마지막은 ${who}님의 '${title}'`),
         shareId,
         blockId: event.params.blockId,
       }, { count, ...(pushNow ? { lastPushAt: now } : {}), read: false }, pushNow);
