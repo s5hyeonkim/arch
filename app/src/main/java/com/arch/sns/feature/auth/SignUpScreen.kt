@@ -88,6 +88,9 @@ import java.io.File
 /** 개인정보처리방침(Firebase Hosting, hosting/privacy/index.html). */
 const val PRIVACY_URL = "https://arch-d5077.web.app/privacy/"
 
+/** 이용약관(2026-12-03, hosting/terms/index.html). */
+const val TERMS_URL = "https://arch-d5077.web.app/terms/"
+
 /** 이메일 모양: 띄어쓰기 없이 이름@도메인.끝(2자 이상). */
 private val EMAIL_SHAPE = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$")
 
@@ -372,7 +375,7 @@ fun SignUpProfileScreen(
             singleLine = false,
             counter = "${ui.bio.length}/${ProfileRules.MAX_BIO}",
         )
-        // 동의(필수): 만 14세 이상 + 개인정보처리방침. "보기"는 Firebase Hosting의 방침 페이지를 연다.
+        // 동의(필수): 만 14세 이상 + 이용약관 + 개인정보처리방침(2026-12-03 약관 더함). 링크는 Firebase Hosting 페이지.
         val uri = androidx.compose.ui.platform.LocalUriHandler.current
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Night.field)
@@ -386,12 +389,21 @@ fun SignUpProfileScreen(
                 contentAlignment = Alignment.Center,
             ) { if (agreed) Icon(Icons.Filled.Check, contentDescription = null, tint = Night.accentInk, modifier = Modifier.size(15.dp)) }
             Spacer(Modifier.width(12.dp))
-            Text("만 14세 이상이며, 개인정보처리방침에 동의합니다.(필수)", fontSize = 14.sp, color = Night.ink, lineHeight = 20.sp, modifier = Modifier.weight(1f))
-            Text(
-                "보기", color = Night.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { runCatching { uri.openUri(PRIVACY_URL) } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
+            Column(Modifier.weight(1f)) {
+                Text("만 14세 이상이며, 이용약관과 개인정보처리방침에 동의합니다.(필수)", fontSize = 14.sp, color = Night.ink, lineHeight = 20.sp)
+                Row(Modifier.padding(top = 2.dp)) {
+                    Text(
+                        "이용약관 보기", color = Night.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { runCatching { uri.openUri(TERMS_URL) } }
+                            .padding(end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    )
+                    Text(
+                        "개인정보처리방침 보기", color = Night.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { runCatching { uri.openUri(PRIVACY_URL) } }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
         otherError?.let { Text(it, color = Night.error, fontSize = 13.sp) }
         Spacer(Modifier.height(4.dp))
