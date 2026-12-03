@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -43,7 +44,15 @@ import com.arch.sns.feature.profile.EditProfileRoute
 import com.arch.sns.feature.profile.SettingsScreen
 import com.arch.sns.feature.search.SearchRoute
 
+/** 1.0은 기록 앱만(2026-12-03): 피드·검색·프로필 탭을 숨기고 상단 바에 알림·설정. 소셜을 내면 true. */
+object AppFeatures {
+    const val SOCIAL = false
+}
+
 private object Destinations {
+    /** 기록 앱 알림함·설정(2026-12-03). */
+    const val RecordNotices = "notices"
+    const val AppSettings = "app-settings"
     /** 새 블록 만들기(연결 화면 +, 하위 블록 추가, 내 블록 +). parent가 있으면 하위 블록. */
     const val NewBlock = "block/new?parent={parent}&same={same}&title={title}&keyword={keyword}&at={at}"
     fun newBlock(parent: String? = null, title: String? = null, keyword: String? = null, at: Long? = null) = buildList {
@@ -91,8 +100,31 @@ fun MainScreen(
     graph: SocialGraph,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 설정의 계정 칸(2026-12-03). */
+    account: AccountInfo? = null,
+    /** 폰 알림을 눌러 열었으면 "notices". */
+    startRoute: String? = null,
 ) {
     val navController = rememberNavController()
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val mainScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 폰 푸시(2026-12-03): 이 기기 토큰을 계정에 남기고 알림 채널을 만든다. 로그아웃 때는 토큰을 지운다.
+    LaunchedEffect(Unit) {
+        com.arch.sns.core.data.RecordNotices.ensureChannel(appContext)
+        com.arch.sns.core.data.RecordNotices.registerThisDevice()
+    }
+    val signOutAll: () -> Unit = {
+        mainScope.launch {
+            com.arch.sns.core.data.RecordNotices.unregisterThisDevice()
+            onSignOut()
+        }
+    }
+    val noticeUnread by remember {
+        com.arch.sns.core.data.RecordNotices.observe().map { list -> list.any { !it.read } }.distinctUntilChanged().catch { emit(false) }
+    }.collectAsState(initial = false)
+    LaunchedEffect(startRoute) {
+        if (startRoute == "notices") navController.navigate(Destinations.RecordNotices) { launchSingleTop = true }
+    }
     // 다른 앱에서 공유 받으면(2026-11-18) 새 기록 화면을 연다. 채우기는 새 기록 화면이 IncomingShare에서 꺼내 한다.
     val incoming by com.arch.sns.feature.graph.IncomingShare.pending.collectAsState()
     LaunchedEffect(incoming) { if (incoming != null) navController.navigate(Destinations.newBlock()) }
@@ -206,12 +238,23 @@ fun MainScreen(
                         groupRequest = focusGroup,
                         onGroupConsumed = { entry.savedStateHandle["focusGroup"] = null },
                         topBar = { onNewBlock ->
-                            AppTopBar(
-                                onCompose = onNewBlock,
-                                onNotifications = {},
-                                onFeed = { openTab(AppTab.Feed) },
-                                composeLabel = "기록 만들기",
-                            )
+                            if (AppFeatures.SOCIAL) {
+                                AppTopBar(
+                                    onCompose = onNewBlock,
+                                    onNotifications = {},
+                                    onFeed = { openTab(AppTab.Feed) },
+                                    composeLabel = "기록 만들기",
+                                )
+                            } else {
+                                // 1.0(2026-12-03): 피드 버튼 대신 알림 종(안 읽으면 점)과 설정 톱니.
+                                AppTopBar(
+                                    onCompose = onNewBlock,
+                                    onNotifications = { navController.navigate(Destinations.RecordNotices) { launchSingleTop = true } },
+                                    hasUnread = noticeUnread,
+                                    composeLabel = "기록 만들기",
+                                    onSettings = { navController.navigate(Destinations.AppSettings) { launchSingleTop = true } },
+                                )
+                            }
                         },
                     )
                 }
@@ -289,6 +332,28 @@ fun MainScreen(
                         },
                     )
                 }
+                composable(Destinations.RecordNotices) {
+                    RecordNoticesScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenBlock = { id ->
+                            runCatching { navController.getBackStackEntry(Destinations.Graph).savedStateHandle["focusBlock"] = id }
+                            if (!navController.popBackStack(Destinations.Graph, inclusive = false)) navController.navigate(Destinations.Graph)
+                        },
+                        onOpenGraph = {
+                            if (!navController.popBackStack(Destinations.Graph, inclusive = false)) navController.navigate(Destinations.Graph)
+                        },
+                        modifier = screenInsets,
+                    )
+                }
+                composable(Destinations.AppSettings) {
+                    AppSettingsScreen(
+                        account = account,
+                        onBack = { navController.popBackStack() },
+                        onSignOut = signOutAll,
+                        onDeleteAccount = { navController.navigate(Destinations.DeleteAccount) },
+                        modifier = screenInsets,
+                    )
+                }
                 composable(Destinations.Notifications) {
                     NotificationsRoute(
                         graph = graph,
@@ -349,7 +414,7 @@ fun MainScreen(
                     DeleteAccountRoute(
                         graph = graph,
                         onBack = { navController.popBackStack() },
-                        onSignedOut = onSignOut,
+                        onSignedOut = signOutAll,
                         modifier = screenInsets,
                     )
                 }

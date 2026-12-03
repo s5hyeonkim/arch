@@ -1,5 +1,6 @@
 package com.arch.sns.feature.main
 
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,11 +50,13 @@ fun AppTopBar(
     composeLabel: String = "새 글",
     /** 피드: 알림 왼쪽에 연결 화면으로 가는 버튼(2026-11-09). */
     onGraph: (() -> Unit)? = null,
+    /** 1.0 기록 앱(소셜 없음, 2026-12-03): 오른쪽에 알림 종 + 설정. 있으면 피드 버튼 대신. */
+    onSettings: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val space = LocalArchSpacing.current
     // 연결 화면(어두운 캔버스 위)에서는 반투명이면 탁해 보여서 불투명 바탕(2026-11-10).
-    Column(Modifier.fillMaxWidth().background(if (onFeed != null) colors.background else colors.background.copy(alpha = 0.8f))) {
+    Column(Modifier.fillMaxWidth().background(if (onFeed != null || onSettings != null) colors.background else colors.background.copy(alpha = 0.8f))) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -85,7 +88,19 @@ fun AppTopBar(
                 modifier = Modifier.size(width = 56.dp, height = 26.dp),
                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colors.onSurface),
             )
-            if (onFeed == null && onGraph != null) {
+            if (onSettings != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BellButton(onNotifications, hasUnread)
+                    ChromeButton(onClick = onSettings, description = "설정") {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Outlined.Settings,
+                            contentDescription = null,
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+            } else if (onFeed == null && onGraph != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ChromeButton(onClick = onGraph, description = "연결 화면") {
                         androidx.compose.material3.Icon(

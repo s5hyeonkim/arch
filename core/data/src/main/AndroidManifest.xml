@@ -1,2 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 폰 알림(2026-12-03): 안드로이드 13부터 사람이 허락해야 보인다. 설정 화면에서 묻는다. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application>
+        <service
+            android:name="com.arch.sns.core.data.ArchMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="arch_default" />
+        <!-- FCM 새 등록 흐름(V1): 토큰 대신 설치 ID(FID)로 등록한다. 옛 getToken() API를 끈다. -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
+    </application>
+</manifest>
