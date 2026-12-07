@@ -121,7 +121,7 @@
 
 | | 항목 | 지금 | 할 일 |
 | --- | --- | --- | --- |
-| [ ] | 저장소 선택 | 개발은 `arch.backend=emulator` | 배포 빌드는 `-Parch.backend=firebase` |
+| [ ] | 저장소 선택 | 기기마다 `local.properties`의 `arch.backend`(12-07, git 제외) | 배포 빌드는 `firebase`여야 함(아니면 빌드가 멈춤). `-Parch.backend=firebase`로 줘도 됨 |
 | [ ] | 카카오 키 | local 모드만 앱에 들어감 | 배포 빌드에 `kakao.restKey`가 없는지 확인(firebase 모드면 빈 값) |
 | [~] | 서명 | 12-03 `signingConfigs.upload`가 저장소 맨 위 `keystore.properties`(git 제외)를 읽음 | 업로드 키 만들기(keytool), 키 파일·비밀번호는 저장소 밖 두 곳에 보관, Play 앱 서명 사용 |
 | [ ] | 서명 지문 | 12-04 Google 로그인은 Credential Manager라 서명 지문이 Firebase에 등록돼야 함 | Firebase 콘솔 > 프로젝트 설정 > 내 앱(com.arch.sns)에 디버그 키, 업로드 키, (Play에 처음 올린 뒤) Play 앱 서명 키의 SHA-1·SHA-256 추가. Authentication > 로그인 방법에서 Google 켜짐 확인 |
