@@ -13,6 +13,14 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.GoogleAuthProvider
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -363,14 +371,42 @@ class FirebaseAuthClient(
             else -> return AuthResult.Err("provider_unavailable")
         }
         return try {
-            val built = OAuthProvider.newBuilder(id).apply {
-                scopes = listOf("email", "name")
-            }.build()
-            auth.startActivityForSignInWithProvider(host, built).await()
+            if (id == "google.com") {
+                // Google(2026-12-04): Credential Manager로 계정을 고르고 ID 토큰으로 Firebase에 로그인.
+                val credential = googleCredential(host) ?: return AuthResult.Err("provider_unavailable")
+                auth.signInWithCredential(credential).await()
+            } else {
+                val built = OAuthProvider.newBuilder(id).apply {
+                    scopes = listOf("email", "name")
+                }.build()
+                auth.startActivityForSignInWithProvider(host, built).await()
+            }
             AuthResult.SignedIn(cacheCurrent(provider.lowercase()))
+        } catch (error: GetCredentialCancellationException) {
+            AuthResult.Err("canceled")
         } catch (error: Exception) {
+            android.util.Log.w("ArchAuth", "provider sign-in failed: $id", error)
             AuthResult.Err(authCode(error))
         }
+    }
+
+    /**
+     * Google 계정 고르기 창 → Firebase 자격 증명. 웹 클라이언트 ID는 google-services 플러그인이 앱에 만든
+     * `default_web_client_id`(app/src/main/res/raw/keep.xml로 줄이기에서 지켜 둠). 없으면 null.
+     * 이 앱의 패키지와 서명 지문(SHA-1)이 Firebase 콘솔에 등록돼 있어야 창이 뜬다.
+     */
+    private suspend fun googleCredential(activity: Activity): AuthCredential? {
+        val resId = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
+        if (resId == 0) return null
+        val option = GetSignInWithGoogleOption.Builder(activity.getString(resId)).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        val result = CredentialManager.create(activity).getCredential(activity, request)
+        val credential = result.credential
+        if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            return null
+        }
+        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+        return GoogleAuthProvider.getCredential(token, null)
     }
 
     override suspend fun confirmSignIn(activity: Activity?, email: String, password: String): AuthResult {
@@ -393,11 +429,18 @@ class FirebaseAuthClient(
                 val host = activity ?: return AuthResult.Err("provider_unavailable")
                 val id = if (me.provider == MemoryAuthClient.GOOGLE) "google.com" else "apple.com"
                 try {
-                    val built = OAuthProvider.newBuilder(id).apply {
-                        scopes = listOf("email", "name")
-                    }.build()
-                    user.startActivityForReauthenticateWithProvider(host, built).await()
+                    if (id == "google.com") {
+                        val credential = googleCredential(host) ?: return AuthResult.Err("provider_unavailable")
+                        user.reauthenticate(credential).await()
+                    } else {
+                        val built = OAuthProvider.newBuilder(id).apply {
+                            scopes = listOf("email", "name")
+                        }.build()
+                        user.startActivityForReauthenticateWithProvider(host, built).await()
+                    }
                     AuthResult.SignedIn(cacheCurrent(me.provider))
+                } catch (error: GetCredentialCancellationException) {
+                    AuthResult.Err("canceled")
                 } catch (error: Exception) {
                     AuthResult.Err(authCode(error))
                 }

@@ -113,9 +113,11 @@ fun MainScreen(
         com.arch.sns.core.data.RecordNotices.ensureChannel(appContext)
         com.arch.sns.core.data.RecordNotices.registerThisDevice()
     }
-    val signOutAll: () -> Unit = {
+    // 로그아웃·계정 삭제(2026-12-04): 푸시 토큰을 지우고, 이 폰에 남은 그 사람의 데이터를 정리한 뒤 나간다.
+    fun signOutAll(deleted: Boolean) {
         mainScope.launch {
             com.arch.sns.core.data.RecordNotices.unregisterThisDevice()
+            com.arch.sns.core.data.AccountCleanup.clear(appContext, deleted)
             onSignOut()
         }
     }
@@ -357,9 +359,14 @@ fun MainScreen(
                     AppSettingsScreen(
                         account = account,
                         onBack = { navController.popBackStack() },
-                        onSignOut = signOutAll,
+                        onSignOut = { signOutAll(deleted = false) },
                         onDeleteAccount = { navController.navigate(Destinations.DeleteAccount) },
                         modifier = screenInsets,
+                        screenLines = if (com.arch.sns.feature.graph.GraphSettings.skinsEnabled) {
+                            { com.arch.sns.feature.graph.SkinSettingLine(graph.graph) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 composable(Destinations.Notifications) {
@@ -422,7 +429,7 @@ fun MainScreen(
                     DeleteAccountRoute(
                         graph = graph,
                         onBack = { navController.popBackStack() },
-                        onSignedOut = signOutAll,
+                        onSignedOut = { signOutAll(deleted = true) },
                         modifier = screenInsets,
                     )
                 }

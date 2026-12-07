@@ -8,6 +8,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LocalDao {
+    // 로그아웃·계정 삭제 정리(2026-12-04, AccountCleanup).
+    @Query("DELETE FROM curator_forms WHERE ownerId = :ownerId")
+    suspend fun clearCuratorForms(ownerId: String)
+
+    @Query("DELETE FROM local_graph WHERE ownerId = :ownerId")
+    suspend fun clearLocalGraph(ownerId: String)
+
     @Query("SELECT * FROM composer_draft WHERE id = 0")
     fun observeComposerDraft(): Flow<ComposerDraftEntity?>
 

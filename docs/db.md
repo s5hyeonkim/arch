@@ -316,3 +316,20 @@ follows, blockings, handles, reports는 아래 표에 있습니다.
 - **많이 링크된 블록.** 검색 문서의 postIds와 다시 발행 때의 요약 갱신은 링크 수에 비례합니다. 한 블록이 수천 개 글에 링크되면 갱신을 나눠 처리하고, postIds는 검색 엔진의 별도 연결 문서로 옮깁니다.
 
 신고 기록을 몇 년 보관해야 하는지는 법적 확인이 필요하며, 아직 정해지지 않았습니다.
+
+## 기기 안 저장 (2026-12-04)
+
+| 곳 | 담는 것 | 계정 구분 | 로그아웃 | 계정 삭제 |
+| --- | --- | --- | --- | --- |
+| Room `curator_forms` | 내 양식 사본(서버 `users/{uid}/templates`와 합침) | ownerId | 둠 | 지움 |
+| Room `upload_queue` | 올리기 전 사진 대기열 | 없음 | 비움 | 비움 |
+| Room `composer_draft` | SNS 글쓰기 임시글(1.0은 거의 안 씀) | 없음(한 줄) | 비움 | 비움 |
+| Room `local_graph`, `local_social` | 기기 저장 모드(arch.backend=local) 전용 | ownerId / 한 줄 | 둠 | `local_graph` 그 계정 지움 |
+| 설정 `graph_view` | 화면 상태, `recent_search` | 없음 | 최근 검색어 지움 | 최근 검색어 지움 |
+| 설정 `auth` | 이 폰에서 로그인한 계정의 프로필 사본 | 계정마다 | 둠(다음 로그인 때 이름·아이디 바로 씀) | 그 계정 지움 |
+| Firestore 기기 캐시 | 서버에서 받은 사본(오프라인) | 없음 | 비움(terminate 후 clearPersistence) | 비움 |
+| 앱 폴더 `composer-photos`, `avatars`, 캐시 `share` | 올리기 전 사진, 공유 이미지 | 없음 | 지움 | 지움 |
+| 앱 폴더 오류 보고 파일 | 마지막 비정상 종료 이름 | 기기 | 둠 | 둠 |
+
+정리는 `AccountCleanup.clear(context, deleted)`(설정의 로그아웃, 계정 삭제 화면). 백업·기기 옮기기는 모두 제외(release.md). Room 구조는 `core/database/schemas`에 남긴다(1.0 = 버전 7).
+

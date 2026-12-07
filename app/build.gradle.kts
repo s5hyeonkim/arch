@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,6 +21,15 @@ if (hasGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+// 출시 서명(2026-12-03): 저장소 맨 위 keystore.properties(git에 안 올림)에 업로드 키 정보.
+// storeFile=…/arch-upload.jks, storePassword=…, keyAlias=upload, keyPassword=…
+// 파일이 없으면 서명 없이 빌드된다(Play에 못 올림). 키 파일과 비밀번호는 잃어버리지 않게 따로 보관.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val archBackend = providers.gradleProperty("arch.backend").orNull ?: "memory"
+
 android {
     namespace = "com.arch.sns"
     compileSdk = 36
@@ -28,12 +39,26 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("upload") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8로 줄이고 감춘다(2026-12-03). 규칙은 proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -46,6 +71,16 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+}
+
+// 출시 빌드는 실제 서버(arch.backend=firebase)로만(2026-12-03). 기기 저장·메모리 모드가 Play에 올라가지 않게.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val backend = archBackend
+    doFirst {
+        if (backend != "firebase") {
+            throw GradleException("출시 빌드는 arch.backend=firebase 여야 합니다. 지금: $backend (gradle.properties)")
+        }
     }
 }
 

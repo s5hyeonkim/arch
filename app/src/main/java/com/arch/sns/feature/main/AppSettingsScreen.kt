@@ -78,6 +78,8 @@ fun AppSettingsScreen(
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 있으면 `화면` 칸(12-04): 스킨 고르기 줄(기록 화면이 채움). 1.0은 스킨 기능이 꺼져 null. */
+    screenLines: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -169,6 +171,11 @@ fun AppSettingsScreen(
                 Line("휴대폰 알림", null, value = if (permitted) "켜짐" else "꺼짐") { openAppNotificationSettings(context) }
                 Toggle("공유 초대 받기", null, settings.shareInvite) { save(settings.copy(shareInvite = it)) }
                 // 멤버의 새 기록·새 멤버 알림은 기록마다 멤버 창에서, 내 기록이 가려짐은 늘 알린다(12-03).
+            }
+
+            if (screenLines != null) {
+                Section("화면")
+                screenLines()
             }
 
             Section("정보")

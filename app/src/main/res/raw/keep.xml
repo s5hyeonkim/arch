@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 리소스 줄이기에서 지킬 것(2026-12-04): Google 로그인이 이름으로 찾는 웹 클라이언트 ID. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/default_web_client_id" />

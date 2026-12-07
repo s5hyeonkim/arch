@@ -10,7 +10,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [ComposerDraftEntity::class, UploadQueueEntity::class, LocalSocialEntity::class, CuratorFormsEntity::class, LocalGraphEntity::class],
     version = 7,
-    exportSchema = false,
+    // 1.0부터 구조를 core/database/schemas에 남긴다(2026-12-04). 바꿀 때는 버전을 올리고 Migration을 더한다.
+    exportSchema = true,
 )
 abstract class ArchDatabase : RoomDatabase() {
     abstract fun localDao(): LocalDao
