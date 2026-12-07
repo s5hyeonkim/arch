@@ -116,7 +116,12 @@ class FirestoreGraphRepository(
     private val uiDoc get() = db.collection("users").document(uid).collection("settings").document("ui")
 
     override fun observeStatsPrefs(): Flow<com.arch.sns.core.domain.graph.stats.StatsPrefs> = callbackFlow {
-        val registration = statsPrefsDoc.addSnapshotListener { snapshot, _ ->
+        val registration = statsPrefsDoc.addSnapshotListener { snapshot, error ->
+            // 읽기 오류면 건너뜀(12-07): 빈 설정으로 덮어 숨긴 줄이 사라지지 않게.
+            if (error != null || snapshot == null) {
+                android.util.Log.w("ArchStats", "statsPrefs listen failed", error)
+                return@addSnapshotListener
+            }
             trySend(com.arch.sns.core.domain.graph.stats.StatsPrefs.fromWire(snapshot?.get("roles") as? Map<*, *>, snapshot?.get("methods") as? Map<*, *>, snapshot?.get("hidden") as? List<*>))
         }
         awaitClose { registration.remove() }
@@ -132,7 +137,7 @@ class FirestoreGraphRepository(
                     "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                 ),
             ).await()
-        }
+        }.onFailure { android.util.Log.w("ArchStats", "statsPrefs save failed", it) }
     }
 
     override fun observeUiSkin(): Flow<com.arch.sns.core.domain.graph.UiSkin> = callbackFlow {
