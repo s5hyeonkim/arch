@@ -34,20 +34,34 @@ internal object OrbitSortPref {
         runCatching {
             val p = prefs(context)
             mode = OrbitSort.entries.firstOrNull { it.name == p.getString("orbit_sort", null) } ?: OrbitSort.Manual
-            reverse = p.getBoolean("orbit_sort_rev", false)
+            reverse = mode != OrbitSort.Manual && p.getBoolean("orbit_sort_rev", false)
         }
     }
 
-    /** 다른 정렬이면 그 정렬(기본 방향), 같은 정렬이면 거꾸로. */
+    /** 다른 정렬이면 그 정렬(기본 방향), 같은 정렬이면 거꾸로, 거꾸로에서 한 번 더면 정렬 끔(내 순서). */
     fun pick(context: Context, next: OrbitSort) {
-        if (next == mode) reverse = !reverse else { mode = next; reverse = false }
+        when {
+            next != mode -> { mode = next; reverse = false }
+            !reverse -> reverse = true
+            else -> { mode = OrbitSort.Manual; reverse = false }
+        }
+        save(context)
+    }
+
+    /** 정렬 끔(12-07): 정렬된 채 끌어 옮기면 그 순서가 내 순서가 된다. */
+    fun clear(context: Context) {
+        mode = OrbitSort.Manual; reverse = false
+        save(context)
+    }
+
+    private fun save(context: Context) {
         runCatching { prefs(context).edit().putString("orbit_sort", mode.name).putBoolean("orbit_sort_rev", reverse).apply() }
     }
 }
 
 /**
  * 도구 줄 정렬 기호(궤도, 기록 안). 누르면 알약 펼치기, 지금 정렬은 하늘색에 방향 `이름순 ↑`.
- * 같은 정렬을 다시 누르면 거꾸로. 직접 정렬이 아니면 기호 오른쪽 아래에 작은 방향 화살표.
+ * 같은 정렬을 다시 누르면 거꾸로, 또 누르면 정렬 끔. 정렬 중이면 기호 오른쪽 아래에 작은 방향 화살표.
  */
 @Composable
 internal fun OrbitSortButton() {
@@ -57,8 +71,9 @@ internal fun OrbitSortButton() {
     val now = OrbitSortPref.mode
     val rev = OrbitSortPref.reverse
     Box {
-        IconButton(GraphIcons.Sort, "정렬, 지금 ${now.label} ${if (now.arrow(rev) == "↑") "오름" else "내림"}") { open = true }
-        if (now != OrbitSort.Manual || rev) {
+        val desc = if (now == OrbitSort.Manual) "정렬, 지금 내 순서" else "정렬, 지금 ${now.label} ${if (now.arrow(rev) == "↑") "오름" else "내림"}"
+        IconButton(GraphIcons.Sort, desc) { open = true }
+        if (now != OrbitSort.Manual) {
             Text(
                 now.arrow(rev), color = com.arch.sns.core.designsystem.ArchColors.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp),
@@ -68,7 +83,7 @@ internal fun OrbitSortButton() {
             open = open,
             onDismiss = { open = false },
             compact = true,
-            items = OrbitSort.entries.map { s ->
+            items = OrbitSort.choices.map { s ->
                 val label = if (s == now) "${s.label} ${s.arrow(rev)}" else s.label
                 FanItem(label, null, on = s == now) { open = false; OrbitSortPref.pick(context, s) }
             },

@@ -324,8 +324,11 @@ internal fun PathOrbitBody(
         onSettings = { g -> actions.openFields(g.latest.id) },
         onMenuOpen = actions.menuOpen,
         canEdit = state::canEdit,
-        // 끌어 옮기기는 직접 정렬일 때만(정렬한 순서는 저장할 순서가 아님). 하위로 넣기는 보이는 자리로.
-        onMove = if (orderKey == null || !manual) null else ({ from, to -> actions.moveChild(orderKey, items, from, to) }),
+        // 끌어 옮기기(12-07): 정렬 중이면 보이는 순서에서 옮긴 결과를 내 순서로 저장하고 정렬을 끈다.
+        onMove = if (orderKey == null) null else ({ from, to ->
+            actions.moveChild(orderKey, shownItems, from, to)
+            if (!manual) OrbitSortPref.clear(context)
+        }),
         onNest = if (orderKey == null) null else ({ from, into ->
             val child = shownItems.getOrNull(from)
             val under = shownItems.getOrNull(into)
