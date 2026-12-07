@@ -154,6 +154,7 @@ private fun String.quoted(): String = buildString {
 
 private typealias JsonMap = Map<String, Any?>
 
+@Suppress("UNCHECKED_CAST") // 파서가 준 JSON 맵을 그대로 읽는다.
 private fun Any?.asObj(): JsonMap = this as JsonMap
 
 private fun JsonMap.str(key: String): String = this[key] as String
@@ -162,5 +163,6 @@ private fun JsonMap.optStr(key: String): String? = this[key] as String?
 
 private fun JsonMap.optInt(key: String): Int? = (this[key] as Number?)?.toInt()
 
+@Suppress("UNCHECKED_CAST") // 파서가 준 JSON 배열(맵 목록)을 그대로 읽는다.
 private fun JsonMap.objects(key: String): List<JsonMap> =
     (this[key] as List<*>?)?.map { it as JsonMap } ?: emptyList()

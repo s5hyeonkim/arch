@@ -72,8 +72,8 @@ class FakeBlockLookup(
 class FakeDraftStore : DraftStore {
     private val state = MutableStateFlow<ComposerState?>(null)
     override fun observe(): StateFlow<ComposerState?> = state.asStateFlow()
-    override suspend fun save(state: ComposerState) {
-        this.state.value = state
+    override suspend fun save(composer: ComposerState) {
+        this.state.value = composer
     }
     override suspend fun clear() {
         state.value = null

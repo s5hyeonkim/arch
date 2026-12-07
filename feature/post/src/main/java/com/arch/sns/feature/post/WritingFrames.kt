@@ -400,7 +400,6 @@ private fun FramePill(
                 val (keyword, title) = when (frame) {
                     is DraftFrame.PublishedBlock -> frame.keyword to frame.title
                     is DraftFrame.LinkedBlock -> frame.keyword to frame.title
-                    else -> "" to ""
                 }
                 Text(
                     text = if (title.isBlank()) "@$keyword" else "@$keyword $title",

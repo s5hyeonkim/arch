@@ -21,7 +21,7 @@ class SearchQueryTest {
         val photo = NoteFrame(id = "p", photoKey = "story")
         val tasting = block("b", "시음", text("바틀명", "글렌그란트"))
         val post = post("1", frames = listOf(photo, NoteFrame("f", blockId = "b")), blocks = listOf(tasting))
-        val hits = searchPosts(listOf(post), parseQuery("@시음"), rank = rank())
+        val hits = searchSearchable(listOf(post), parseQuery("@시음"), rank = rank())
         assertEquals(1, hits.single().frameIndex)
     }
 
@@ -29,7 +29,7 @@ class SearchQueryTest {
     fun blockMissingFromFramesIsExcluded() {
         val tasting = block("b", "시음")
         val post = post("1", frames = listOf(NoteFrame(id = "p", photoKey = "story")), blocks = listOf(tasting))
-        assertTrue(searchPosts(listOf(post), parseQuery("@시음"), rank = rank()).isEmpty())
+        assertTrue(searchSearchable(listOf(post), parseQuery("@시음"), rank = rank()).isEmpty())
     }
 
     @Test
@@ -37,17 +37,17 @@ class SearchQueryTest {
         val tasting = block("b", "시음", text("바틀명", "글렌"))
         val visit = block("v", "방문", text("노즈", "복숭아"))
         val post = post("1", blocks = listOf(tasting, visit))
-        assertTrue(searchPosts(listOf(post), parseQuery("@시음 #노즈"), rank = rank()).isEmpty())
+        assertTrue(searchSearchable(listOf(post), parseQuery("@시음 #노즈"), rank = rank()).isEmpty())
         val withKey = post.copy(blocks = listOf(block("b", "시음", text("노즈", "복숭아"))))
-        assertEquals("1", searchPosts(listOf(withKey), parseQuery("@시음 #노즈"), rank = rank()).single().post.id)
+        assertEquals("1", searchSearchable(listOf(withKey), parseQuery("@시음 #노즈"), rank = rank()).single().post.id)
     }
 
     @Test
     fun bareWordMatchesTitleBodyAndValues() {
         val post = post("1", title = "여름", body = "미네랄", blocks = listOf(block("b", "시음", text("바틀명", "테오도라"))))
-        assertEquals(1, searchPosts(listOf(post), parseQuery("테오도라"), rank = rank()).size)
-        assertEquals(1, searchPosts(listOf(post), parseQuery("미네랄"), rank = rank()).size)
-        assertTrue(searchPosts(listOf(post), parseQuery("없는말"), rank = rank()).isEmpty())
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("테오도라"), rank = rank()).size)
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("미네랄"), rank = rank()).size)
+        assertTrue(searchSearchable(listOf(post), parseQuery("없는말"), rank = rank()).isEmpty())
     }
 
     @Test
@@ -59,17 +59,17 @@ class SearchQueryTest {
         val peach = FieldFilter("노즈", FieldKind.List, text = "복숭아")
         val jam = FieldFilter("노즈", FieldKind.List, text = "복숭아 잼")
         val prefix = FieldFilter("노즈", FieldKind.List, text = "복숭")
-        assertEquals(1, searchPosts(listOf(post), parseQuery("@시음"), listOf(peach), rank()).size)
-        assertEquals(1, searchPosts(listOf(post), parseQuery("@시음"), listOf(jam), rank()).size)
-        assertTrue(searchPosts(listOf(post), parseQuery("@시음"), listOf(prefix), rank()).isEmpty())
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("@시음"), listOf(peach), rank()).size)
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("@시음"), listOf(jam), rank()).size)
+        assertTrue(searchSearchable(listOf(post), parseQuery("@시음"), listOf(prefix), rank()).isEmpty())
     }
 
     @Test
     fun commaListWithoutBracketsStillMatchesWholeItem() {
         val post = post("1", blocks = listOf(block("b", "시음", listField("노즈", "살구, 복숭아꽃"))))
-        assertEquals(1, searchPosts(listOf(post), parseQuery("@시음"), listOf(FieldFilter("노즈", FieldKind.List, text = "살구")), rank()).size)
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("@시음"), listOf(FieldFilter("노즈", FieldKind.List, text = "살구")), rank()).size)
         assertTrue(
-            searchPosts(listOf(post), parseQuery("@시음"), listOf(FieldFilter("노즈", FieldKind.List, text = "복숭아")), rank()).isEmpty(),
+            searchSearchable(listOf(post), parseQuery("@시음"), listOf(FieldFilter("노즈", FieldKind.List, text = "복숭아")), rank()).isEmpty(),
         )
     }
 
@@ -90,7 +90,7 @@ class SearchQueryTest {
             FieldFilter("도수", FieldKind.Percent, min = "40"),
             FieldFilter("노즈", FieldKind.List, text = "복숭아"),
         )
-        val hits = searchPosts(listOf(split, together), parseQuery("@시음"), filters, rank())
+        val hits = searchSearchable(listOf(split, together), parseQuery("@시음"), filters, rank())
         assertEquals(listOf("ok"), hits.map { it.post.id })
     }
 
@@ -99,14 +99,14 @@ class SearchQueryTest {
         val scored = post("s", blocks = listOf(block("b", "시음", score("점수", "4.5", 5))))
         val otherMax = FieldFilter("점수", FieldKind.Score, min = "4", scoreMax = 10)
         val sameMax = FieldFilter("점수", FieldKind.Score, min = "4", scoreMax = 5)
-        assertTrue(searchPosts(listOf(scored), parseQuery("@시음"), listOf(otherMax), rank()).isEmpty())
-        assertEquals(1, searchPosts(listOf(scored), parseQuery("@시음"), listOf(sameMax), rank()).size)
+        assertTrue(searchSearchable(listOf(scored), parseQuery("@시음"), listOf(otherMax), rank()).isEmpty())
+        assertEquals(1, searchSearchable(listOf(scored), parseQuery("@시음"), listOf(sameMax), rank()).size)
 
         val won = post("w", blocks = listOf(block("b", "시음", money("가격", "18000", "원"))))
         val dollars = FieldFilter("가격", FieldKind.Currency, min = "10", unit = "달러")
         val wons = FieldFilter("가격", FieldKind.Currency, min = "10000", unit = "원")
-        assertTrue(searchPosts(listOf(won), parseQuery("@시음"), listOf(dollars), rank()).isEmpty())
-        assertEquals(1, searchPosts(listOf(won), parseQuery("@시음"), listOf(wons), rank()).size)
+        assertTrue(searchSearchable(listOf(won), parseQuery("@시음"), listOf(dollars), rank()).isEmpty())
+        assertEquals(1, searchSearchable(listOf(won), parseQuery("@시음"), listOf(wons), rank()).size)
     }
 
     @Test
@@ -114,17 +114,17 @@ class SearchQueryTest {
         val post = post("1", blocks = listOf(block("b", "시음", table("정보", "a=(1), 산지=(스코틀랜드, 스페이사이드)"))))
         val hit = FieldFilter("정보", FieldKind.Table, text = "a=1")
         val place = FieldFilter("정보", FieldKind.Table, text = "산지=스코틀랜드, 스페이사이드")
-        assertEquals(1, searchPosts(listOf(post), parseQuery("@시음"), listOf(hit), rank()).size)
-        assertEquals(1, searchPosts(listOf(post), parseQuery("@시음"), listOf(place), rank()).size)
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("@시음"), listOf(hit), rank()).size)
+        assertEquals(1, searchSearchable(listOf(post), parseQuery("@시음"), listOf(place), rank()).size)
     }
 
     @Test
     fun publicSearchHidesPrivateUnlessItIsMine() {
         val mine = post("p", body = "비밀", visibility = Visibility.Private, authorId = "me")
-        assertTrue(searchPosts(listOf(mine), parseQuery("비밀"), rank = rank()).isEmpty())
+        assertTrue(searchSearchable(listOf(mine), parseQuery("비밀"), rank = rank()).isEmpty())
         assertEquals(
             "p",
-            searchPosts(listOf(mine), parseQuery("비밀"), rank = rank(), includePrivateAuthorId = "me").single().post.id,
+            searchSearchable(listOf(mine), parseQuery("비밀"), rank = rank(), includePrivateAuthorId = "me").single().post.id,
         )
     }
 
@@ -157,7 +157,7 @@ class SearchQueryTest {
         val mine = post("p", body = "비밀", visibility = Visibility.Private, authorId = "me")
         val theirs = post("t", body = "비밀", authorId = "julie")
         val other = post("o", body = "비밀", authorId = "other")
-        val scoped = searchPosts(
+        val scoped = searchSearchable(
             listOf(mine, theirs, other),
             parseQuery(""),
             rank = rank(),
@@ -165,7 +165,7 @@ class SearchQueryTest {
             authorId = "me",
         )
         assertEquals(listOf("p"), scoped.map { it.post.id })
-        val keyword = searchPosts(
+        val keyword = searchSearchable(
             listOf(theirs, other),
             parseQuery("@시음"),
             rank = rank(),
@@ -180,7 +180,7 @@ class SearchQueryTest {
         val quiet = post("quiet", body = "b", likes = 0, createdAt = now.minusSeconds(10))
         val old = post("old", body = "c", likes = 100, createdAt = now.minusSeconds(8L * 24 * 3600))
         val hidden = post("hid", body = "d", likes = 50, visibility = Visibility.Private, createdAt = now)
-        val hits = hotPosts(listOf(quiet, old, hidden, fresh), now)
+        val hits = hotSearchable(listOf(quiet, old, hidden, fresh), now)
         assertEquals(listOf("new", "quiet"), hits.map { it.post.id })
     }
 
@@ -188,7 +188,7 @@ class SearchQueryTest {
     fun higherReactionComesFirst() {
         val quiet = post("q", body = "와인", likes = 0, createdAt = now)
         val loud = post("l", body = "와인", likes = 40, createdAt = now.minusSeconds(60))
-        val hits = searchPosts(listOf(quiet, loud), parseQuery("와인"), rank = rank())
+        val hits = searchSearchable(listOf(quiet, loud), parseQuery("와인"), rank = rank())
         assertEquals(listOf("l", "q"), hits.map { it.post.id })
     }
 
@@ -222,18 +222,18 @@ class SearchQueryTest {
         authorId: String = "author",
         blocks: List<NoteBlock> = emptyList(),
         frames: List<NoteFrame>? = null,
-    ) = Post(
+    ) = SearchablePost(
         id = id,
-        author = User(authorId, authorId, authorId, ""),
+        authorId = authorId,
+        title = title,
         body = body,
+        visibility = visibility,
         createdAt = createdAt,
         likeCount = likes,
-        likedByMe = false,
         commentCount = 0,
-        title = title,
-        visibility = visibility,
-        blocks = blocks,
+        bookmarkedByMe = false,
         frames = frames ?: blocks.map { NoteFrame(id = it.id, blockId = it.id) },
+        blocks = blocks,
     )
 
     private fun block(id: String, keyword: String, vararg fields: FilledField) =
@@ -267,16 +267,16 @@ class SearchQueryTest {
         val strong = post("1", blocks = listOf(block("a", "시음", percent("도수", "46%"))))
         val light = post("2", blocks = listOf(block("b", "시음", percent("도수", "40%"))))
         val posts = listOf(strong, light)
-        assertEquals(listOf("1", "2"), ids(searchPosts(posts, parseQuery("@시음 #도수>=40%"), rank = rank())))
-        assertEquals(listOf("1"), ids(searchPosts(posts, parseQuery("@시음 #도수>40"), rank = rank())))
-        assertEquals(listOf("2"), ids(searchPosts(posts, parseQuery("@시음 #도수=40"), rank = rank())))
+        assertEquals(listOf("1", "2"), ids(searchSearchable(posts, parseQuery("@시음 #도수>=40%"), rank = rank())))
+        assertEquals(listOf("1"), ids(searchSearchable(posts, parseQuery("@시음 #도수>40"), rank = rank())))
+        assertEquals(listOf("2"), ids(searchSearchable(posts, parseQuery("@시음 #도수=40"), rank = rank())))
     }
 
     @Test
     fun listConditionMatchesItemContaining() {
         val peach = post("1", blocks = listOf(block("a", "시음", listField("노즈", "[복숭아 잼, 자두]"))))
         val apple = post("2", blocks = listOf(block("b", "시음", listField("노즈", "[사과]"))))
-        assertEquals(listOf("1"), ids(searchPosts(listOf(peach, apple), parseQuery("@시음 #노즈=복숭아"), rank = rank())))
+        assertEquals(listOf("1"), ids(searchSearchable(listOf(peach, apple), parseQuery("@시음 #노즈=복숭아"), rank = rank())))
     }
 
     @Test
@@ -287,28 +287,28 @@ class SearchQueryTest {
             block("c", "시음", listField("노즈", "[복숭아]")),
         )
         val posts = listOf(post("1", blocks = listOf(both)), post("2", blocks = split))
-        val hits = searchPosts(posts, parseQuery("@시음 #도수>=40 & #노즈=복숭아"), rank = rank())
+        val hits = searchSearchable(posts, parseQuery("@시음 #도수>=40 & #노즈=복숭아"), rank = rank())
         assertEquals(listOf("1"), ids(hits))
     }
 
     @Test
     fun nonNumberOnNumericKeyIsIgnored() {
         val strong = post("1", blocks = listOf(block("a", "시음", percent("도수", "46%"))))
-        assertEquals(listOf("1"), ids(searchPosts(listOf(strong), parseQuery("@시음 #도수=높음"), rank = rank())))
+        assertEquals(listOf("1"), ids(searchSearchable(listOf(strong), parseQuery("@시음 #도수=높음"), rank = rank())))
     }
 
     @Test
     fun tableConditionMatchesPair() {
         val m = post("1", blocks = listOf(block("a", "오브젝트", table("정보", "크기=(M), 무게=(1kg)"))))
-        assertEquals(listOf("1"), ids(searchPosts(listOf(m), parseQuery("#정보=크기=M"), rank = rank())))
-        assertTrue(searchPosts(listOf(m), parseQuery("#정보=크기=L"), rank = rank()).isEmpty())
+        assertEquals(listOf("1"), ids(searchSearchable(listOf(m), parseQuery("#정보=크기=M"), rank = rank())))
+        assertTrue(searchSearchable(listOf(m), parseQuery("#정보=크기=L"), rank = rank()).isEmpty())
     }
 
     @Test
     fun keywordPrefixMatchesWhileTyping() {
         val tasting = post("1", blocks = listOf(block("a", "시음", text("바틀명", "글렌"))))
-        assertEquals(listOf("1"), ids(searchPosts(listOf(tasting), parseQuery("@시"), rank = rank())))
-        assertTrue(searchPosts(listOf(tasting), parseQuery("@음"), rank = rank()).isEmpty())
+        assertEquals(listOf("1"), ids(searchSearchable(listOf(tasting), parseQuery("@시"), rank = rank())))
+        assertTrue(searchSearchable(listOf(tasting), parseQuery("@음"), rank = rank()).isEmpty())
     }
 
     @Test
@@ -318,7 +318,7 @@ class SearchQueryTest {
         assertEquals("@시음 ", dropConditions("@시음 #도수>=40 ", listOf("도수")))
     }
 
-    private fun ids(hits: List<SearchHit>) = hits.map { it.post.id }.sorted()
+    private fun ids(hits: List<SearchableHit>) = hits.map { it.post.id }.sorted()
 
     private fun text(key: String, value: String) = FilledField(FieldForm(key, FieldKind.Text), value)
 

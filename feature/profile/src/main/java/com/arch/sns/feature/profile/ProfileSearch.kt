@@ -45,23 +45,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arch.sns.core.data.PostRead
+import com.arch.sns.core.data.searchPostReads
 import com.arch.sns.core.domain.grammar.Grammar
+import com.arch.sns.core.domain.model.Visibility
 import com.arch.sns.core.model.CuratorForm
 import com.arch.sns.core.model.FieldFilter
 import com.arch.sns.core.model.FieldKind
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Visibility
-import com.arch.sns.core.model.alignFilters
-import com.arch.sns.core.model.parseQuery
-import com.arch.sns.core.model.dropConditions
 import com.arch.sns.core.model.applyFilterToQuery
-import com.arch.sns.core.model.filtersFromConditions
-import com.arch.sns.core.model.parseCondition
-import com.arch.sns.core.model.isNumeric
 import com.arch.sns.core.model.conditionNumber
-import com.arch.sns.core.model.searchPosts
+import com.arch.sns.core.model.dropConditions
+import com.arch.sns.core.model.filtersFromConditions
+import com.arch.sns.core.model.isNumeric
+import com.arch.sns.core.model.parseCondition
+import com.arch.sns.core.model.parseQuery
 
-internal fun topProfileKeywords(posts: List<Post>, limit: Int = 6): List<Pair<String, Int>> =
+internal fun topProfileKeywords(posts: List<PostRead>, limit: Int = 6): List<Pair<String, Int>> =
     posts
         .flatMap { post -> post.blocks.map { it.keyword.trim() } }
         .filter { it.isNotEmpty() }
@@ -72,7 +71,7 @@ internal fun topProfileKeywords(posts: List<Post>, limit: Int = 6): List<Pair<St
         .take(limit)
         .map { it.key to it.value }
 
-internal fun Post.usesKeyword(keyword: String): Boolean =
+internal fun PostRead.usesKeyword(keyword: String): Boolean =
     blocks.any { it.keyword.equals(keyword, ignoreCase = true) }
 
 @Composable
@@ -201,7 +200,7 @@ internal fun InlineProfileSearchField(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "@종류, #키로 찾기",
+                        text = "@분류, #키로 찾기",
                         color = colors.outlineVariant,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -231,7 +230,7 @@ internal fun ProfileSearchSuggestions(
     value: String,
     keywords: List<String>,
     forms: List<CuratorForm>,
-    posts: List<Post>,
+    posts: List<PostRead>,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -299,7 +298,7 @@ internal fun ProfileSearchSuggestions(
  */
 @Composable
 internal fun ProfileSearchResults(
-    posts: List<Post>,
+    posts: List<PostRead>,
     forms: List<CuratorForm>,
     query: String,
     includePrivateAuthorId: String?,
@@ -311,8 +310,8 @@ internal fun ProfileSearchResults(
     val keyword = parsed.keywords.firstOrNull()
     val fields = filtersFromConditions(keyword, forms, parsed.conditions)
     val hits = remember(posts, query, includePrivateAuthorId) {
-        searchPosts(
-            posts = posts,
+        searchPostReads(
+            reads = posts,
             query = parsed,
             includePrivateAuthorId = includePrivateAuthorId,
         )
@@ -350,8 +349,8 @@ internal fun ProfileSearchResults(
             )
             else -> hits.forEach { hit ->
                 SearchHitRow(
-                    post = hit.post,
-                    onOpen = { onOpenPost(hit.post.id, hit.frameIndex) },
+                    post = hit.read,
+                    onOpen = { onOpenPost(hit.read.view.post.id.value, hit.frameIndex) },
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             }
@@ -360,7 +359,7 @@ internal fun ProfileSearchResults(
 }
 
 /** 키의 자료형. `@키워드` 양식에서 먼저, 없으면 다른 양식, 그다음 글의 블록에서 찾는다. */
-internal fun kindOfKey(key: String, keyword: String?, forms: List<CuratorForm>, posts: List<Post>): FieldKind? {
+internal fun kindOfKey(key: String, keyword: String?, forms: List<CuratorForm>, posts: List<PostRead>): FieldKind? {
     val ordered = forms.sortedByDescending { it.keyword.equals(keyword, ignoreCase = true) }
     ordered.forEach { form ->
         form.fields.firstOrNull { it.key.equals(key, ignoreCase = true) }?.let { return it.kind }
@@ -405,7 +404,7 @@ private fun FilterFields(
                         FieldKind.Table -> "키=값"
                         FieldKind.Place -> "동네(예: 성수동)"
                         FieldKind.BlockRef, FieldKind.Parent -> "가리킨 기록 이름"
-                        FieldKind.Date -> "날짜(예: 2025/04)"
+                        FieldKind.Date -> "기간(예: 2025/04)"
                         else -> "포함"
                     }
                     FilterLine(
@@ -466,9 +465,11 @@ private fun FilterLine(
 
 @Composable
 private fun SearchHitRow(
-    post: Post,
+    post: PostRead,
     onOpen: () -> Unit,
 ) {
+    val title = post.view.post.title
+    val body = post.view.post.body
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -482,13 +483,13 @@ private fun SearchHitRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = post.title.ifBlank { "제목 없음" },
+                text = title.ifBlank { "제목 없음" },
                 modifier = Modifier.weight(1f),
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (post.visibility == Visibility.Private) {
+            if (post.view.post.visibility == Visibility.Private) {
                 Text(
                     text = "비공개",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,9 +497,9 @@ private fun SearchHitRow(
                 )
             }
         }
-        if (post.body.isNotBlank()) {
+        if (body.isNotBlank()) {
             Text(
-                text = Grammar.display(post.body),
+                text = Grammar.display(body),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 maxLines = 2,

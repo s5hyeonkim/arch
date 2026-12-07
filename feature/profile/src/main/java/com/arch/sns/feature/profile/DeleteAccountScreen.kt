@@ -18,7 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +42,7 @@ import com.arch.sns.core.data.AuthClient
 import com.arch.sns.core.data.AuthResult
 import com.arch.sns.core.data.MemoryAuthClient
 import com.arch.sns.core.data.DeletionPreview
-import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.data.ObserveProfileReadUseCase
 import com.arch.sns.core.data.SocialGraph
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +66,7 @@ data class DeleteAccountUi(
 
 class DeleteAccountViewModel(
     private val userId: String,
-    observeProfile: ObserveProfileUseCase,
+    observeProfile: ObserveProfileReadUseCase,
     private val account: AccountOps,
     private val auth: AuthClient,
 ) : ViewModel() {
@@ -143,7 +143,7 @@ fun DeleteAccountRoute(
             initializer {
                 DeleteAccountViewModel(
                     userId = graph.currentUserId,
-                    observeProfile = graph.observeProfile,
+                    observeProfile = graph.observeProfileRead,
                     account = graph.account,
                     auth = graph.auth,
                 )
@@ -179,7 +179,7 @@ fun DeleteAccountScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("계정 삭제") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

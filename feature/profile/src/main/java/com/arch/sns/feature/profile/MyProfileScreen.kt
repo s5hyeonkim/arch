@@ -80,8 +80,8 @@ fun MyProfileRoute(
             initializer {
                 MyProfileViewModel(
                     userId = graph.currentUserId,
-                    observeProfile = graph.observeProfile,
-                    observeBookmarks = graph.observeBookmarks,
+                    observeProfileRead = graph.observeProfileRead,
+                    observeBookmarksRead = graph.observeBookmarksRead,
                     blocks = graph.blocks,
                 )
             }
@@ -470,7 +470,7 @@ private fun ArchiveBar(
     onSearchClose: () -> Unit,
     searchKeywords: List<String>,
     forms: List<CuratorForm>,
-    posts: List<com.arch.sns.core.model.Post>,
+    posts: List<com.arch.sns.core.data.PostRead>,
 ) {
     val searching = searchQuery != null
     Column(

@@ -1,6 +1,5 @@
 package com.arch.sns.core.data
 
-import androidx.paging.PagingData
 import com.arch.sns.core.model.AppNotification
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.CuratorCard
@@ -8,22 +7,8 @@ import com.arch.sns.core.model.HotItem
 import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteDraft
 import com.arch.sns.core.domain.rules.Limits
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.User
 import kotlinx.coroutines.flow.Flow
-
-class LoadFeedUseCase(
-    private val repository: SocialRepository,
-) {
-    operator fun invoke(): Flow<PagingData<Post>> = repository.feed()
-}
-
-class ObserveFeedUseCase(
-    private val repository: SocialRepository,
-) {
-    operator fun invoke(): Flow<List<Post>> = repository.observeFeed()
-}
 
 class ObserveFeedReadUseCase(
     private val repository: SocialRepository,
@@ -31,16 +16,10 @@ class ObserveFeedReadUseCase(
     operator fun invoke(): Flow<List<PostRead>> = repository.observeFeedRead()
 }
 
-class ObserveSearchCorpusUseCase(
+class ObserveSearchCorpusReadUseCase(
     private val repository: SocialRepository,
 ) {
-    operator fun invoke(): Flow<List<Post>> = repository.observeSearchCorpus()
-}
-
-class ObservePostUseCase(
-    private val repository: SocialRepository,
-) {
-    operator fun invoke(postId: String): Flow<Post?> = repository.observePost(postId)
+    operator fun invoke(): Flow<List<PostRead>> = repository.observeSearchCorpusRead()
 }
 
 class ObservePostReadUseCase(
@@ -55,16 +34,16 @@ class ObserveCommentsUseCase(
     operator fun invoke(postId: String): Flow<List<Comment>> = repository.observeComments(postId)
 }
 
-class ObserveProfileUseCase(
+class ObserveProfileReadUseCase(
     private val repository: SocialRepository,
 ) {
-    operator fun invoke(userId: String): Flow<Profile?> = repository.observeProfile(userId)
+    operator fun invoke(userId: String): Flow<ProfileRead?> = repository.observeProfileRead(userId)
 }
 
-class ObserveBookmarksUseCase(
+class ObserveBookmarksReadUseCase(
     private val repository: SocialRepository,
 ) {
-    operator fun invoke(): Flow<List<Post>> = repository.observeBookmarks()
+    operator fun invoke(): Flow<List<PostRead>> = repository.observeBookmarksRead()
 }
 
 class ObserveFollowersUseCase(

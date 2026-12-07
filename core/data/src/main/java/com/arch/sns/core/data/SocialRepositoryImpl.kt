@@ -1,14 +1,8 @@
 package com.arch.sns.core.data
 
-import androidx.paging.Pager
-import androidx.paging.PagingConfig
-import androidx.paging.PagingData
-import androidx.paging.PagingSource
-import androidx.paging.PagingState
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.CuratorCard
 import com.arch.sns.core.model.HotItem
-import com.arch.sns.core.model.hotItems
 import com.arch.sns.core.domain.model.Block
 import com.arch.sns.core.domain.model.BlockId
 import com.arch.sns.core.domain.model.Frame
@@ -19,15 +13,12 @@ import com.arch.sns.core.model.DraftFrame
 import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteBlock
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportTargetKind
 import com.arch.sns.core.model.User
 import com.arch.sns.core.model.Visibility
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -36,26 +27,12 @@ class SocialRepositoryImpl(
 ) : SocialRepository {
     override val currentUserId: String = store.currentUserId
 
-    private val feedSources = CopyOnWriteArrayList<PagingSource<Int, Post>>()
-
-    override fun feed(): Flow<PagingData<Post>> = Pager(
-        config = PagingConfig(pageSize = PAGE_SIZE, initialLoadSize = PAGE_SIZE, enablePlaceholders = false),
-    ) {
-        SnapshotPagingSource(loadPosts = { postsNow() }).also(feedSources::add)
-    }.flow
-
-    override fun observeFeed(): Flow<List<Post>> =
-        observeFeedRead().map { list -> list.map { it.asModelPost() } }
-
     override fun observeFeedRead(): Flow<List<PostRead>> =
         store.snapshot().map { snapshot ->
             snapshot.posts
                 .sortedByDescending { it.createdAt }
                 .mapNotNull(snapshot::toPostRead)
         }
-
-    override fun observePost(postId: String): Flow<Post?> =
-        observePostRead(postId).map { it?.asModelPost() }
 
     override fun observePostRead(postId: String): Flow<PostRead?> =
         store.snapshot().map { snapshot ->
@@ -70,10 +47,10 @@ class SocialRepositoryImpl(
                 .mapNotNull(snapshot::toComment)
         }
 
-    override fun observeProfile(userId: String): Flow<Profile?> =
-        store.snapshot().map { snapshot -> snapshot.toProfile(userId) }
+    override fun observeProfileRead(userId: String): Flow<ProfileRead?> =
+        store.snapshot().map { snapshot -> snapshot.toProfileRead(userId) }
 
-    override fun observeBookmarks(): Flow<List<Post>> =
+    override fun observeBookmarksRead(): Flow<List<PostRead>> =
         store.snapshot().map { snapshot ->
             val ids = snapshot.bookmarks
                 .filter { it.first == snapshot.currentUserId }
@@ -82,7 +59,7 @@ class SocialRepositoryImpl(
             snapshot.posts
                 .filter { it.id in ids }
                 .sortedByDescending { it.createdAt }
-                .mapNotNull(snapshot::toPost)
+                .mapNotNull(snapshot::toPostRead)
         }
 
     override fun observeFollowers(userId: String): Flow<List<FollowListEntry>> =
@@ -101,10 +78,10 @@ class SocialRepositoryImpl(
 
     override fun observeHot(): Flow<List<HotItem>> =
         store.snapshot().map { snapshot ->
-            val posts = snapshot.posts
+            val reads = snapshot.posts
                 .sortedByDescending { it.createdAt }
-                .mapNotNull(snapshot::toPost)
-            hotItems(posts)
+                .mapNotNull(snapshot::toPostRead)
+            hotItemsOf(reads)
         }
 
     override fun observeCurators(): Flow<List<CuratorCard>> =
@@ -371,25 +348,6 @@ class SocialRepositoryImpl(
 
     private suspend fun edit(transform: (SocialSnapshot) -> SocialSnapshot) {
         store.update(transform)
-        invalidateFeed()
-    }
-
-    private fun postsNow(): List<Post> {
-        val snapshot = store.current()
-        return snapshot.posts
-            .filter { it.visibility == Visibility.Public }
-            .sortedWith(compareByDescending<StoredPost> { it.rank }.thenByDescending { it.createdAt })
-            .mapNotNull(snapshot::toPost)
-    }
-
-    private fun invalidateFeed() {
-        val current = feedSources.toList()
-        feedSources.clear()
-        current.forEach { it.invalidate() }
-    }
-
-    private companion object {
-        const val PAGE_SIZE = 2
     }
 }
 
@@ -398,8 +356,6 @@ private fun SocialSnapshot.hiddenPost(stored: StoredPost): Boolean {
     if (stored.authorId == currentUserId) return false
     return withheld(ReportTargetKind.Post, stored.id) || withheld(ReportTargetKind.User, stored.authorId)
 }
-
-private fun SocialSnapshot.toPost(stored: StoredPost): Post? = toPostRead(stored)?.asModelPost()
 
 internal fun SocialSnapshot.toPostRead(stored: StoredPost): PostRead? {
     val author = users[stored.authorId] ?: return null
@@ -466,27 +422,6 @@ private fun SocialSnapshot.toComment(stored: StoredComment): Comment? {
     )
 }
 
-private class SnapshotPagingSource(
-    private val loadPosts: () -> List<Post>,
-) : PagingSource<Int, Post>() {
-    override fun getRefreshKey(state: PagingState<Int, Post>): Int? {
-        val anchor = state.anchorPosition ?: return null
-        val page = state.closestPageToPosition(anchor) ?: return null
-        return page.prevKey?.plus(1) ?: page.nextKey?.minus(1)
-    }
-
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Post> {
-        val page = params.key ?: 0
-        val posts = loadPosts()
-        val from = page * params.loadSize
-        val slice = posts.drop(from).take(params.loadSize)
-        return LoadResult.Page(
-            data = slice,
-            prevKey = if (page == 0) null else page - 1,
-            nextKey = if (from + slice.size >= posts.size) null else page + 1,
-        )
-    }
-}
 
 internal fun SocialSnapshot.hides(userId: String): Boolean =
     userId != currentUserId && userId in blockedWith(currentUserId)
@@ -529,7 +464,7 @@ private fun SocialSnapshot.maskBlocks(stored: StoredPost): List<NoteBlock> {
     }
 }
 
-private fun SocialSnapshot.toProfile(userId: String): Profile? {
+private fun SocialSnapshot.toProfileRead(userId: String): ProfileRead? {
     val user = users[userId] ?: return null
     if (user.deleteRequestedAt != null && userId != currentUserId) return null
     if (hides(userId)) return null
@@ -541,9 +476,9 @@ private fun SocialSnapshot.toProfile(userId: String): Profile? {
         userId == currentUserId -> authored
         else -> authored.filter { it.visibility == Visibility.Public }
     }
-    val shown = visible.sortedByDescending { it.createdAt }.mapNotNull(::toPost)
+    val shown = visible.sortedByDescending { it.createdAt }.mapNotNull(::toPostRead)
     val review = userId == currentUserId && withheld(ReportTargetKind.User, userId)
-    return Profile(
+    return ProfileRead(
         user = user,
         isMe = userId == currentUserId,
         following = (currentUserId to userId) in follows,

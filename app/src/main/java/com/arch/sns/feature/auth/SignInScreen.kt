@@ -370,8 +370,8 @@ internal fun LightSystemBars() {
         controller?.isAppearanceLightStatusBars = false
         controller?.isAppearanceLightNavigationBars = false
         onDispose {
-            lightStatus?.let { controller?.isAppearanceLightStatusBars = it }
-            lightNav?.let { controller?.isAppearanceLightNavigationBars = it }
+            lightStatus?.let { controller.isAppearanceLightStatusBars = it }
+            lightNav?.let { controller.isAppearanceLightNavigationBars = it }
         }
     }
 }

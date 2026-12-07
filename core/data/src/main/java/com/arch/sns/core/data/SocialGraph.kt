@@ -29,11 +29,11 @@ class SocialGraph internal constructor(
     val graph: com.arch.sns.core.domain.graph.GraphRepository,
 ) {
     suspend fun needsHandle(): Boolean =
-        observeProfile(currentUserId).first()?.user?.handle.isNullOrBlank()
+        observeProfileRead(currentUserId).first()?.user?.handle.isNullOrBlank()
 
     /** 삭제 유예 중이면 30일 안일 때 복구한다. 기한이 지났으면 오류 코드를 돌려준다. */
     suspend fun restorePendingAccount(): String? {
-        val hidden = observeProfile(currentUserId).first()?.user?.deleteRequestedAt != null
+        val hidden = observeProfileRead(currentUserId).first()?.user?.deleteRequestedAt != null
         if (!hidden) return null
         return when (val result = account.restoreAccount()) {
             AccountResult.Ok -> null
@@ -42,15 +42,12 @@ class SocialGraph internal constructor(
     }
 
     val currentUserId: String = repository.currentUserId
-    val loadFeed = LoadFeedUseCase(repository)
-    val observeFeed = ObserveFeedUseCase(repository)
     val observeFeedRead = ObserveFeedReadUseCase(repository)
-    val observeSearchCorpus = ObserveSearchCorpusUseCase(repository)
-    val observePost = ObservePostUseCase(repository)
+    val observeSearchCorpusRead = ObserveSearchCorpusReadUseCase(repository)
     val observePostRead = ObservePostReadUseCase(repository)
     val observeComments = ObserveCommentsUseCase(repository)
-    val observeProfile = ObserveProfileUseCase(repository)
-    val observeBookmarks = ObserveBookmarksUseCase(repository)
+    val observeProfileRead = ObserveProfileReadUseCase(repository)
+    val observeBookmarksRead = ObserveBookmarksReadUseCase(repository)
     val observeFollowers = ObserveFollowersUseCase(repository)
     val observeFollowing = ObserveFollowingUseCase(repository)
     val observeFollowingIds = ObserveFollowingIdsUseCase(repository)
