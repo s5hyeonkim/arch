@@ -129,6 +129,8 @@ internal fun Orbit(
     shareCredit: ((RecordPath.Group) -> String?)? = null,
     /** 링크로 공개(2026-12-01). null이면 없음. */
     onPublic: ((RecordPath.Group, Boolean, Boolean) -> Unit)? = null,
+    /** 꾹 메뉴 `옮기기`(2026-12-07): 다른 기록(폴더) 고르기. null이면 없음. */
+    onMoveTo: ((RecordPath.Group) -> Unit)? = null,
 ) {
     // 햅틱(2026-11-18): 꾹 누르기 시작, 끌기 끝, 기준 넘음, 확정에 짧게.
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -458,6 +460,18 @@ internal fun Orbit(
                                         Ball(face, ball)
                                     }
                                     Spacer(Modifier.height(6.dp))
+                                    // 분류(확장자, 12-07): 타이틀 위 작은 글자. 정렬(분류순)이 눈에 보이게.
+                                    if (face.keyword.isNotBlank()) {
+                                        Text(
+                                            face.keyword,
+                                            color = GraphColors.keyword(face.keyword),
+                                            fontSize = metaSp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
                                     Text(
                                         orbitTitle(face.title),
                                         color = GraphColors.label,
@@ -568,6 +582,9 @@ internal fun Orbit(
                     ActionDot(GraphIcons.Orbit, "들어가기", Paper.accent, Paper.accentInk) { menu = null; onEnter(ms.group) }
                 }
                 if (canEdit(ms.group.latest)) ActionDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk) { menu = null; onEdit(ms.group) }
+                if (onMoveTo != null && canEdit(ms.group.latest)) {
+                    ActionDot(GraphIcons.Move, "옮기기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onMoveTo(ms.group) }
+                }
                 ActionDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onCopy(ms.group) }
                 if (onPaste != null && canEdit(ms.group.latest)) {
                     ActionDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onPaste(ms.group) }

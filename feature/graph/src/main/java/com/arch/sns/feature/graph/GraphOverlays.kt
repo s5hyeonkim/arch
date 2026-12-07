@@ -12,12 +12,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +60,52 @@ internal fun BoxScope.GraphBoxOverlays(
     cardH: Int,
     context: Context,
 ) {
+        // 폴더 붙이기 물음(12-07): 복사한 기록에 하위가 있으면.
+        val pasteAsk by vm.pasteAsk.collectAsState()
+        pasteAsk?.let { a ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { vm.answerPaste(null) },
+                containerColor = Paper.white,
+                text = { Text("하위 ${a.count}개도 함께 붙여 넣을까요?", color = Paper.ink, fontSize = 15.sp) },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.answerPaste(false) }) { Text("이것만", color = Paper.sub) } },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.answerPaste(true) }) { Text("모두", color = Paper.accentInk, fontWeight = FontWeight.SemiBold) } },
+            )
+        }
+        // 기록 복사 중(12-07): 위 가운데 띠 `기록 복사 중` / 지금 하위의 분류·타이틀과 `3/9` + 진행 막대.
+        val pasteProgress by vm.pasteProgress.collectAsState()
+        pasteProgress?.let { pp ->
+            val done = pp.done
+            val total = pp.total
+            androidx.compose.foundation.layout.Column(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp).width(240.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Paper.white).border(1.dp, Paper.border, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .semantics { contentDescription = "기록 복사 중, ${pp.keyword} ${pp.title}, ${total}개 중 ${done}개" },
+            ) {
+                Text("기록 복사 중", color = Paper.sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pp.keyword.isNotBlank()) {
+                        Text(pp.keyword, color = Paper.sub, fontSize = 11.5.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        pp.title.ifBlank { "제목 없음" }, color = Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                    Text("$done/$total", color = Paper.sub, fontSize = 12.sp)
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { if (total == 0) 0f else done.toFloat() / total },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Paper.accentInk,
+                    trackColor = Paper.line,
+                    drawStopIndicator = {},
+                )
+            }
+        }
         // 받은 공유 초대(2026-11-13): 우주 보기 위쪽 띠(기록이 하나도 없어도 보인다). 여럿이면 하나씩.
         if (atom == null && state.edit == null) {
             state.invites.firstOrNull()?.let { inv ->
@@ -81,10 +131,7 @@ internal fun BoxScope.GraphBoxOverlays(
             ) {
                 ViewButton(if (state.rotating) GraphIcons.Pause else GraphIcons.Play, if (state.rotating) "회전 중지" else "회전 시작", !state.rotating, vm::toggleRotate, showDot = true)
                 ViewButton(GraphIcons.Eye, if (state.hideOthers) "연관 기록 켜기" else "연관 기록 끄기", state.hideOthers, vm::toggleHide)
-                PathMoreMenu(
-                    immersive = state.immersive,
-                    onToggleImmersive = vm::toggleImmersive,
-                )
+                // `⋯` 없앰(12-04): 전체 화면은 상단 바 위로 밀기.
             }
         }
         // 예시 기록 안내(2026-11-10): 처음 들어왔을 때 예시 기록 설명을 먼저, "예시 보기"로 예시를 연다.
@@ -495,7 +542,8 @@ internal fun GraphHostSheets(
             PathCinema(
                 graph = state.graph,
                 frames = frames,
-                title = within?.title ?: "내 기록",
+                // 전체를 볼 때 제목(12-04): `내 기록` 대신 영화 제목처럼 `@아이디의 기록`. 아이디가 없으면 `기록 모음`.
+                title = within?.title ?: state.people[state.myUid]?.handle?.takeIf { it.isNotBlank() }?.let { "@${it}의 기록" } ?: "기록 모음",
                 onClose = vm::closeCinema,
                 hearts = state.cinemaHearts,
                 canHeart = canHeart,

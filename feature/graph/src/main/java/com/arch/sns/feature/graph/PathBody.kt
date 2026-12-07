@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -268,9 +269,24 @@ internal fun PathOrbitBody(
     /** SNS 이미지 카드 크레딧(내 기록일 때, 2026-11-30). */
     author: String = "",
 ) {
+    // 정렬(12-07): 모두 함께 보이고 순서만(직접 정렬·분류별·이름별·최근 변경). 고르는 곳은 도구 줄 정렬 기호.
+    val inside = inst != null && query == null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { OrbitSortPref.load(context); 0 }
+    val sort = if (inside) OrbitSortPref.mode else com.arch.sns.core.domain.graph.OrbitSort.Manual
+    val rev = inside && OrbitSortPref.reverse
+    val keep = remember(items, sort, rev) { sort.order(items, rev) }
+    val manual = sort == com.arch.sns.core.domain.graph.OrbitSort.Manual && !rev
+    val shownItems = remember(items, keep) { keep.map { items[it] } }
+    val shownSlots = if (manual) slots else RecordPath.slots(shownItems)
+    // 옮기기(12-07): 꾹 메뉴 → 옮길 곳(폴더) 고르기 → 그 아래로.
+    var moving by remember { androidx.compose.runtime.mutableStateOf<RecordPath.Group?>(null) }
+    moving?.let { mv ->
+        MovePickerDialog(graph, mv, state::canEdit, onPick = { dest -> moving = null; actions.nestUnder(mv, dest) }, onDismiss = { moving = null })
+    }
     Orbit(
-        slots = slots,
-        key = "${inst?.id}|$query",
+        slots = shownSlots,
+        key = "${inst?.id}|$query|${sort.name}|$rev",
         width = width,
         radius = spec.radius.dp,
         step = spec.step,
@@ -308,10 +324,11 @@ internal fun PathOrbitBody(
         onSettings = { g -> actions.openFields(g.latest.id) },
         onMenuOpen = actions.menuOpen,
         canEdit = state::canEdit,
-        onMove = if (orderKey == null) null else ({ from, to -> actions.moveChild(orderKey, items, from, to) }),
+        // 끌어 옮기기는 직접 정렬일 때만(정렬한 순서는 저장할 순서가 아님). 하위로 넣기는 보이는 자리로.
+        onMove = if (orderKey == null || !manual) null else ({ from, to -> actions.moveChild(orderKey, items, from, to) }),
         onNest = if (orderKey == null) null else ({ from, into ->
-            val child = items.getOrNull(from)
-            val under = items.getOrNull(into)
+            val child = shownItems.getOrNull(from)
+            val under = shownItems.getOrNull(into)
             when {
                 child == null || under == null -> Unit
                 !state.canEdit(child.latest) -> actions.showToast("편집 권한이 없어요")
@@ -325,6 +342,7 @@ internal fun PathOrbitBody(
         graph = graph,
         shareCredit = { g -> if (g.latest.mine) author else null },
         onPublic = { g, on, ch -> actions.setPublicLink(g.latest.id, on, ch) },
+        onMoveTo = if (query == null) ({ g -> moving = g }) else null,
     )
 }
 
