@@ -1,5 +1,9 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.arch.sns.core.domain.graph.CinemaHearts
 import com.arch.sns.core.domain.graph.RecordCinema
 import com.arch.sns.core.ui.RemoteImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -57,6 +62,8 @@ private val Cream = Color(0xFFF4E9C8)
 /** 위 검은 띠(시네마스코프)와 아래 자막 칸 높이. 사진은 그 사이. */
 private val LetterTop = 64.dp
 private val CaptionH = 150.dp
+
+/** 미리 받아 둘 사진 수(2026-12-04). */
 
 private enum class CinemaPhase { Play, Credits, Map, Ranking, End }
 
@@ -111,8 +118,25 @@ internal fun PathCinema(
         while (i >= 0 && scenes[i] !is RecordCinema.Scene.Photo) i--
         if (i >= 0) sceneIdx = i
     }
-    LaunchedEffect(sceneIdx, paused, phase) {
+    // 준비(12-07): 사진을 **모두** 받을 때까지 "영상을 준비 중이에요"와 진행 막대. 시간 제한 없음
+    // (끊으면 받던 사진이 빠졌다). 못 받은 사진(없는 파일)도 한 장으로 센다. 받는 건 4장씩 동시에.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var ready by remember { mutableStateOf(startScene > 0) }
+    val first = remember(frames) { frames.map { it.photo }.distinct() }
+    var loaded by remember(frames) { mutableIntStateOf(0) }
+    LaunchedEffect(frames) {
+        if (ready) return@LaunchedEffect
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        kotlinx.coroutines.coroutineScope {
+            first.map { p -> async { gate.acquire(); try { com.arch.sns.core.ui.prefetchRemoteImage(context, p) } finally { gate.release() }; loaded++ } }.forEach { it.await() }
+        }
+        // 막대가 끝까지 차는 걸 보여 준 뒤 시작(12-07).
+        delay(650)
+        ready = true
+    }
+    LaunchedEffect(sceneIdx, paused, phase, ready) {
         if (paused || phase != CinemaPhase.Play) return@LaunchedEffect
+        if (!ready && scenes[sceneIdx] is RecordCinema.Scene.Opening) return@LaunchedEffect
         val dur = durations[sceneIdx]
         val left = ((1f - progress.value) * dur).toInt().coerceAtLeast(1)
         progress.animateTo(1f, androidx.compose.animation.core.tween(left, easing = androidx.compose.animation.core.LinearEasing))
@@ -155,8 +179,9 @@ internal fun PathCinema(
                 .fillMaxSize()
                 .background(Color.Black)
                 .semantics { contentDescription = "시네마" }
-                .pointerInput(scenes.size, sceneIdx, phase) {
-                    if (phase != CinemaPhase.Play) return@pointerInput
+                .pointerInput(scenes.size, sceneIdx, phase, ready) {
+                    // 준비 중에는 넘기기·멈춤 없음(12-07): 눌러 둔 멈춤이 시작을 막았다.
+                    if (phase != CinemaPhase.Play || !ready) return@pointerInput
                     var acc = 0f
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -171,13 +196,14 @@ internal fun PathCinema(
                     )
                 }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    if (phase == CinemaPhase.Play) { paused = !paused; flashPause = paused; flashId++ }
+                    if (phase == CinemaPhase.Play && ready) { paused = !paused; flashPause = paused; flashId++ }
                 },
         ) {
-            when (scene) {
-                is RecordCinema.Scene.Opening -> OpeningCard(scene)
-                is RecordCinema.Scene.Chapter -> ChapterCard(scene)
-                is RecordCinema.Scene.Photo -> PhotoScene(frame, zone)
+            when {
+                !ready -> PreparingCard(loaded, first.size)
+                scene is RecordCinema.Scene.Opening -> OpeningCard(scene)
+                scene is RecordCinema.Scene.Chapter -> ChapterCard(scene)
+                scene is RecordCinema.Scene.Photo -> PhotoScene(frame, zone)
             }
             // 하트 쏘기(공유 멤버): 버튼이 숨어 있어도 왼쪽 아래에서 솟는다.
             val count = heart?.count ?: 0
@@ -284,7 +310,7 @@ internal fun PathCinema(
             val replay: () -> Unit = { sceneIdx = 0; paused = false; phase = CinemaPhase.Play }
             when (phase) {
                 CinemaPhase.Play -> Unit
-                CinemaPhase.Credits -> CinemaCredits(title, credits, writerName) {
+                CinemaPhase.Credits -> CinemaCredits(credits, writerName) {
                     phase = when {
                         credits.pins.isNotEmpty() -> CinemaPhase.Map
                         canHeart -> CinemaPhase.Ranking
@@ -304,6 +330,31 @@ internal fun PathCinema(
                 )
             }
         }
+    }
+}
+
+/** 준비 화면(12-07): 검은 바탕 가운데 한 줄과 진행 막대(받은 사진 / 받을 사진). */
+@Composable
+private fun PreparingCard(done: Int, total: Int) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (total == 0) 1f else done.toFloat() / total,
+        androidx.compose.animation.core.tween(300),
+        label = "prep",
+    )
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 64.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("영상을 준비 중이에요", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+        Spacer(Modifier.height(14.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { shown },
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+            color = Cream,
+            trackColor = Color.White.copy(alpha = 0.15f),
+            drawStopIndicator = {},
+        )
     }
 }
 
@@ -368,6 +419,8 @@ private fun PhotoScene(frame: RecordCinema.Frame, zone: ZoneId) {
                     path = photo,
                     contentDescription = frame.title,
                     contentScale = ContentScale.Fit,
+                    // 바탕 없이(12-04): 받는 동안 흰 바탕 대신 검은 화면.
+                    bare = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -422,52 +475,100 @@ private fun SegmentBars(n: Int, current: Int, part: Float) {
 }
 
 /**
- * 엔딩 크레딧: 아래에서 위로 천천히. 타이틀, `기록자`와 이름들, `기록` 목록.
+ * 엔딩 크레딧(2026-12-04, 영화 크레딧 모양): 아래에서 위로 같은 빠르기로.
+ * (12-04 제목·기간 뺌) `기록자`와 이름들 / `기록`은 두 칸(왼쪽 날짜, 오른쪽 타이틀, 가운데 기준선) / `장소` / 끝에 arch 표시와 해.
+ * 끊김 줄이기: 화면 새로 그릴 때마다 지난 시간으로 위치를 셈(초당 일정 거리), 위치는 정수 픽셀로. 높이를 잰 뒤에만 시작.
  * 누르면 건너뜀. 다 올라가면 [onDone].
  */
 @Composable
-private fun CinemaCredits(title: String, c: RecordCinema.Credits, writerName: (String) -> String, onDone: () -> Unit) {
+private fun CinemaCredits(c: RecordCinema.Credits, writerName: (String) -> String, onDone: () -> Unit) {
+    // 12-07: 누르고 있으면 빠르게(5배), 짧게 누르면 넘기기. 움직임은 픽셀 반올림 없이(반올림하면 1·2px씩 번갈아 끊겨 보였다).
+    var fast by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() },
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val up = withTimeoutOrNull(250) { waitForUpOrCancellation() }
+                    if (up != null) { up.consume(); onDone(); return@awaitEachGesture }
+                    fast = true
+                    waitForUpOrCancellation()
+                    fast = false
+                    down.consume()
+                }
+            },
     ) {
         val screen = constraints.maxHeight.toFloat()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val speed = with(density) { 42.dp.toPx() } // 초당
         var contentH by remember { mutableIntStateOf(0) }
-        val y = remember { androidx.compose.animation.core.Animatable(screen) }
-        LaunchedEffect(contentH) {
-            if (contentH == 0) return@LaunchedEffect
-            val dist = screen + contentH
-            val ms = (6_000 + (c.records.size + c.writers.size) * 400).coerceAtMost(20_000)
-            y.animateTo(-contentH.toFloat(), androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
-            if (dist > 0) onDone()
+        var offset by remember { mutableFloatStateOf(screen) }
+        val zone = remember { ZoneId.systemDefault() }
+        val started = contentH > 0
+        LaunchedEffect(started) {
+            if (!started) return@LaunchedEffect
+            var last = androidx.compose.runtime.withFrameNanos { it }
+            while (offset > -contentH) {
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                offset -= (now - last) / 1_000_000_000f * speed * (if (fast) 5f else 1f)
+                last = now
+            }
+            onDone()
         }
+        val cream = Cream
+        val dim = Color.White.copy(alpha = 0.55f)
+        val body = Color.White.copy(alpha = 0.9f)
         Column(
             // 화면보다 긴 크레딧도 다 재도록(안 그러면 화면 높이에서 잘림).
-            Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true).padding(horizontal = 32.dp)
-                .graphicsLayer { translationY = y.value }
-                .onSizeChanged { contentH = it.height }
+            Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true).padding(horizontal = 28.dp)
+                .graphicsLayer { translationY = offset }
+                .onSizeChanged { if (contentH == 0) contentH = it.height }
                 .semantics { contentDescription = "엔딩 크레딧" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, color = Cream, fontSize = 26.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.height(36.dp))
             // 2026-12-01: `기록자`만(사람 수·기록 수 없이 이름만, 많이 쓴 사람부터).
             CreditLabel("기록자")
             c.writers.forEach { (uid, _) ->
-                Text(writerName(uid), color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, modifier = Modifier.padding(vertical = 4.dp))
+                Text(writerName(uid), color = body, fontSize = 17.sp, fontFamily = com.arch.sns.core.designsystem.SerifFamily, modifier = Modifier.padding(vertical = 5.dp))
             }
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(48.dp))
             CreditLabel("기록")
-            c.records.forEach {
-                Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 4.dp))
+            val rows = c.entries.ifEmpty { c.records.map { 0L to it } }
+            rows.forEach { (at, name) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                    Text(
+                        if (at > 0) creditDay(at, zone) else "", color = dim, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f).padding(end = 14.dp, top = 2.dp),
+                    )
+                    Text(name, color = body, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                }
             }
+            if (c.places.isNotEmpty()) {
+                Spacer(Modifier.height(48.dp))
+                CreditLabel("장소")
+                c.places.forEach {
+                    Text(it, color = body, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 4.dp))
+                }
+            }
+            Spacer(Modifier.height(72.dp))
+            // 끝 표시: arch 워드마크(상단 바와 같은 그림, designsystem 에셋 logo_arch.svg).
+            com.arch.sns.core.designsystem.AssetIcon("logo_arch.svg", 47.dp, 22.dp, contentDescription = "arch", tint = cream)
+            val year = (if (c.to > 0) java.time.Instant.ofEpochMilli(c.to).atZone(zone).year else java.time.Year.now(zone).value)
+            Spacer(Modifier.height(8.dp))
+            Text("$year", color = dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
         }
     }
 }
 
+/** 크레딧 왼쪽 칸 날짜 `11.20`. */
+private fun creditDay(at: Long, zone: ZoneId): String {
+    val d = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    return "%02d.%02d".format(d.monthValue, d.dayOfMonth)
+}
+
 @Composable
 private fun CreditLabel(text: String) {
-    Text(text, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 8.dp))
+    Text(text, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 12.dp))
 }
 
 /** 마지막 장면: 나온 장소들 순번 핀 지도(장소 보기와 같은 지도), 아래 [다시 보기]·[닫기]. */

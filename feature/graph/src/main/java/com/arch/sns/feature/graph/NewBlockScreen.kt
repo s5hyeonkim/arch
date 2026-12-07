@@ -73,8 +73,8 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
     // 카메라 홀·상태바 뒤까지 종이색(2026-11-17).
     LightPageHost(color = Paper.bg, ime = true) {
     Column(Modifier.fillMaxSize()) {
-        // 상단 바: 왼쪽 ←, 가운데 제목, 오른쪽 발행
-        Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp)) {
+        // 상단 바: 왼쪽 ←, 가운데 제목, 오른쪽 발행. 오른쪽 여백은 앱 공통 16dp(12-07, 편집·종이 상단 바와 같게).
+        Box(Modifier.fillMaxWidth().height(60.dp).padding(start = 8.dp, end = 16.dp)) {
             Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Icon(GraphIcons.Back, contentDescription = "뒤로", tint = Paper.ink, modifier = Modifier.size(20.dp))
             }

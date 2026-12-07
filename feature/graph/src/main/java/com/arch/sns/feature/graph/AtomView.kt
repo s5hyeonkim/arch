@@ -276,9 +276,10 @@ fun AtomView(
             },
         ) {
             com.arch.sns.core.ui.RemoteImage(
-                com.arch.sns.core.domain.graph.GraphWire.thumbOf(cover).takeIf { cover.startsWith("users/") } ?: cover,
+                cover,
                 Modifier.matchParentSize().clip(androidx.compose.foundation.shape.CircleShape),
                 contentDescription = "${atom.core.title} 대표 사진",
+                thumb = true,
             )
         }
     }

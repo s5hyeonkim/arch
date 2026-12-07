@@ -232,9 +232,10 @@ internal fun FieldRow(
                     Icon(GraphIcons.Link, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp))
                 }
             } else {
-                Box(Modifier.width(84.dp)) {
+                // 이름 칸은 글자 폭만큼(12-07): 이름과 자료형 사이를 6dp로. 너무 짧거나 길면 52~84dp로 자름(빈 칸은 예시 `저자`가 들어가는 폭).
+                Box(Modifier.widthIn(min = 52.dp, max = 84.dp).width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
                     Input(
-                        r.key, "예: 저자",
+                        r.key, "저자",
                         { typed ->
                             // `키: 값`을 치면 나누고 값 칸으로(2026-11-10).
                             val (row, split) = typedKey(r, typed, graph, d.keyword, otherKeys(d, i))
@@ -427,13 +428,14 @@ internal fun LinkRow(i: Int, r: EditRow, state: RecordFormState, vm: RecordForm)
 }
 
 internal fun valueHint(kind: String) = when (kind) {
-    "items" -> "예: 사과, 배"
-    "number" -> "예: 320"
-    "percent" -> "예: 40"
-    "url" -> "예: https://…"
-    "money" -> "예: 18000"
-    "date" -> "예: 2025/04/03~04/05"
-    else -> "예: 헤르만 헤세"
+    // 짧게(12-07): `예:` 없이 값만. 칸이 좁아도 한 줄에 들어가게.
+    "items" -> "사과, 배"
+    "number" -> "320"
+    "percent" -> "40"
+    "url" -> "https://"
+    "money" -> "18000"
+    "date" -> "2025/04/03"
+    else -> "헤세"
 }
 
 @Composable

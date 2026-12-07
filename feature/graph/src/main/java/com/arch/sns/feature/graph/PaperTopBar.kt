@@ -63,7 +63,7 @@ internal fun PaperTopBar(
         Box(Modifier.fillMaxWidth().shadow(sh).background(lerp(Paper.white, tint, if (dark) 0.12f else 0.10f))) {
             Column(
                 Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxWidth()
-                    .padding(start = 18.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
             ) {
                 Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -89,7 +89,7 @@ internal fun PaperTopBar(
         if (below != null) {
             Column(
                 Modifier.align(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth()
-                    .padding(start = 18.dp, end = 14.dp, top = 6.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp),
             ) { below() }
         }
     }

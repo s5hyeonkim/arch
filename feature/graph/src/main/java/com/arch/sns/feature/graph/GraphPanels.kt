@@ -251,7 +251,8 @@ internal fun EditorContent(
     actions: EditActions,
 ) {
     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-        Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp)) {
+        // 오른쪽 `저장` 여백 16dp(12-07, 새 기록 `발행`·종이 상단 바와 같게). 왼쪽 `취소` 글자도 16dp에서 시작.
+        Box(Modifier.fillMaxWidth().height(48.dp).padding(start = 6.dp, end = 16.dp)) {
             Text(
                 "취소",
                 color = Paper.sub,
