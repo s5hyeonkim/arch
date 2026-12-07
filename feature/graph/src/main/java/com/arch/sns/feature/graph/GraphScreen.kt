@@ -26,14 +26,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -665,7 +660,7 @@ fun GraphScreen(
                     pasteRecord = vm::pasteRecord,
                     pasteRecordAt = { p, at -> vm.pasteRecordAt(p, at) },
                 )
-                if (dualDetail && sheetBlock != null) {
+                if (dualDetail) {
                     Row(Modifier.fillMaxSize()) {
                         PathView(
                             state = state,
@@ -751,13 +746,7 @@ fun GraphScreen(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.weight(1f))
-                ViewModeButton(
-                    mode = PathMode.Atlas,
-                    onPick = vm::setPathView,
-                    showMap = true,
-                    showTable = true,
-                )
-                Spacer(Modifier.width(4.dp))
+                // 회전 다음 보기 전환이 맨 오른쪽(12-04). `⋯` 없앰: 전체 화면은 상단 바 위로 밀기.
                 ViewButton(
                     if (state.rotating) GraphIcons.Pause else GraphIcons.Play,
                     if (state.rotating) "회전 중지" else "회전 시작",
@@ -766,11 +755,11 @@ fun GraphScreen(
                     showDot = false,
                 )
                 Spacer(Modifier.width(4.dp))
-                PathMoreMenu(
-                    immersive = state.immersive,
-                    onToggleImmersive = vm::toggleImmersive,
-                    // 36dp 칸 안 점(폭 약 3.5dp)이 가운데라 칸 오른쪽에서 점까지 약 16dp. 4dp 내밀어 점 오른쪽 = 화면 끝 12dp.
-                    modifier = Modifier.offset(x = 4.dp),
+                ViewModeButton(
+                    mode = PathMode.Atlas,
+                    onPick = vm::setPathView,
+                    showMap = true,
+                    showTable = true,
                 )
             }
             MapSearch(

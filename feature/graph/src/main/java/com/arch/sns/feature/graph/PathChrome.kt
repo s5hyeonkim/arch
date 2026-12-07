@@ -5,7 +5,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +15,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,27 +65,20 @@ internal fun BoxScope.PathHomeChrome(
             )
         }
     }
-    // 보기 전환(지도 포함). 전체 화면은 `⋯`(2026-11-24).
+    // 보기 전환(지도 포함). 시네마 오른쪽, 맨 끝(12-04). `⋯`는 없앰: 전체 화면은 상단 바를 위로 밀기.
     Row(
         Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = spec.chromePad.dp)
             .onSizeChanged { toolsW = it.width },
         horizontalArrangement = Arrangement.spacedBy(PathSizing.Vert.TOOL_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 스킨·샵은 향후 업데이트(2026-11-23).
-        // 스킨 고르기는 `⋮` 안 `스킨 설정`(2026-11-30).
+        // 스킨·샵은 향후 업데이트(2026-11-23). 스킨 고르기는 앱 설정(12-04).
         if (GraphFeatures.skinShop) ShopButton(actions.openShop)
-        ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
         val showCinema = remember(graph, state.pathCur) {
             com.arch.sns.core.domain.graph.RecordCinema.playlist(graph, state.pathInstBlock).isNotEmpty()
         }
         if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
-        PathMoreMenu(
-            immersive = state.immersive,
-            onToggleImmersive = actions.toggleImmersive,
-            skin = if (GraphFeatures.skins) state.uiSkin.id else null,
-            onSkin = actions.setSkin,
-        )
+        ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
     }
 }
 
@@ -105,8 +96,9 @@ internal fun PathNavChrome(
     mode: PathMode,
     showMap: Boolean = false,
     showTable: Boolean = true,
-    immersive: Boolean = false,
-    skin: com.arch.sns.core.domain.graph.UiSkin = com.arch.sns.core.domain.graph.UiSkin.Default,
+    // `⋯`를 없애며(12-04) 안 쓰게 됨. 부르는 쪽(PathView)은 다른 작업 중이라 자리만 남긴다.
+    @Suppress("UNUSED_PARAMETER") immersive: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") skin: com.arch.sns.core.domain.graph.UiSkin = com.arch.sns.core.domain.graph.UiSkin.Default,
     onNewRecord: (String?, String?) -> Unit,
     actions: PathActions,
 ) {
@@ -152,25 +144,24 @@ internal fun PathNavChrome(
                 mode = mode,
                 showMap = showMap,
                 showTable = showTable,
-                immersive = immersive,
-                skin = skin,
-                onSkin = actions.setSkin,
                 onShop = actions.openShop,
                 onBolt = { inst?.let { onNewRecord(it.id, null) } },
                 onView = actions.setView,
                 onCinema = actions.openCinema,
                 showCinema = showCinema,
-                onToggleImmersive = actions.toggleImmersive,
                 onStats = { id, scope -> actions.openStats(id, scope) },
                 showStats = inst != null && query == null && com.arch.sns.core.domain.graph.stats.PathStats.worthOpening(graph, inst),
                 childrenEmpty = inst?.let { com.arch.sns.core.domain.graph.stats.PathStats.descendants(graph, it).isEmpty() } == true,
-                compact = !wide,
+                showSort = mode == PathMode.Orbit && inst != null && query == null,
             )
         }
     }
 }
 
-/** 길 찾기 도구: 빠른 기록·보기·통계. 지도는 보기 드롭, 전체 화면은 `⋯`(2026-11-24). */
+/**
+ * 길 찾기 도구(12-04): 빠른 기록, 시네마, 통계, 보기 전환(맨 오른쪽). `⋯`는 없앰.
+ * 전체 화면은 상단 바를 위로 밀기, 스킨은 앱 설정.
+ */
 @Composable
 internal fun PathToolButtons(
     inst: GraphBlock?,
@@ -178,87 +169,29 @@ internal fun PathToolButtons(
     mode: PathMode,
     showMap: Boolean = false,
     showTable: Boolean = true,
-    immersive: Boolean = false,
-    skin: com.arch.sns.core.domain.graph.UiSkin = com.arch.sns.core.domain.graph.UiSkin.Default,
-    onSkin: (com.arch.sns.core.domain.graph.UiSkinId) -> Unit = {},
     onShop: () -> Unit = {},
     onBolt: () -> Unit,
     onView: (PathMode) -> Unit,
     onCinema: () -> Unit = {},
     showCinema: Boolean = false,
-    onToggleImmersive: () -> Unit = {},
     onStats: (String, StatsScope) -> Unit,
     showStats: Boolean = true,
     childrenEmpty: Boolean,
-    /** 폰(2026-11-18·24): 시네마·통계·전체 화면은 `⋯`. 보기·번개만 밖에. */
-    compact: Boolean = false,
+    /** 궤도 정렬 기호(12-07): 궤도, 기록 안에서만. */
+    showSort: Boolean = false,
 ) {
-    // 궤도(다이어리 한 쪽 포함)는 구슬·테이프 옆 번개 배지로 옮김(2026-11-30). 표·타임라인·달력·장소는 구슬이 없어 도구 줄에 그대로.
+    // 궤도(다이어리 한 쪽 포함)는 구슬·테이프 옆 번개 배지로 옮김(2026-11-30). 표·타임라인·달력·장소는 구슬이 없어 도구 줄에.
     if (inst != null && query == null && mode != PathMode.Orbit) {
         BoltButton("같은 기록 바로 추가", onClick = onBolt)
     }
     if (GraphFeatures.skinShop) ShopButton(onShop)
-    ViewModeButton(mode, onView, showMap = showMap, showTable = showTable)
-    if (compact) {
-        PathMoreMenu(
-            immersive = immersive,
-            onToggleImmersive = onToggleImmersive,
-            cinema = showCinema,
-            onCinema = onCinema,
-            stats = showStats && inst != null && query == null,
-            onStats = { inst?.let { onStats(it.id, if (childrenEmpty) StatsScope.Same else StatsScope.Children) } },
-            skin = if (GraphFeatures.skins) skin.id else null,
-            onSkin = onSkin,
-        )
-        return
-    }
     if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = onCinema)
     if (showStats && inst != null && query == null) {
         IconButton(GraphIcons.Chart, "통계") {
             onStats(inst.id, if (childrenEmpty) StatsScope.Same else StatsScope.Children)
         }
     }
-    PathMoreMenu(
-        immersive = immersive,
-        onToggleImmersive = onToggleImmersive,
-        skin = if (GraphFeatures.skins) skin.id else null,
-        onSkin = onSkin,
-    )
+    if (showSort) OrbitSortButton()
+    ViewModeButton(mode, onView, showMap = showMap, showTable = showTable)
 }
 
-/** `⋯` 메뉴: 전체 화면(+ 시네마·통계는 좁은 줄, 2026-11-24). */
-@Composable
-internal fun PathMoreMenu(
-    immersive: Boolean,
-    onToggleImmersive: () -> Unit,
-    cinema: Boolean = false,
-    onCinema: () -> Unit = {},
-    stats: Boolean = false,
-    onStats: () -> Unit = {},
-    /** 있으면 `스킨 설정`(2026-11-30): 누르면 미리보기가 있는 고르기 창. */
-    skin: com.arch.sns.core.domain.graph.UiSkinId? = null,
-    onSkin: (com.arch.sns.core.domain.graph.UiSkinId) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    var more by remember { mutableStateOf(false) }
-    var skinOpen by remember { mutableStateOf(false) }
-    if (skinOpen && skin != null) SkinPickerDialog(skin, onSkin) { skinOpen = false }
-    Box(modifier) {
-        IconButton(GraphIcons.More, "더 보기") { more = true }
-        // 보기 고르기와 같은 알약 펼치기(2026-11-24). 오른쪽 끝은 ⋮ 버튼 칸 오른쪽 끝에 맞춤(2026-11-30, 예전엔 점에 맞춰 16dp 안쪽).
-        PillFan(
-            open = more,
-            onDismiss = { more = false },
-            endInset = 0.dp,
-            compact = true,
-            // 기호만(2026-12-01): 글자 없이.
-            iconOnly = true,
-            items = buildList {
-                add(FanItem(if (immersive) "상단 바 보이기" else "전체 화면", if (immersive) GraphIcons.Shrink else GraphIcons.Fit, on = false, onClick = onToggleImmersive))
-                if (cinema) add(FanItem("시네마", GraphIcons.Play, on = false, onClick = onCinema))
-                if (stats) add(FanItem("통계", GraphIcons.Chart, on = false, onClick = onStats))
-                if (skin != null) add(FanItem("스킨 설정", GraphIcons.Palette, on = false, onClick = { skinOpen = true }))
-            },
-        )
-    }
-}

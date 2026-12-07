@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -129,14 +130,14 @@ private fun PlaceEditor(row: EditRow, onRow: (EditRow) -> Unit, onFocus: () -> U
     Column {
         SmallInput(
             row.text,
-            "예: 경복궁",
+            "경복궁",
             { onRow(row.copy(text = it, place = row.place?.takeIf { p -> p["name"] == it })) },
             { focused = true; onFocus() },
             KeyboardType.Text,
             onBlur = { focused = false },
         )
         if (picked) {
-            Text(listOfNotNull(row.place?.get("address") as? String, "확인된 장소").joinToString("  "), color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(listOfNotNull(row.place.get("address") as? String, "확인된 장소").joinToString("  "), color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
         // 최근 장소: 고르면 검색 없이 확인된 장소로.
         if (focused && !picked) recent.forEach { s ->
@@ -198,8 +199,9 @@ private fun SmallInput(
             .onFocusChanged { if (it.isFocused) onFocus() else onBlur() }
             .padding(horizontal = 8.dp, vertical = 8.dp),
         decorationBox = { inner ->
-            Box {
-                if (value.isEmpty()) Text(hint, color = Paper.faint, fontSize = 12.sp)
+            // 칸 높이 통일(12-07): 항목 칸(Input)과 같게 위아래 8dp + 글줄 20dp. 예시도 입력과 같은 크기(14sp).
+            Box(Modifier.defaultMinSize(minHeight = 20.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(hint, color = Paper.faint, fontSize = 14.sp, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 inner()
             }
         },
@@ -225,10 +227,10 @@ internal fun DateTypingField(value: String, onChange: (String) -> Unit, onFocus:
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth().clip(shape).background(Paper.white).border(1.dp, Paper.border, shape)
             .onFocusChanged { if (it.isFocused) onFocus() }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         decorationBox = { inner ->
-            Box {
-                if (value.isEmpty()) Text("예: 2025/04/03", color = Paper.faint, fontSize = 13.sp)
+            Box(Modifier.defaultMinSize(minHeight = 20.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text("2025/04/03", color = Paper.faint, fontSize = 13.sp, maxLines = 1, softWrap = false)
                 inner()
             }
         },

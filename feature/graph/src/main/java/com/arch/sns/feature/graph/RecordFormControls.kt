@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -268,8 +269,10 @@ internal fun Input(
         .onFocusChanged { if (focused && !it.isFocused) onFocusLost(); focused = it.isFocused; if (it.isFocused) onFocus() }
         .padding(horizontal = if (showBox) 10.dp else if (boxed) 2.dp else 4.dp, vertical = 8.dp)
     val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-        Box {
-            if (value.isEmpty()) Text(hint, style = style.copy(color = Paper.faint, fontWeight = FontWeight.Normal, fontSize = if (hintSize == androidx.compose.ui.unit.TextUnit.Unspecified) style.fontSize else hintSize))
+        // 칸 높이 통일(12-07): 위아래 8dp + 글줄 20dp(가운데) = 36dp. 예시와 입력 글자가 같은 자리, 13·14sp 칸이 같은 높이.
+        Box(Modifier.defaultMinSize(minHeight = 20.dp), contentAlignment = Alignment.CenterStart) {
+            // 예시는 한 줄(12-07): 길면 …로 잘라 칸이 두 줄로 무너지지 않게(지난번 값을 예시로 쓸 때 특히).
+            if (value.isEmpty()) Text(hint, style = style.copy(color = Paper.faint, fontWeight = FontWeight.Normal, fontSize = if (hintSize == androidx.compose.ui.unit.TextUnit.Unspecified) style.fontSize else hintSize), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             inner()
         }
     }

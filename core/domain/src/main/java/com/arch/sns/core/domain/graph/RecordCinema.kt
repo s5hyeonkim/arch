@@ -35,6 +35,13 @@ object RecordCinema {
         val writers: List<Pair<String, Int>>,
         val records: List<String>,
         val pins: List<Pair<Double, Double>>,
+        /** 영화 크레딧처럼 두 칸(2026-12-04): 기록마다 처음 나온 시각과 타이틀, 나온 순서. */
+        val entries: List<Pair<Long, String>> = emptyList(),
+        /** 나온 장소 이름(나온 순서, 같은 이름 한 번). */
+        val places: List<String> = emptyList(),
+        /** 기간: 처음과 마지막 장면 시각. */
+        val from: Long = 0,
+        val to: Long = 0,
     )
 
     const val OPENING_MS = 2_500L
@@ -113,8 +120,17 @@ object RecordCinema {
         val writers = blocks.groupingBy { it.ownerId }.eachCount().entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .map { it.key to it.value }
-        val pins = blocks.mapNotNull { b -> PlaceAreas.spotOf(RecordPath.groupOf(graph, b))?.lngLat }.distinct().take(10)
-        return Credits(writers, blocks.map { it.title }, pins)
+        val spots = blocks.mapNotNull { b -> PlaceAreas.spotOf(RecordPath.groupOf(graph, b)) }
+        val pins = spots.mapNotNull { it.lngLat }.distinct().take(10)
+        val firstAt = frames.groupBy { it.blockId }.mapValues { (_, fs) -> fs.minOf { it.at } }
+        val entries = blocks.map { (firstAt[it.id] ?: 0L) to it.title }
+        val places = spots.map { it.place }.distinct()
+        val times = frames.map { it.at }.filter { it > 0 }
+        return Credits(
+            writers, blocks.map { it.title }, pins,
+            entries = entries, places = places,
+            from = times.minOrNull() ?: 0, to = times.maxOrNull() ?: 0,
+        )
     }
 
     /** 캠코더 오버레이: `26.11.23  19:12`. */

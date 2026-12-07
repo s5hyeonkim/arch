@@ -68,6 +68,9 @@ class RecordCinemaTest {
         // 크레딧: 기록 순서, 핀.
         val cr = RecordCinema.credits(g, frames)
         assertEquals(listOf("첫날", "둘째 날"), cr.records)
+        assertEquals(listOf("첫날", "둘째 날"), cr.entries.map { it.second })
+        assertEquals(frames.minOf { it.at }, cr.from)
+        assertEquals(frames.maxOf { it.at }, cr.to)
         assertEquals(listOf(135.79 to 35.02), cr.pins)
         assertEquals(listOf("" to 2), cr.writers)
     }
