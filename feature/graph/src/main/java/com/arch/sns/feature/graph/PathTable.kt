@@ -256,7 +256,7 @@ internal fun PathTable(
         } else if (selfOpen && tableFull) {
             // 이 기록 표 전체보기: 회차 하나면 세로, 여럿이면 가로(2026-11-19).
             Box(Modifier.fillMaxWidth().weight(1f, fill = true).verticalScroll(rememberScrollState())) {
-                val self = selfSheet!!
+                val self = selfSheet
                 if (self.rows.size <= 1) {
                     SelfTable(self, onLink, canEdit, onSaveCell, onExpand = { onTableFull(false) }, full = true)
                 } else {
@@ -268,6 +268,8 @@ internal fun PathTable(
             }
         } else {
             val shown = sheet ?: kids.firstOrNull() ?: all.first()
+            // 선택 칸 필터 칩(12-07): 표 바로 위, 단일·다중 선택 칸마다 한 줄.
+            if (!shown.self) TableFilterBar(shown, ops)
             OneTable(
                 shown, onItem, onAddRow, onAddColumn, toggle, onLink, canEdit, onSaveCell, onSaveDraft,
                 Modifier.fillMaxWidth().weight(1f, fill = true),
