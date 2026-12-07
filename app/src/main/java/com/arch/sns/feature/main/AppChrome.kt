@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -67,6 +66,10 @@ fun AppTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
+            // 워드마크 정중앙(12-04): 왼쪽 칸을 오른쪽 칸과 같은 폭으로. 오른쪽이 버튼 둘이면 88dp.
+            // (Row의 SpaceBetween은 자식 사이를 똑같이 나눠서, 빈칸을 따로 끼우면 워드마크가 한쪽으로 밀렸다.)
+            val rightTwo = onSettings != null || (onFeed == null && onGraph != null)
+            Box(Modifier.width(if (rightTwo) 88.dp else 44.dp), contentAlignment = Alignment.CenterStart) {
             // 만들기(2026-11-16): 채우지 않고 글자색 테두리 둥근 네모 안에 +(깔끔하게).
             ChromeButton(onClick = onCompose, description = composeLabel) {
                 Box(
@@ -82,8 +85,7 @@ fun AppTopBar(
                     }
                 }
             }
-            // 오른쪽이 버튼 둘(종 + 톱니)이면 왼쪽도 같은 폭을 채워 워드마크가 화면 가운데에 오게(12-03).
-            if (onSettings != null) Spacer(Modifier.width(44.dp))
+            }
             // arch 워드마크(명조 arc + 아치 모양 h, 2026-11-05). 글자색으로 칠해 어두운 테마에서도 보이게.
             Image(
                 painter = painterResource(R.drawable.logo_arch),

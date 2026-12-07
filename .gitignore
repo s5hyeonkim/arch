@@ -34,3 +34,6 @@ functions/.env*
 build.log
 # 테스트용 사진
 design/test-photos/
+
+# 출시 서명 정보(2026-12-03)
+keystore.properties

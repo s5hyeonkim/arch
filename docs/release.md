@@ -14,7 +14,7 @@
 | [x] | **이용약관** (12-03 `hosting/terms/` 초안, 가입 동의·공개 페이지에 링크. 법률 검토 전) | 앱·웹 어디에도 없음. 가입 동의는 개인정보처리방침만 | 약관 페이지(`hosting/terms/`): 금지 콘텐츠, 신고·조치(가림·정지), 공유 묶음·링크 공개의 책임, 저작권, 서비스 변경·중단, 면책. 가입 동의에 약관 추가, 설정·공개 페이지에 링크. Play 사용자 생성 콘텐츠 정책에도 필요 |
 | [x] | **개인정보처리방침 고치기** (12-03 개정, 시행 12-10. 법률 검토 전) | 11-12판. 그 뒤 생긴 것이 빠짐, "연결 화면·통계는 본인만"과도 어긋남 | 더할 것: 공유 묶음(멤버가 봄), **링크 공개**(링크를 받은 누구나, 장소·사진·본문 포함, 하위 포함 선택), 시네마 하트, 앱 오류 보고(기기 모델·안드로이드 버전·앱 버전·오류 내용), 웹 신고(IP를 해시로), **Google Maps Platform**(외국 장소 검색어·정적 지도, 국외 이전 항목에 추가), 카카오 정적 지도(좌표). 바뀐 날짜와 시행일 |
 | [ ] | **배포** | 함수·호스팅·규칙 모두 운영 반영 전일 수 있음 | `firebase deploy --only functions,hosting,firestore:rules,storage --project prod` 뒤 본문·기간·순번 지도·신고·링크 공개·오류 보고를 운영에서 확인 |
-| [ ] | **릴리스 빌드** | 서명 없음, R8 꺼짐, `allowBackup=true`, 아이콘 하나 | 업로드 키(저장소 밖 보관)와 Play 앱 서명, R8 켜고 규칙 더한 뒤 릴리스로 전 기능 점검, 백업 끄거나 규칙 지정, 적응형 아이콘·스플래시, `-Parch.backend=firebase`로 `bundleRelease` |
+| [~] | **릴리스 빌드** | 12-03: R8·리소스 줄이기 켬, 서명 설정(keystore.properties), allowBackup 끔과 백업 제외 규칙, 적응형 아이콘, 출시 빌드는 firebase만 | 남음: 업로드 키 만들기(사용자), 출시 빌드로 전 기능 점검, Play 앱 서명 |
 
 ### 0-2. Play Console
 
@@ -123,11 +123,12 @@
 | --- | --- | --- | --- |
 | [ ] | 저장소 선택 | 개발은 `arch.backend=emulator` | 배포 빌드는 `-Parch.backend=firebase` |
 | [ ] | 카카오 키 | local 모드만 앱에 들어감 | 배포 빌드에 `kakao.restKey`가 없는지 확인(firebase 모드면 빈 값) |
-| [ ] | 서명 | 없음 | 업로드 키 만들기, Play 앱 서명 사용. 키스토어는 저장소 밖에 보관 |
-| [ ] | 축소 | `isMinifyEnabled = false` (11-30 그대로) | R8 켜고 `proguard-rules.pro`에 Firebase·직렬화 규칙, 배포 빌드로 전 기능 점검 |
+| [~] | 서명 | 12-03 `signingConfigs.upload`가 저장소 맨 위 `keystore.properties`(git 제외)를 읽음 | 업로드 키 만들기(keytool), 키 파일·비밀번호는 저장소 밖 두 곳에 보관, Play 앱 서명 사용 |
+| [ ] | 서명 지문 | 12-04 Google 로그인은 Credential Manager라 서명 지문이 Firebase에 등록돼야 함 | Firebase 콘솔 > 프로젝트 설정 > 내 앱(com.arch.sns)에 디버그 키, 업로드 키, (Play에 처음 올린 뒤) Play 앱 서명 키의 SHA-1·SHA-256 추가. Authentication > 로그인 방법에서 Google 켜짐 확인 |
+| [~] | 축소 | 12-03 `isMinifyEnabled`·`isShrinkResources` 켬. 규칙: 줄 번호, 앱 enum 이름 유지(저장·전송에 씀), 디버그 App Check 경고 무시 | 출시 빌드로 전 기능 점검(가입, 기록, 공유, 알림, 시네마, 링크 공개, 오류 보고). Play에 mapping.txt 올리기 |
 | [ ] | 버전 | `versionCode 1`, `versionName "1.0"` | 올릴 때마다 versionCode 증가 |
-| [ ] | `allowBackup` | `true` (11-30 그대로) | 로그인 토큰·로컬 DB가 백업되지 않게 끄거나 백업 규칙 지정 |
-| [ ] | 앱 이름·아이콘 | 이름 미정, 아이콘은 drawable 하나 | 이름 정하기, 적응형 아이콘(mipmap)·스플래시 |
+| [x] | `allowBackup` | 12-03 `false`, `fullBackupContent=false`, `data_extraction_rules.xml`로 클라우드 백업·기기 옮기기 모두 제외 | |
+| [~] | 앱 이름·아이콘 | 12-03 적응형 아이콘(mipmap-anydpi-v26: 종이색 바탕, 워드마크 0.86배, 테마 아이콘용 한 색), Play용 512px `docs/store/play-icon-512.png` | 앱 이름 확정, 스플래시 점검 |
 | [ ] | 형식 | | `./gradlew bundleRelease`로 AAB |
 | [ ] | 오류 수집 | 없음 | Crashlytics(선택) |
 
