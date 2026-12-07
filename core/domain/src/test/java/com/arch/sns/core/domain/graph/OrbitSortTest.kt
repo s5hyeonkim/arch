@@ -16,4 +16,8 @@ class OrbitSortTest {
         assertEquals("↑", OrbitSort.Name.arrow(false)); assertEquals("↓", OrbitSort.Name.arrow(true))
         assertEquals("↓", OrbitSort.Recent.arrow(false))
     }
+
+    @Test fun menuHasNoManual() {
+        assertEquals(listOf(OrbitSort.Kind, OrbitSort.Name, OrbitSort.Recent), OrbitSort.choices)
+    }
 }
