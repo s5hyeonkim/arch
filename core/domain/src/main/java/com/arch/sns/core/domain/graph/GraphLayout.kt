@@ -75,10 +75,8 @@ class GraphLayout(
             val circ = sizes.sumOf { (2 * it + gap).toDouble() }.toFloat()
             var ringR = 0f
             // 핵이 있으면(2026-11-10) 가운데는 핵이고 구름은 모두 그 둘레를 돈다.
-            val coreR = if (g.core != null) shellGap * 1.6f else 0f
-            if (g.core != null && sizes.isNotEmpty()) {
-                ringR = max(circ / (2 * PI.toFloat()), coreR + sizes.max() + gap)
-            } else if (sizes.size > 1) {
+            // 핵이 있는 은하는 위에서 궤도 배치로 빠지므로, 여기 오는 은하에는 핵이 없다.
+            if (sizes.size > 1) {
                 ringR = max(circ / (2 * PI.toFloat()), sizes[0] + sizes[1] + gap)
                 if (!g.isField) ringR *= 0.62f
             }
@@ -89,8 +87,8 @@ class GraphLayout(
                 val angle = if (circ > 0f) 2 * PI.toFloat() * (acc + r) / circ else 0f
                 acc += 2 * r + gap
                 // 핵이 없으면 은하에서 가장 큰 구름이 가운데(들판은 모두 둘레에).
-                val center = g.core == null && !g.isField && ci == 0 && sizes.size > 1
-                places += CloudPlace(g.index, c.keyword, if (center || (g.core == null && sizes.size == 1)) 0f else ringR, if (center) 0f else angle, r, c.shells.size)
+                val center = !g.isField && ci == 0 && sizes.size > 1
+                places += CloudPlace(g.index, c.keyword, if (center || sizes.size == 1) 0f else ringR, if (center) 0f else angle, r, c.shells.size)
                 c.shells.forEachIndexed { si, shell ->
                     val n = si + 1
                     shell.forEachIndexed { k, b ->
@@ -101,11 +99,6 @@ class GraphLayout(
                     val h = (b.id.hashCode() and 0x7fffffff) % 1000 / 1000f
                     blockOut[b.id] = BlockPlace(b.id, g.index, ci, Bohr.MAX_SHELLS + 1, 2 * PI.toFloat() * h + k * 0.37f, shellGap * (Bohr.MAX_SHELLS + 1 + h * 1.5f))
                 }
-            }
-            g.core?.let { core ->
-                // 핵은 맨 뒤의 작은 구름 하나(가운데, 껍질 없음).
-                blockOut[core.id] = BlockPlace(core.id, g.index, places.size, 1, 0f, 0f, core = true)
-                places += CloudPlace(g.index, core.keyword, 0f, 0f, coreR, 0)
             }
             cloudOut += places
             radii += (places.maxOfOrNull { it.ringRadius + it.radius } ?: 40f) + 14f

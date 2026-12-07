@@ -270,7 +270,7 @@ internal class GraphEditSession(
                 } else st.pending,
             )
         }
-        val shownTitle = if (renamed && d.keyword.trim() == orig?.keyword) title else orig?.title ?: title
+        val shownTitle = if (renamed && d.keyword.trim() == orig.keyword) title else orig?.title ?: title
         fun attempt() {
         if (!d.isNew) preview(d.blockId, shownTitle, fields)
         ServerTasks.run {
@@ -287,7 +287,7 @@ internal class GraphEditSession(
             }
             var result = if (d.isNew) {
                 repo.create(d.blockId, d.keyword.trim(), title, fields, photos = d.photoPaths)
-            } else if ((renamed || moveAll) && orig != null) {
+            } else if (orig != null && (renamed || moveAll)) {
                 var r = repo.republish(d.blockId, orig.title, fields, d.photoPaths.takeIf { it != d.initialPhotos })
                 if (r is GraphWriteResult.Ok && moveAll) r = repo.moveSame(d.blockId, oldParent)
                 if (r is GraphWriteResult.Ok && renamed) r = repo.rename(d.blockId, d.keyword.trim(), title, all = renameAll)

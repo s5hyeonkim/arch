@@ -1,6 +1,5 @@
 package com.arch.sns.feature.graph
 
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -47,7 +45,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -55,30 +52,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.min
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
-import com.arch.sns.core.domain.graph.GraphWire
 import com.arch.sns.core.domain.graph.RecordPath
-import com.arch.sns.core.ui.RemoteImage
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** 날짜: `11월 14일`, 올해가 아니면 `’25 10월 26일`. */
 internal fun pathDate(millis: Long, today: LocalDate = LocalDate.now()): String {
@@ -181,7 +168,7 @@ internal fun CrumbDateDrop(
                                 .background(if (allSelected) Paper.accent else Color.Transparent)
                                 .clickable {
                                     open = false
-                                    if (!allSelected) onPickAll!!()
+                                    if (!allSelected) onPickAll()
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                                 .semantics { contentDescription = "회차 전체" },

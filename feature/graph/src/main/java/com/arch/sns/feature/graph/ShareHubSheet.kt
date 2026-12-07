@@ -140,7 +140,7 @@ private fun PublicLinkBox(block: com.arch.sns.core.domain.graph.GraphBlock, onPu
     androidx.compose.runtime.LaunchedEffect(wantOn) { if (wantOn != null) { kotlinx.coroutines.delay(8_000); wantOn = null } }
     val on = wantOn ?: serverOn
     val busy = wantOn != null && wantOn != serverOn
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copyText = rememberCopyText()
     val context = androidx.compose.ui.platform.LocalContext.current
     var copied by remember(block.publicToken) { mutableStateOf(false) }
     Column(
@@ -193,7 +193,7 @@ private fun PublicLinkBox(block: com.arch.sns.core.domain.graph.GraphBlock, onPu
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Paper.chip)
-                        .clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); copied = true }
+                        .clickable { copyText(url); copied = true }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(if (copied) "복사했어요" else "링크 복사", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
