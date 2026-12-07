@@ -4,7 +4,7 @@
 
 ## 저장소 선택
 
-`arch.backend` Gradle 속성으로 앱이 쓰는 저장소를 고른다. `~/.gradle/gradle.properties`(내 컴퓨터에만)나 실행할 때 `-Parch.backend=...`로 넣는다.
+`arch.backend`로 앱이 쓰는 저장소를 고른다. 저장소 맨 위 `local.properties`(git에 안 올라감, 기기마다)에 `arch.backend=emulator`처럼 적는다. 실행할 때 `-Parch.backend=...`를 주면 그게 먼저다. 읽는 순서: `-P` > `local.properties` > `~/.gradle/gradle.properties` > `memory`. 저장소의 `gradle.properties`에는 두지 않는다(12-07).
 
 | 값 | 쓰는 곳 | 필요한 것 |
 | --- | --- | --- |

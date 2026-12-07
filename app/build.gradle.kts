@@ -7,11 +7,23 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// 저장소 선택(12-07): -Parch.backend=… > local.properties > ~/.gradle/gradle.properties > memory. core/network와 같은 순서.
+val archBackend: String = run {
+    val local = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    providers.gradleProperty("arch.backend").orNull?.takeIf { gradle.startParameter.projectProperties.containsKey("arch.backend") }
+        ?: local.getProperty("arch.backend")?.trim()
+        ?: providers.gradleProperty("arch.backend").orNull
+        ?: "memory"
+}
+
 // google-services.json이 있을 때만 적용한다. 없으면 이 플러그인이 빌드를 막기 때문.
 // 실제 서버(arch.backend=firebase)인데 파일이 없으면 서버 없이 조용히 돌지 않게 빌드를 멈춘다(2026-11-12).
 // memory·local·emulator는 이 파일 없이 돈다.
 val hasGoogleServices = file("google-services.json").exists()
-if (providers.gradleProperty("arch.backend").orNull == "firebase" && !hasGoogleServices) {
+if (archBackend == "firebase" && !hasGoogleServices) {
     throw GradleException(
         "arch.backend=firebase 인데 app/google-services.json 이 없습니다. " +
             "Firebase 콘솔 > 프로젝트 설정 > 내 앱(com.arch.sns)에서 받아 app/ 에 넣어 주세요."
@@ -28,7 +40,6 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val archBackend = providers.gradleProperty("arch.backend").orNull ?: "memory"
 
 android {
     namespace = "com.arch.sns"
@@ -79,7 +90,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val backend = archBackend
     doFirst {
         if (backend != "firebase") {
-            throw GradleException("출시 빌드는 arch.backend=firebase 여야 합니다. 지금: $backend (gradle.properties)")
+            throw GradleException("출시 빌드는 arch.backend=firebase 여야 합니다. 지금: $backend (local.properties 또는 -Parch.backend=firebase)")
         }
     }
 }
