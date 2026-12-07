@@ -89,7 +89,25 @@ data class FieldFilter(
         }
 }
 
-data class SearchHit(val post: Post, val frameIndex: Int)
+/**
+ * 검색·핫 매칭용 투영.
+ * data PostRead가 여기로 모인다. UI 카드는 히트의 원본(PostRead)을 쓴다.
+ */
+data class SearchablePost(
+    val id: String,
+    val authorId: String,
+    val title: String,
+    val body: String,
+    val visibility: Visibility,
+    val createdAt: Instant,
+    val likeCount: Int,
+    val commentCount: Int,
+    val bookmarkedByMe: Boolean,
+    val frames: List<NoteFrame>,
+    val blocks: List<NoteBlock>,
+)
+
+data class SearchableHit(val post: SearchablePost, val frameIndex: Int)
 
 /** 지금 뜨는 글 한 줄. 표지는 첫 장의 사진이거나 블록의 키워드와 타이틀. */
 data class HotCover(
@@ -193,56 +211,67 @@ private fun FieldForm.toFilter() = FieldFilter(
     typeLabel = typeLabel,
 )
 
-fun searchPosts(
-    posts: List<Post>,
+/** [SearchablePost] 목록에서 검색. PostRead 경로가 여기를 부른다. */
+fun searchSearchable(
+    posts: List<SearchablePost>,
     query: ParsedQuery,
     filters: List<FieldFilter> = emptyList(),
     rank: SearchRank = SearchRank(),
     includePrivateAuthorId: String? = null,
     authorId: String? = null,
-): List<SearchHit> {
+): List<SearchableHit> {
     val onePerson = authorId != null && query.isEmpty && filters.none { it.active }
     if (query.isEmpty && filters.none { it.active } && !onePerson) return emptyList()
     return posts
         .mapNotNull { post ->
-            if (authorId != null && post.author.id != authorId) return@mapNotNull null
+            if (authorId != null && post.authorId != authorId) return@mapNotNull null
             if (onePerson) {
                 if (!postVisible(post, includePrivateAuthorId)) return@mapNotNull null
-                SearchHit(post, 0)
+                SearchableHit(post, 0)
             } else {
                 matchPost(post, query, filters, includePrivateAuthorId)
             }
         }
         .sortedWith(
-            compareByDescending<SearchHit> { rankingScore(it.post, rank) }
+            compareByDescending<SearchableHit> { rankingScore(it.post, rank) }
                 .thenByDescending { it.post.createdAt },
         )
 }
 
 /** 최근 7일 공개 글을 반응 점수 순으로. 보는 사람과 상관없이 같은 순서. */
-fun hotPosts(posts: List<Post>, now: Instant = Instant.now(), limit: Int = 20): List<SearchHit> {
+fun hotSearchable(
+    posts: List<SearchablePost>,
+    now: Instant = Instant.now(),
+    limit: Int = 20,
+): List<SearchableHit> {
     val cutoff = now.minus(7, ChronoUnit.DAYS)
     return posts
         .filter { it.visibility == Visibility.Public && !it.createdAt.isBefore(cutoff) }
-        .sortedWith(compareByDescending<Post> { reactionOf(it) }.thenByDescending { it.createdAt })
+        .sortedWith(compareByDescending<SearchablePost> { reactionOf(it) }.thenByDescending { it.createdAt })
         .take(limit)
-        .map { SearchHit(it, 0) }
+        .map { SearchableHit(it, 0) }
 }
 
-fun hotItems(posts: List<Post>, now: Instant = Instant.now(), limit: Int = 20): List<HotItem> =
-    hotPosts(posts, now, limit).map { hit ->
+/** [SearchablePost]에서 지금 뜨는 줄. 작성자 표시 이름은 [authorNames]로 붙인다. */
+fun hotItemsFromSearchable(
+    posts: List<SearchablePost>,
+    authorNames: Map<String, String>,
+    now: Instant = Instant.now(),
+    limit: Int = 20,
+): List<HotItem> =
+    hotSearchable(posts, now, limit).map { hit ->
         val post = hit.post
         HotItem(
             postId = post.id,
-            authorId = post.author.id,
-            authorName = post.author.displayName,
+            authorId = post.authorId,
+            authorName = authorNames[post.authorId].orEmpty(),
             title = post.title.ifBlank { post.body.lineSequence().firstOrNull().orEmpty() },
             cover = hotCover(post),
             reactionScore = reactionOf(post),
         )
     }
 
-private fun hotCover(post: Post): HotCover? {
+private fun hotCover(post: SearchablePost): HotCover? {
     val frame = post.frames.firstOrNull() ?: return null
     val block = frame.blockId?.let { id -> post.blocks.find { it.id == id } }
     if (block != null) return HotCover(keyword = block.keyword, title = block.title)
@@ -252,8 +281,8 @@ private fun hotCover(post: Post): HotCover? {
 }
 
 /** 팔로우 2, 신선도, 반응 ln(1+담기×3+댓글×2+좋아요), 키워드 겹침 최대 2. */
-fun rankingScore(post: Post, rank: SearchRank): Double {
-    val follow = if (post.author.id in rank.followingIds) 2.0 else 0.0
+fun rankingScore(post: SearchablePost, rank: SearchRank): Double {
+    val follow = if (post.authorId in rank.followingIds) 2.0 else 0.0
     val elapsedHours = Duration.between(post.createdAt, rank.now).toMinutes().coerceAtLeast(0) / 60.0
     val fresh = 2.0 * 3.0.pow(-elapsedHours / 36.0)
     val reaction = reactionOf(post)
@@ -265,21 +294,21 @@ fun rankingScore(post: Post, rank: SearchRank): Double {
     return follow + fresh + reaction + overlap
 }
 
-private fun reactionOf(post: Post): Double {
+private fun reactionOf(post: SearchablePost): Double {
     val bookmarks = if (post.bookmarkedByMe) 1 else 0
     return ln(1.0 + bookmarks * 3 + post.commentCount * 2 + post.likeCount)
 }
 
-private fun postVisible(post: Post, includePrivateAuthorId: String?): Boolean =
+private fun postVisible(post: SearchablePost, includePrivateAuthorId: String?): Boolean =
     post.visibility == Visibility.Public ||
-        (includePrivateAuthorId != null && post.author.id == includePrivateAuthorId)
+        (includePrivateAuthorId != null && post.authorId == includePrivateAuthorId)
 
 private fun matchPost(
-    post: Post,
+    post: SearchablePost,
     query: ParsedQuery,
     filters: List<FieldFilter>,
     includePrivateAuthorId: String?,
-): SearchHit? {
+): SearchableHit? {
     if (!postVisible(post, includePrivateAuthorId)) return null
     val framed = post.framedBlocks()
     if (query.keywords.any { keyword -> framed.none { (_, block) -> keywordMatches(block.keyword, keyword) } }) {
@@ -305,7 +334,7 @@ private fun matchPost(
         pool.isNotEmpty() -> pool.first().first
         else -> 0
     }
-    return SearchHit(post, frame)
+    return SearchableHit(post, frame)
 }
 
 /**
@@ -369,7 +398,7 @@ private fun dropConditionTokens(query: String, keys: List<String>): List<String>
     }
 
 /** 장에 올라간 블록만. frames가 비어 있으면 blocks를 장으로 본다. */
-internal fun Post.framedBlocks(): List<Pair<Int, NoteBlock>> {
+internal fun SearchablePost.framedBlocks(): List<Pair<Int, NoteBlock>> {
     val line = frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }
     return line.mapIndexedNotNull { index, frame ->
         val block = frame.blockId?.let { id -> blocks.find { it.id == id } }
@@ -378,7 +407,7 @@ internal fun Post.framedBlocks(): List<Pair<Int, NoteBlock>> {
     }
 }
 
-private fun Post.containsWord(word: String, framed: List<Pair<Int, NoteBlock>>): Boolean {
+private fun SearchablePost.containsWord(word: String, framed: List<Pair<Int, NoteBlock>>): Boolean {
     if (title.contains(word, ignoreCase = true) || body.contains(word, ignoreCase = true)) return true
     return framed.any { (_, block) -> block.containsWord(word) }
 }

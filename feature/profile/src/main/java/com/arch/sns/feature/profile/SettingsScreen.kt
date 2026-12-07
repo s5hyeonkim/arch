@@ -18,7 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,7 +40,7 @@ fun SettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("설정") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -58,7 +58,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            SettingsRow("내 기록", "기록 양식: 종류·칸 구성", onOpenTemplates)
+            SettingsRow("내 기록", "기록 양식: 분류·칸 구성", onOpenTemplates)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             SettingsRow("차단 목록", "차단한 사람과 해제", onOpenBlocked)
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))

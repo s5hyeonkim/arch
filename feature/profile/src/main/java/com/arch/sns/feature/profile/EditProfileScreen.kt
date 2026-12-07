@@ -24,7 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +48,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.arch.sns.core.data.AccountOps
 import com.arch.sns.core.data.AuthClient
 import com.arch.sns.core.data.AccountResult
-import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.data.ObserveProfileReadUseCase
 import com.arch.sns.core.data.SocialGraph
 import com.arch.sns.core.designsystem.UserAvatar
 import com.arch.sns.core.model.ProfileRules
@@ -74,7 +74,7 @@ data class EditProfileUi(
 
 class EditProfileViewModel(
     private val userId: String,
-    private val observeProfile: ObserveProfileUseCase,
+    private val observeProfile: ObserveProfileReadUseCase,
     private val account: AccountOps,
     private val auth: AuthClient,
     private val firstTime: Boolean,
@@ -157,7 +157,7 @@ fun EditProfileRoute(
             initializer {
                 EditProfileViewModel(
                     userId = graph.currentUserId,
-                    observeProfile = graph.observeProfile,
+                    observeProfile = graph.observeProfileRead,
                     account = graph.account,
                     auth = graph.auth,
                     firstTime = firstTime,
@@ -206,7 +206,7 @@ fun EditProfileScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

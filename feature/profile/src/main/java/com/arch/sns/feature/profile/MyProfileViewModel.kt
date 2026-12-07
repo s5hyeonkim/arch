@@ -2,12 +2,13 @@ package com.arch.sns.feature.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.arch.sns.core.data.ObserveBookmarksUseCase
-import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.data.ObserveBookmarksReadUseCase
+import com.arch.sns.core.data.ObserveProfileReadUseCase
+import com.arch.sns.core.data.PostRead
+import com.arch.sns.core.data.ProfileRead
+import com.arch.sns.core.data.toNoteFrames
 import com.arch.sns.core.domain.composer.BlockLookup
 import com.arch.sns.core.domain.composer.BlockSummary
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Profile
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -49,7 +50,7 @@ data class MyProfileUi(
     val followingCount: Int,
     val tastes: List<ProfileTaste>,
     val filters: List<ProfileFilter>,
-    val writtenPosts: List<Post>,
+    val writtenPosts: List<PostRead>,
     val posts: List<ArchiveCardModel>,
     val blocks: List<ArchiveCardModel>,
     val saved: List<ArchiveCardModel>,
@@ -87,13 +88,14 @@ sealed interface MyProfileUiState {
 
 class MyProfileViewModel(
     userId: String,
-    observeProfile: ObserveProfileUseCase,
-    observeBookmarks: ObserveBookmarksUseCase,
+    observeProfileRead: ObserveProfileReadUseCase,
+    observeBookmarksRead: ObserveBookmarksReadUseCase,
     private val blocks: BlockLookup,
 ) : ViewModel() {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<MyProfileUiState> = combine(
-        observeProfile(userId),
-        observeBookmarks(),
+        observeProfileRead(userId),
+        observeBookmarksRead(),
     ) { profile, bookmarks -> profile to bookmarks }
         .mapLatest { (profile, bookmarks) ->
             if (profile == null) {
@@ -110,10 +112,10 @@ class MyProfileViewModel(
 private val monthDay: DateTimeFormatter =
     DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
 
-private fun Profile.toUi(blocks: List<BlockSummary>, bookmarks: List<Post>): MyProfileUi {
-    val postCards = posts.mapIndexed { index, post -> post.toCard(index, saved = post.bookmarkedByMe) }
+private fun ProfileRead.toUi(blocks: List<BlockSummary>, bookmarks: List<PostRead>): MyProfileUi {
+    val postCards = posts.mapIndexed { index, read -> read.toCard(index, saved = read.view.bookmarkedByMe) }
     val blockCards = blocks.mapIndexed { index, block -> block.toCard(index) }
-    val savedCards = bookmarks.mapIndexed { index, post -> post.toCard(index, saved = true) }
+    val savedCards = bookmarks.mapIndexed { index, read -> read.toCard(index, saved = true) }
     val tagCounts = posts
         .flatMap { it.tags + it.blocks.map { block -> block.keyword } }
         .groupingBy { it }
@@ -151,31 +153,29 @@ private fun Profile.toUi(blocks: List<BlockSummary>, bookmarks: List<Post>): MyP
     )
 }
 
-private fun Post.toCard(index: Int, saved: Boolean): ArchiveCardModel {
-    // 장 순서대로 첫 번째 볼 수 있는 블록
+private fun PostRead.toCard(index: Int, saved: Boolean): ArchiveCardModel {
+    val frames = view.post.frames.toNoteFrames()
     val cover = frames.mapNotNull { f -> f.blockId?.let { id -> blocks.find { it.id == id } } }
         .plus(blocks).firstOrNull { !it.unavailable }
     val badge = tags.firstOrNull() ?: blocks.firstOrNull()?.keyword ?: "글"
     return ArchiveCardModel(
-        id = id,
-        // 제목이 없으면 비워 두고, 타일은 그 자리에 본문을 보인다(2026-11-06).
-        title = title,
-        subtitle = com.arch.sns.core.domain.grammar.Grammar.display(body).trim().take(80)
+        id = view.post.id.value,
+        title = view.post.title,
+        subtitle = com.arch.sns.core.domain.grammar.Grammar.display(view.post.body).trim().take(80)
             .ifBlank { cover?.title.orEmpty() },
-        date = createdAt.atZone(ZoneId.systemDefault()).format(monthDay),
+        date = view.post.publishedAt.atZone(ZoneId.systemDefault()).format(monthDay),
         badge = badge,
         tone = listOf("blue", "rose", "stone", "field")[index % 4],
-        // 예시 사진을 임의로 붙이지 않는다(2026-11-05). 글에 올린 첫 사진만 쓴다.
         photoKey = frames.firstOrNull { !it.photoKey.isNullOrBlank() }?.photoKey,
         blockKeyword = cover?.keyword,
         blockTitle = cover?.title,
         archiveNo = cover?.archiveNo,
         keywords = (tags + blocks.map { it.keyword }).distinct(),
-        liked = likedByMe,
+        liked = view.likedByMe,
         saved = saved,
         isBlock = false,
-        likeCount = likeCount,
-        saveCount = bookmarkCount,
+        likeCount = view.likeCount,
+        saveCount = view.bookmarkCount,
     )
 }
 

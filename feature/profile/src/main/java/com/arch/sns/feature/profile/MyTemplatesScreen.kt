@@ -36,7 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,7 +79,7 @@ fun MyTemplatesScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("내 기록") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -210,25 +210,18 @@ private data class DraftKey(
                 FieldForm(name, kind)
             FieldKind.Score -> FieldForm(name, kind, scoreMax = scoreMax.toIntOrNull()?.coerceAtLeast(1) ?: 5)
             FieldKind.Currency -> FieldForm(name, kind, unit = unit)
-            FieldKind.Table -> FieldForm(
-                name,
-                kind,
-                rows = rows.toIntOrNull()?.coerceAtLeast(1) ?: 2,
-                cols = cols.toIntOrNull()?.coerceAtLeast(1) ?: 4,
-                tableKeys = tableKeys.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-            )
+            // 테이블 폐기(2026-11-18): 텍스트로 저장.
+            FieldKind.Table -> FieldForm(name, FieldKind.Text)
         }
     }
 
     companion object {
         fun from(form: FieldForm) = DraftKey(
             key = form.key,
-            kind = form.kind,
+            // 테이블 폐기: 양식에서도 텍스트로.
+            kind = if (form.kind == FieldKind.Table) FieldKind.Text else form.kind,
             scoreMax = (form.scoreMax ?: 5).toString(),
             unit = form.unit ?: "원",
-            rows = (form.rows ?: 2).toString(),
-            cols = (form.cols ?: 4).toString(),
-            tableKeys = form.tableKeys.joinToString(", "),
         )
     }
 }
@@ -240,10 +233,9 @@ private val FormKinds = listOf(
     FieldKind.Number to "숫자",
     FieldKind.Score to "점수",
     FieldKind.Currency to "통화",
-    FieldKind.Table to "테이블",
     FieldKind.Link to "URL",
     FieldKind.Place to "장소",
-    FieldKind.Date to "날짜",
+    FieldKind.Date to "기간",
     FieldKind.BlockRef to "기록",
     FieldKind.Parent to "상위",
 )
@@ -277,7 +269,7 @@ private fun EditTemplatePage(
         containerColor = colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("기록 양식") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -325,13 +317,13 @@ private fun EditTemplatePage(
                         cursorBrush = SolidColor(colors.onSurface),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
-                            if (keyword.isEmpty()) Text("종류", color = colors.outlineVariant, fontSize = 18.sp)
+                            if (keyword.isEmpty()) Text("분류", color = colors.outlineVariant, fontSize = 18.sp)
                             inner()
                         },
                     )
                 }
                 if (renameConflict) {
-                    Text("이미 있는 종류예요", color = colors.error, fontSize = 12.sp)
+                    Text("이미 있는 분류예요", color = colors.error, fontSize = 12.sp)
                 }
                 HorizontalDivider(color = colors.surfaceContainerHigh)
                 rows.forEachIndexed { index, row ->
@@ -360,7 +352,7 @@ private fun EditTemplatePage(
                 )
             }
             Text(
-                text = "양식은 키와 자료형만 기억합니다. 이 종류로 새 기록을 열면 이 칸들이 채워집니다.",
+                text = "양식은 키와 자료형만 기억합니다. 이 분류로 새 기록을 열면 이 칸들이 채워집니다.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -465,30 +457,6 @@ private fun BlockKeyRow(
                         )
                     }
                 }
-                FieldKind.Table -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberSlot("행", row.rows) { onChange(row.copy(rows = it)) }
-                        NumberSlot("열", row.cols) { onChange(row.copy(cols = it)) }
-                    }
-                    BasicTextField(
-                        value = row.tableKeys,
-                        onValueChange = { onChange(row.copy(tableKeys = it)) },
-                        textStyle = TextStyle(color = colors.onSurface, fontSize = 13.sp),
-                        cursorBrush = SolidColor(colors.onSurface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .background(colors.surfaceContainerLowest)
-                            .border(1.dp, colors.surfaceContainerHigh, MaterialTheme.shapes.small)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        decorationBox = { inner ->
-                            if (row.tableKeys.isEmpty()) {
-                                Text("표 안 키 (쉼표로: 크기, 무게, 연도)", color = colors.outlineVariant, fontSize = 13.sp)
-                            }
-                            inner()
-                        },
-                    )
-                }
                 else -> Unit
             }
         }
@@ -503,12 +471,12 @@ private fun valueShapeOf(row: DraftKey): String = when (row.kind) {
     FieldKind.Number -> "3"
     FieldKind.Score -> "4.5 / ${row.scoreMax.ifBlank { "5" }}"
     FieldKind.Currency -> "18,000${row.unit}"
-    FieldKind.Table -> "${row.rows.ifBlank { "2" }}×${row.cols.ifBlank { "4" }}"
+    FieldKind.Table -> "글자"
     FieldKind.Link -> "https://"
     FieldKind.Place -> "카카오 장소"
-    FieldKind.BlockRef -> "@종류 타이틀"
-    FieldKind.Parent -> "@종류 타이틀"
-    FieldKind.Date -> "2025/04/03"
+    FieldKind.BlockRef -> "@분류 타이틀"
+    FieldKind.Parent -> "@분류 타이틀"
+    FieldKind.Date -> "2025/04/03~04/05"
 }
 
 @Composable

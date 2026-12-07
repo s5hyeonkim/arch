@@ -27,7 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,7 +104,7 @@ fun BlockEditScreen(
 
     fun messageOf(result: BlockOpsResult.Err): String = when (result.code) {
         "not_owner" -> "내 기록만 바꿀 수 있어요"
-        "name_taken" -> "같은 종류·타이틀이 이미 있어요"
+        "name_taken" -> "같은 분류·타이틀이 이미 있어요"
         "invalid_block" -> "타이틀을 확인해 주세요"
         "unauthenticated" -> "로그인이 필요해요"
         else -> result.message.ifBlank { "잠시 후 다시 시도해 주세요" }
@@ -149,7 +149,7 @@ fun BlockEditScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("기록 편집") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -210,7 +210,7 @@ fun BlockEditScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("종류", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("분류", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         text = "@${detail!!.keyword}",
                         style = MaterialTheme.typography.titleMedium,
@@ -502,8 +502,8 @@ private fun FieldDraftRow(
                             FieldType.Items -> "[항목, 항목]"
                             is FieldType.Table -> "키=(값), 키=(값)"
                             FieldType.Place -> "장소 이름"
-                            FieldType.BlockRef, FieldType.Parent -> "@종류 타이틀"
-                            FieldType.Date -> "예: 2025/04/03"
+                            FieldType.BlockRef, FieldType.Parent -> "@분류 타이틀"
+                            FieldType.Date -> "예: 2025/04/03~04/05"
                             FieldType.Percent -> "0–100"
                             is FieldType.Score -> "0–${draft.type.max}"
                             else -> "값"

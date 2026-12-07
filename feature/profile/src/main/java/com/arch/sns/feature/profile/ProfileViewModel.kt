@@ -2,10 +2,10 @@ package com.arch.sns.feature.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.arch.sns.core.data.ObserveProfileUseCase
+import com.arch.sns.core.data.ObserveProfileReadUseCase
+import com.arch.sns.core.data.ProfileRead
 import com.arch.sns.core.data.ToggleFollowUseCase
 import com.arch.sns.core.data.ToggleLikeUseCase
-import com.arch.sns.core.model.Profile
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 sealed interface ProfileUiState {
     data object Loading : ProfileUiState
 
-    data class Ready(val profile: Profile) : ProfileUiState
+    data class Ready(val profile: ProfileRead) : ProfileUiState
 
     data object Missing : ProfileUiState
 
@@ -39,11 +39,11 @@ sealed interface ProfileEvent {
 
 class ProfileViewModel(
     private val userId: String,
-    observeProfile: ObserveProfileUseCase,
+    observeProfileRead: ObserveProfileReadUseCase,
     private val toggleFollow: ToggleFollowUseCase,
     private val toggleLike: ToggleLikeUseCase,
 ) : ViewModel() {
-    val uiState: StateFlow<ProfileUiState> = observeProfile(userId)
+    val uiState: StateFlow<ProfileUiState> = observeProfileRead(userId)
         .map { profile ->
             if (profile == null) ProfileUiState.Missing else ProfileUiState.Ready(profile)
         }

@@ -31,7 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,17 +51,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.arch.sns.core.data.CuratorFormStore
+import com.arch.sns.core.data.PostRead
+import com.arch.sns.core.data.ProfileRead
 import com.arch.sns.core.data.SocialGraph
 import com.arch.sns.core.data.toDomainBlock
+import com.arch.sns.core.data.toNoteFrames
 import com.arch.sns.core.designsystem.SerifFamily
 import com.arch.sns.core.designsystem.UserAvatar
 import com.arch.sns.core.domain.grammar.Grammar
 import com.arch.sns.core.model.CuratorForm
 import com.arch.sns.core.model.NoteFrame
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Profile
-import com.arch.sns.core.model.archiveLabelOf
 import com.arch.sns.core.model.ReportReason
+import com.arch.sns.core.model.archiveLabelOf
 import com.arch.sns.core.ui.BlockCard
 import com.arch.sns.core.ui.ReportDialog
 import com.arch.sns.core.ui.UnavailableBlock
@@ -83,7 +84,7 @@ fun ProfileRoute(
             initializer {
                 ProfileViewModel(
                     userId = userId,
-                    observeProfile = graph.observeProfile,
+                    observeProfileRead = graph.observeProfileRead,
                     toggleFollow = graph.toggleFollow,
                     toggleLike = graph.toggleLike,
                 )
@@ -151,7 +152,7 @@ fun ProfileScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = {
                     Text(profile?.user?.handle?.let { "@$it" } ?: "프로필")
                 },
@@ -272,16 +273,16 @@ fun ProfileScreen(
             } else if (listed.isEmpty()) {
                 item {
                     Text(
-                        text = if (chip == "all") "아직 공개 글이 없어요." else "이 종류로 올린 글이 없어요.",
+                        text = if (chip == "all") "아직 공개 글이 없어요." else "이 분류로 올린 글이 없어요.",
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {
-                items(listed, key = { it.id }) { post ->
+                items(listed, key = { it.view.post.id.value }) { post ->
                     OtherProfilePost(
                         post = post,
-                        onOpen = { onEvent(ProfileEvent.OpenPost(post.id, 0)) },
+                        onOpen = { onEvent(ProfileEvent.OpenPost(post.view.post.id.value, 0)) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                 }
@@ -317,7 +318,7 @@ fun ProfileScreen(
 
 @Composable
 private fun OtherProfileHeader(
-    profile: Profile,
+    profile: ProfileRead,
     onToggleFollow: () -> Unit,
 ) {
     Column(
@@ -414,9 +415,11 @@ private fun StatCell(value: String, label: String, modifier: Modifier = Modifier
 
 @Composable
 private fun OtherProfilePost(
-    post: Post,
+    post: PostRead,
     onOpen: () -> Unit,
 ) {
+    val title = post.view.post.title
+    val body = post.view.post.body
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -453,10 +456,10 @@ private fun OtherProfilePost(
                 }
             }
         }
-        val title = post.title.ifBlank { Grammar.display(post.body).take(40) }
-        if (title.isNotBlank()) {
+        val headline = title.ifBlank { Grammar.display(body).take(40) }
+        if (headline.isNotBlank()) {
             Text(
-                text = title,
+                text = headline,
                 fontFamily = SerifFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 18.sp,
@@ -464,9 +467,9 @@ private fun OtherProfilePost(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (post.body.isNotBlank() && post.title.isNotBlank()) {
+        if (body.isNotBlank() && title.isNotBlank()) {
             Text(
-                text = Grammar.display(post.body),
+                text = Grammar.display(body),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -475,15 +478,17 @@ private fun OtherProfilePost(
             )
         }
         Text(
-            text = "${post.likeCount} 좋아요 · ${post.commentCount} 댓글",
+            text = "${post.view.likeCount} 좋아요 · ${post.view.commentCount} 댓글",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
         )
     }
 }
 
-private fun Post.coverFrames(): List<NoteFrame> =
-    (frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }).take(1)
+private fun PostRead.coverFrames(): List<NoteFrame> {
+    val frames = view.post.frames.toNoteFrames()
+    return (frames.ifEmpty { blocks.map { NoteFrame(id = it.id, blockId = it.id) } }).take(1)
+}
 
 private fun formatCount(value: Int): String = when {
     value >= 1000 -> String.format("%.1fk", value / 1000.0)

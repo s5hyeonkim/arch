@@ -50,25 +50,30 @@ import com.arch.sns.core.data.ForgetSearchUseCase
 import com.arch.sns.core.data.ObserveCuratorsUseCase
 import com.arch.sns.core.data.ObserveHotUseCase
 import com.arch.sns.core.data.ObserveSearchHistoryUseCase
+import com.arch.sns.core.data.PostRead
 import com.arch.sns.core.data.RememberSearchUseCase
-import com.arch.sns.core.data.ToggleFollowUseCase
+import com.arch.sns.core.data.SearchReadHit
 import com.arch.sns.core.data.SocialGraph
+import com.arch.sns.core.data.ToggleFollowUseCase
+import com.arch.sns.core.data.hotPostReads
+import com.arch.sns.core.data.searchPostReads
+import com.arch.sns.core.data.toNoteFrames
 import com.arch.sns.core.designsystem.UserAvatar
+import com.arch.sns.core.domain.model.Visibility
+import com.arch.sns.core.model.CURATOR_PREVIEW
 import com.arch.sns.core.model.CuratorCard
 import com.arch.sns.core.model.FieldFilter
 import com.arch.sns.core.model.FieldKind
-import com.arch.sns.core.model.CURATOR_PREVIEW
-import com.arch.sns.core.model.ParsedQuery
-import com.arch.sns.core.model.SearchHit
-import com.arch.sns.core.model.SearchRank
 import com.arch.sns.core.model.HotItem
-import com.arch.sns.core.model.exactCurator
-import com.arch.sns.core.model.parseQuery
-import com.arch.sns.core.model.dropConditions
+import com.arch.sns.core.model.ParsedQuery
+import com.arch.sns.core.model.SearchRank
 import com.arch.sns.core.model.applyFilterToQuery
+import com.arch.sns.core.model.dropConditions
+import com.arch.sns.core.model.exactCurator
 import com.arch.sns.core.model.filtersFromConditions
+import com.arch.sns.core.model.parseQuery
 import com.arch.sns.core.model.searchCurators
-import com.arch.sns.core.model.searchPosts
+import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,7 +81,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Instant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -90,7 +94,7 @@ import androidx.compose.foundation.horizontalScroll
 data class SearchUiState(
     val query: String = "",
     val history: List<String> = emptyList(),
-    val results: List<SearchHit> = emptyList(),
+    val results: List<SearchReadHit> = emptyList(),
     val curators: List<CuratorCard> = emptyList(),
     val directory: List<CuratorCard> = emptyList(),
     val curatorCandidates: Boolean = false,
@@ -98,7 +102,7 @@ data class SearchUiState(
     val hot: List<HotItem> = emptyList(),
     val filterFields: List<FieldFilter> = emptyList(),
     /** 검색 첫 화면의 오늘의 콘텐츠(2026-11-06): 최근 24시간 공개 글을 반응순. 적으면 7일. */
-    val todayHot: List<SearchHit> = emptyList(),
+    val todayHot: List<SearchReadHit> = emptyList(),
     val meId: String = "",
 ) {
     val parsed: ParsedQuery get() = parseQuery(query)
@@ -123,7 +127,7 @@ sealed interface SearchEvent {
 }
 
 class SearchViewModel(
-    observeFeed: com.arch.sns.core.data.ObserveSearchCorpusUseCase,
+    observeCorpusRead: com.arch.sns.core.data.ObserveSearchCorpusReadUseCase,
     private val observeCurators: ObserveCuratorsUseCase,
     observeHot: ObserveHotUseCase,
     observeSearchHistory: ObserveSearchHistoryUseCase,
@@ -136,12 +140,12 @@ class SearchViewModel(
     private val query = MutableStateFlow("")
 
     val uiState: StateFlow<SearchUiState> = combine(
-        combine(observeFeed(), observeHot()) { posts, hot -> posts to hot },
+        combine(observeCorpusRead(), observeHot()) { reads, hot -> reads to hot },
         observeCurators(),
         observeSearchHistory(),
         query,
     ) { catalog, directory, history, raw ->
-        val (posts, hot) = catalog
+        val (reads, hot) = catalog
         val parsed = parseQuery(raw)
         val forms = CuratorFormStore.get(ownerId).all()
         // 필터 시트와 검색어는 하나(2026-11-06): 시트 칸은 검색어의 `#키>=값` 조건에서 읽는다.
@@ -167,8 +171,8 @@ class SearchViewModel(
             results = if (missing) {
                 emptyList()
             } else {
-                searchPosts(
-                    posts = posts,
+                searchPostReads(
+                    reads = reads,
                     query = postQuery,
                     rank = rank,
                     includePrivateAuthorId = if (scoped?.user?.id == ownerId) ownerId else null,
@@ -180,7 +184,7 @@ class SearchViewModel(
             curatorCandidates = candidates,
             missingCurator = missing,
             hot = hot,
-            todayHot = todayHot(posts),
+            todayHot = todayHot(reads),
             filterFields = fields,
             meId = ownerId,
         )
@@ -229,7 +233,7 @@ fun SearchRoute(
         factory = viewModelFactory {
             initializer {
                 SearchViewModel(
-                    observeFeed = graph.observeSearchCorpus,
+                    observeCorpusRead = graph.observeSearchCorpusRead,
                     observeCurators = graph.observeCurators,
                     observeHot = graph.observeHot,
                     observeSearchHistory = graph.observeSearchHistory,
@@ -488,7 +492,7 @@ private fun QueryField(
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "@종류, #키, 아이디로 찾기",
+                        text = "@분류, #키, 아이디로 찾기",
                         color = colors.outlineVariant,
                         fontSize = 15.sp,
                         maxLines = 1,
@@ -637,7 +641,7 @@ private fun FilterSheet(
                                 FieldKind.Table -> "키=값 (예: 크기=M)"
                                 FieldKind.Place -> "동네 (예: 성수동)"
                                 FieldKind.BlockRef, FieldKind.Parent -> "가리킨 기록 이름"
-                                FieldKind.Date -> "날짜 앞부분 (예: 2025/04)"
+                                FieldKind.Date -> "기간 앞부분 (예: 2025/04)"
                                 else -> "들어간 글자"
                             },
                             onValueChange = { onEdit(field.copy(text = it)) },
@@ -705,18 +709,19 @@ private fun FilterInput(
  * 검색 결과 → 프로필 목록과 같은 타일. 사진이 있으면 사진(왼쪽 위 키워드 배지), 없으면 맞은 블록의 요약
  * (`시음 - No.012`, 블록 타이틀). 아래는 제목(없으면 본문), `BY 아이디`, 좋아요·담은 수.
  */
-private fun SearchHit.toTileCard(index: Int, colors: androidx.compose.material3.ColorScheme): com.arch.sns.core.ui.ArchiveTileCard {
-    val frame = post.frames.getOrNull(frameIndex)
-    val block = frame?.let { f -> post.blocks.find { it.id == f.blockId || it.id == f.id } }?.takeIf { !it.unavailable }
-        ?: post.blocks.firstOrNull { !it.unavailable }
-    val photo = post.frames.firstOrNull { !it.photoKey.isNullOrBlank() }?.photoKey
-    val body = com.arch.sns.core.domain.grammar.Grammar.display(post.body).trim()
+private fun SearchReadHit.toTileCard(index: Int, colors: androidx.compose.material3.ColorScheme): com.arch.sns.core.ui.ArchiveTileCard {
+    val frames = read.view.post.frames.toNoteFrames()
+    val frame = frames.getOrNull(frameIndex)
+    val block = frame?.let { f -> read.blocks.find { it.id == f.blockId || it.id == f.id } }?.takeIf { !it.unavailable }
+        ?: read.blocks.firstOrNull { !it.unavailable }
+    val photo = frames.firstOrNull { !it.photoKey.isNullOrBlank() }?.photoKey
+    val body = com.arch.sns.core.domain.grammar.Grammar.display(read.view.post.body).trim()
     return com.arch.sns.core.ui.ArchiveTileCard(
-        id = post.id,
-        title = post.title,
+        id = read.view.post.id.value,
+        title = read.view.post.title,
         subtitle = body.take(80).ifBlank { block?.title.orEmpty() },
-        date = "글 ${post.author.handle}",
-        badge = block?.keyword ?: post.tags.firstOrNull() ?: "글",
+        date = "글 ${read.author.handle}",
+        badge = block?.keyword ?: read.tags.firstOrNull() ?: "글",
         badgeBackground = colors.surfaceContainerLowest.copy(alpha = 0.72f),
         badgeInk = colors.onSurface,
         photoKey = photo,
@@ -725,25 +730,36 @@ private fun SearchHit.toTileCard(index: Int, colors: androidx.compose.material3.
         archiveNo = block?.archiveNo,
         imageHeight = com.arch.sns.core.ui.archiveTileImageHeight(index, !photo.isNullOrBlank()),
         topRadius = com.arch.sns.core.ui.archiveTileTopRadius(index),
-        liked = post.likedByMe,
-        saved = post.bookmarkedByMe,
-        keywords = post.blocks.map { it.keyword },
+        liked = read.view.likedByMe,
+        saved = read.view.bookmarkedByMe,
+        keywords = read.blocks.map { it.keyword },
         isBlock = false,
-        likeCount = post.likeCount,
-        saveCount = post.bookmarkCount,
+        likeCount = read.view.likeCount,
+        saveCount = read.view.bookmarkCount,
         frameIndex = frameIndex,
     )
 }
 
 /** 최근 24시간 공개 글을 반응(좋아요·댓글·담기)순으로 20개. 6개보다 적으면 최근 7일로 넓힌다. */
-internal fun todayHot(posts: List<com.arch.sns.core.model.Post>, now: Instant = Instant.now()): List<SearchHit> {
+internal fun todayHot(reads: List<PostRead>, now: Instant = Instant.now()): List<SearchReadHit> {
     val day = now.minus(java.time.Duration.ofHours(24))
-    fun score(p: com.arch.sns.core.model.Post) = p.likeCount + p.commentCount * 2 + p.bookmarkCount * 3
-    val today = posts
-        .filter { it.visibility == com.arch.sns.core.model.Visibility.Public && !it.createdAt.isBefore(day) }
-        .sortedWith(compareByDescending<com.arch.sns.core.model.Post> { score(it) }.thenByDescending { it.createdAt })
-    val chosen = if (today.size >= 6) today else com.arch.sns.core.model.hotPosts(posts, now, 20).map { it.post }
-    return chosen.take(20).map { SearchHit(it, 0) }
+    fun score(read: PostRead) =
+        read.view.likeCount + read.view.commentCount * 2 + read.view.bookmarkCount * 3
+    val today = reads
+        .filter {
+            it.view.post.visibility == Visibility.Public &&
+                !it.view.post.publishedAt.isBefore(day)
+        }
+        .sortedWith(
+            compareByDescending<PostRead> { score(it) }
+                .thenByDescending { it.view.post.publishedAt },
+        )
+    val chosen = if (today.size >= 6) {
+        today
+    } else {
+        hotPostReads(reads, now, 20).map { it.read }
+    }
+    return chosen.take(20).map { SearchReadHit(it, 0) }
 }
 
 @Composable

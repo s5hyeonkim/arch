@@ -1,14 +1,11 @@
 package com.arch.sns.core.data
 
-import androidx.paging.PagingData
 import com.arch.sns.core.model.AppNotification
 import com.arch.sns.core.model.Comment
 import com.arch.sns.core.model.CuratorCard
 import com.arch.sns.core.model.HotItem
 import com.arch.sns.core.model.FollowListEntry
 import com.arch.sns.core.model.NoteDraft
-import com.arch.sns.core.model.Post
-import com.arch.sns.core.model.Profile
 import com.arch.sns.core.model.ReportReason
 import com.arch.sns.core.model.ReportTargetKind
 import com.arch.sns.core.model.User
@@ -17,10 +14,6 @@ import kotlinx.coroutines.flow.Flow
 interface SocialRepository {
     val currentUserId: String
 
-    fun feed(): Flow<PagingData<Post>>
-
-    fun observeFeed(): Flow<List<Post>>
-
     /** 피드용. [PostView]와 작성자·블록 조립을 함께 준다. */
     fun observeFeedRead(): Flow<List<PostRead>>
 
@@ -28,19 +21,18 @@ interface SocialRepository {
      * 검색이 훑는 글(2026-11-06). 피드는 최근 14일·20개뿐이라 검색 대상으로 좁다.
      * 검색 엔진(Meilisearch, search.md)을 붙이기 전까지는 공개 글을 최근순으로 더 넓게 읽는다.
      */
-    fun observeSearchCorpus(): Flow<List<Post>> = observeFeed()
-
-    fun observePost(postId: String): Flow<Post?>
+    fun observeSearchCorpusRead(): Flow<List<PostRead>> = observeFeedRead()
 
     /** 글 상세용. [PostView]와 작성자·블록 조립을 함께 준다. */
     fun observePostRead(postId: String): Flow<PostRead?>
 
     fun observeComments(postId: String): Flow<List<Comment>>
 
-    fun observeProfile(userId: String): Flow<Profile?>
+    /** 프로필용. 글 목록은 [PostRead]. */
+    fun observeProfileRead(userId: String): Flow<ProfileRead?>
 
-    /** 내가 담은 글. 최신 담기 순이 아니라 글 발행 시각 내림차순. */
-    fun observeBookmarks(): Flow<List<Post>>
+    /** 담기 목록용. [PostView]와 작성자·블록 조립을 함께 준다. 최신 담기 순이 아니라 글 발행 시각 내림차순. */
+    fun observeBookmarksRead(): Flow<List<PostRead>>
 
     fun observeFollowers(userId: String): Flow<List<FollowListEntry>>
 

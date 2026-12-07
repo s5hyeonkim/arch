@@ -63,7 +63,7 @@ data class LinkedPostRef(
 /** 임시글 하나. */
 interface DraftStore {
     fun observe(): StateFlow<ComposerState?>
-    suspend fun save(state: ComposerState)
+    suspend fun save(composer: ComposerState)
     suspend fun clear()
 }
 
