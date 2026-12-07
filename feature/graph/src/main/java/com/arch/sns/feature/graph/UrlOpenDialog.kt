@@ -48,7 +48,7 @@ internal fun UrlOpenDialog(url: String?, onDismiss: () -> Unit) {
     val full = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
     val domain = RecordDetail.domainOf(raw).ifBlank { raw }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copyText = rememberCopyText()
     var copied by remember(url) { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -76,7 +76,7 @@ internal fun UrlOpenDialog(url: String?, onDismiss: () -> Unit) {
                 if (copied) "주소를 복사했어요" else "주소 복사",
                 color = if (copied) Paper.accentInk else Paper.sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(full)); copied = true }
+                    .clickable { copyText(full); copied = true }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
             Spacer(Modifier.height(10.dp))

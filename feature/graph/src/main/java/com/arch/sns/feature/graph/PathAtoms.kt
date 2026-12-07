@@ -113,7 +113,8 @@ internal fun Ball(b: GraphBlock, size: androidx.compose.ui.unit.Dp, modifier: Mo
             )
         }
         if (cover != null) {
-            RemoteImage(if (cover.startsWith("users/")) GraphWire.thumbOf(cover) else cover, Modifier.fillMaxSize(), contentDescription = null)
+            // 작은 사진이 없으면 원본으로, 못 받으면 구슬 색이 보이게(12-07, 어두운 바탕으로 뿌옇던 문제).
+            RemoteImage(cover, Modifier.fillMaxSize(), contentDescription = null, thumb = true, bare = true)
         }
     }
 }
@@ -316,14 +317,14 @@ internal fun FieldsBand(
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copyText = rememberCopyText()
     LaunchedEffect(block.id, block.wire) {
         if (editKey != null && cells.none { it.key == editKey }) editKey = null
     }
     fun copyCell(c: RecordDetail.Cell) {
         val t = RecordDetail.copyText(c)
         if (t.isBlank()) return
-        clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
+        copyText(t)
         onToast("값을 복사했어요")
     }
     Row(
@@ -370,7 +371,7 @@ internal fun FieldsBand(
                     when {
                         c.kind == "check" -> {
                             val on = !GraphWire.checkOf(c.field["value"])
-                            onSaveWire!!(block.wire.map { f -> if ((f["key"] as? String)?.trim() == c.key.trim()) f.toMutableMap().apply { put("value", on) } else f })
+                            onSaveWire(block.wire.map { f -> if ((f["key"] as? String)?.trim() == c.key.trim()) f.toMutableMap().apply { put("value", on) } else f })
                         }
                         c.kind in INLINE_KINDS -> editKey = c.key
                         else -> dialogKey = c.key
@@ -686,7 +687,7 @@ internal fun BodyBadge(modifier: Modifier, onClick: () -> Unit) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun BodySheet(title: String, body: String, onEdit: (() -> Unit)?, onClose: () -> Unit) {
-    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    val copyBody = rememberCopyText()
     var copied by remember { mutableStateOf(false) }
     val paper = com.arch.sns.core.designsystem.ArchPaper
     androidx.compose.material3.ModalBottomSheet(
@@ -704,7 +705,7 @@ internal fun BodySheet(title: String, body: String, onEdit: (() -> Unit)?, onClo
             Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(12.dp)).background(paper.chip)
-                        .clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(body)); copied = true },
+                        .clickable { copyBody(body); copied = true },
                     contentAlignment = Alignment.Center,
                 ) { Text(if (copied) "복사했어요" else "복사", color = paper.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 if (onEdit != null) Box(

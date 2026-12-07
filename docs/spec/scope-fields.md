@@ -111,5 +111,5 @@
 | 자리 | 파일 |
 |---|---|
 | 도메인 | `ScopeFields`(옮기기 계획, 물려받는 칸, 이름 바꾸기), `FieldDefs`(새 정의, 요약, 순서), `OptionColors`, `GraphWire.optionColorsOf` |
-| 화면 | `FieldSheets.kt`(추가 시트, 관리 화면, 색 고르기, 충돌 창, 양식의 선택 칩), 꾹 메뉴 `PathCenter`·`PathOrbit` |
+| 화면 | `FieldSheets.kt`(추가 시트, 색 고르기, 칸 편집기), `FieldManagePage.kt`(관리 화면, 충돌 창, 양식의 선택 칩), 꾹 메뉴 `PathCenter`·`PathOrbit` |
 | 서버 | `publishPost.ts` `choiceField` |

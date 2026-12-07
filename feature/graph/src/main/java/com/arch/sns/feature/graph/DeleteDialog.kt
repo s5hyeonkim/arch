@@ -154,7 +154,7 @@ internal fun DeleteDialog(
             Text("지우면 되돌릴 수 없어요", color = Danger, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
             if (both) {
                 val n = below + targets.size
-                DialogButton("하위까지 모두 지우기 (${n}개)", Danger, Paper.onInk, Modifier.fillMaxWidth()) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm); onDeleteTree!!(ids) }
+                DialogButton("하위까지 모두 지우기 (${n}개)", Danger, Paper.onInk, Modifier.fillMaxWidth()) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm); onDeleteTree(ids) }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DialogButton("취소", Paper.chip, Paper.ink, Modifier.weight(1f), onCancel)

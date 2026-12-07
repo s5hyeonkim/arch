@@ -61,8 +61,8 @@ internal fun LightPageSystemBars() {
         controller?.isAppearanceLightStatusBars = lightIcons
         controller?.isAppearanceLightNavigationBars = lightIcons
         onDispose {
-            lightStatus?.let { controller?.isAppearanceLightStatusBars = it }
-            lightNav?.let { controller?.isAppearanceLightNavigationBars = it }
+            lightStatus?.let { controller.isAppearanceLightStatusBars = it }
+            lightNav?.let { controller.isAppearanceLightNavigationBars = it }
         }
     }
 }
