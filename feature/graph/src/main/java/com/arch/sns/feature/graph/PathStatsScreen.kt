@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -151,10 +153,28 @@ internal fun PathStatsScreen(
                 Column(bodyMod) {
                     if (tab == 0) {
                         val card = remember(graph, instance.id) { PathStats.compare(graph, instance) }
+                        // 적용 범위(12-07): 처음 바꿀 때 `이 기록만`·`같은 목록 @분류 N개 모두`를 묻고, 이 화면에서는 그 답을 계속 쓴다.
+                        val listId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.listId(graph, instance) }
+                        val recId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.recordId(graph, instance) }
+                        val scopeList = remember(listId, recId) { com.arch.sns.core.domain.graph.stats.StatsPrefs.scopes(instance.keyword, listId, recId) }
+                        var applyAll by remember(instance.id) { mutableStateOf<Boolean?>(if (card.siblings > 1) null else false) }
+                        var pending by remember(instance.id) { mutableStateOf<((Boolean) -> Unit)?>(null) }
+                        val target = { all: Boolean -> if (all) com.arch.sns.core.domain.graph.stats.StatsPrefs.listScope(instance.keyword, listId) else com.arch.sns.core.domain.graph.stats.StatsPrefs.recordScope(instance.keyword, recId) }
+                        fun scoped(action: (Boolean) -> Unit) { val a = applyAll; if (a != null) action(a) else pending = action }
+                        // 켜기(숨기기·좋은 쪽·축): 고른 범위에. 끄기(보이기): 고른 범위와 그보다 넓은 곳에서 지워 실제로 보이게.
+                        val scopedHide = { name: String -> scoped { all -> onHide(target(all), name) } }
+                        val scopedShow = { name: String -> scoped { all -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, name) } } }
+                        pending?.let { act ->
+                            ScopeDialog(
+                                where = card.where, count = card.siblings,
+                                onPick = { all -> applyAll = all; pending = null; act(all) },
+                                onDismiss = { pending = null },
+                            )
+                        }
                         StatCard(color) {
                             val kw0 = instance.keyword
                             val keys0 = card.lines.map { it.key }
-                            val hidden0 = prefs.hiddenLines(kw0).filter { it in keys0 }
+                            val hidden0 = prefs.scopedHidden(kw0, listId, recId).filter { it in keys0 }
                             // 숨기기(2026-11-30 다시): 창 없이 카드 안에서. 누르면 숨긴 항목까지 모두 나오고 줄마다 체크 상자(체크 = 숨김).
                             var editing0 by remember(instance.id) { mutableStateOf(false) }
                             val picker: @Composable () -> Unit = { HideButton(editing0, hidden0.size, keys0.size) { editing0 = !editing0 } }
@@ -167,12 +187,11 @@ internal fun PathStatsScreen(
                                 }
                             } else {
                                 // 볼 필요 없는 항목 숨기기(2026-11-20): 꾹 눌러 숨기고, 카드 아래 `숨긴 항목 N ▾`에서 다시 보이기.
-                                val kw = instance.keyword
                                 val keys = card.lines.map { it.key }
-                                val hidden = prefs.hiddenLines(kw).filter { it in keys }
+                                val hidden = prefs.scopedHidden(instance.keyword, listId, recId).filter { it in keys }
                                 val shown = if (editing0) card.lines else card.lines.filter { it.key !in hidden }
                                 val row: @Composable (PathStats.Compare) -> Unit = { c ->
-                                    HideRow(c.key, editing0, c.key in hidden, { onHide(kw, c.key) }, { onShow(kw, c.key) }) { CompareRow(c, deep) }
+                                    HideRow(c.key, editing0, c.key in hidden, { scopedHide(c.key) }, { scopedShow(c.key) }) { CompareRow(c, deep) }
                                 }
                                 if (wide) {
                                     TwoCol(shown) { c -> row(c) }
@@ -183,6 +202,22 @@ internal fun PathStatsScreen(
                                     }
                                 }
                             }
+                        }
+                        // 분포(12-07): 두 숫자 항목을 가로·세로로, 좋은 쪽이 오른쪽·위.
+                        val axes = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.axes(graph, instance) }
+                        if (axes.size >= 2) {
+                            Spacer(Modifier.height(12.dp))
+                            ScatterCard(
+                                graph = graph, instance = instance, axes = axes, color = deep,
+                                prefs = prefs, scopes = scopeList,
+                                // 한 번에(지우기 먼저, 그다음 켜기). 범위를 처음 물을 때도 한 묶음으로.
+                                onChange = { unset, set ->
+                                    scoped { all ->
+                                        unset.forEach { n -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, n) } }
+                                        set.forEach { n -> onHide(target(all), n) }
+                                    }
+                                },
+                            )
                         }
                     } else {
                         // 분류별 | 모두(2026-11-30): 같은 분류가 둘 이상 있으면 분류별로 시작, 없으면 모두.
@@ -723,6 +758,161 @@ private fun FilterDrops(fields: List<PathStats.FilterField>, filter: PathStats.F
                 }
             }
         }
+    }
+}
+
+/** 적용 범위 묻기(2026-12-07): 이 기록만 / 같은 목록의 같은 분류 모두. */
+@Composable
+private fun ScopeDialog(where: String, count: Int, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Paper.white,
+        text = { Text("$where ${count}개에 모두 적용할까요?", color = Paper.ink, fontSize = 15.sp) },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { onPick(false) }) { Text("이 기록만", color = Paper.sub) } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onPick(true) }) { Text("모두 적용", color = Paper.accentInk, fontWeight = FontWeight.SemiBold) } },
+    )
+}
+
+/**
+ * 분포 카드(2026-12-07): 형제 기록을 점으로. 머리에 가로·세로 항목 고르기와 좋은 쪽(높을수록·낮을수록 좋음).
+ * 좋은 쪽이 오른쪽·위가 되게 그려 오른쪽 위가 둘 다 좋은 기록. 이 기록은 크게, 이름표. 점을 누르면 아래에 그 기록 값.
+ */
+@Composable
+private fun ScatterCard(
+    graph: ConnectionGraph,
+    instance: GraphBlock,
+    axes: List<com.arch.sns.core.domain.graph.stats.Scatter.Axis>,
+    color: Color,
+    prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs,
+    scopes: List<String>,
+    onChange: (unset: List<String>, set: List<String>) -> Unit,
+) {
+    val S = com.arch.sns.core.domain.graph.stats.Scatter
+    val P = com.arch.sns.core.domain.graph.stats.StatsPrefs
+    val start = remember(axes, prefs, scopes) { S.initial(axes, prefs.axisX(scopes), prefs.axisY(scopes)) } ?: return
+    var x by remember(instance.id, start) { mutableStateOf(start.first) }
+    var y by remember(instance.id, start) { mutableStateOf(start.second) }
+    val lowX = prefs.lowerBetter(scopes, x.key, S.defaultLowerBetter(x.kind))
+    val lowY = prefs.lowerBetter(scopes, y.key, S.defaultLowerBetter(y.kind))
+    val points = remember(graph, instance.id, x, y) { S.points(graph, instance, x, y) }
+    var picked by remember(instance.id, x, y) { mutableStateOf(points.firstOrNull { it.me }) }
+    fun pickAxis(isX: Boolean, a: com.arch.sns.core.domain.graph.stats.Scatter.Axis) {
+        val old = if (isX) x else y
+        if (a.key == old.key) return
+        if (isX) { if (a.key == y.key) y = x; x = a } else { if (a.key == x.key) x = y; y = a }
+        // 두 축을 함께 적어 둔다(자리를 바꿨을 수도 있어서).
+        onChange(listOf(P.AX + old.key, P.AY + old.key, P.AX + a.key, P.AY + a.key, P.AX + x.key, P.AY + y.key).distinct(), listOf(P.AX + x.key, P.AY + y.key))
+    }
+    fun flip(a: com.arch.sns.core.domain.graph.stats.Scatter.Axis, low: Boolean) {
+        val def = S.defaultLowerBetter(a.kind)
+        val next = !low
+        onChange(listOf(P.LOW + a.key, P.HIGH + a.key), if (next != def) listOf((if (next) P.LOW else P.HIGH) + a.key) else emptyList())
+    }
+    StatCard(color) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("분포", color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            Text("${points.size}개", color = StSub, fontSize = 11.5.sp)
+        }
+        AxisLine("가로", x, axes, lowX, { pickAxis(true, it) }) { flip(x, lowX) }
+        AxisLine("세로", y, axes, lowY, { pickAxis(false, it) }) { flip(y, lowY) }
+        if (points.size < 3) {
+            Text("두 항목이 모두 있는 기록이 3개부터 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+            return@StatCard
+        }
+        val minX = points.minOf { it.x }; val maxX = points.maxOf { it.x }
+        val minY = points.minOf { it.y }; val maxY = points.maxOf { it.y }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val dot = with(density) { 4.dp.toPx() }
+        val meDot = with(density) { 7.dp.toPx() }
+        val pad = with(density) { 12.dp.toPx() }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1.25f)) {
+            Canvas(
+                Modifier.fillMaxSize().pointerInput(points, lowX, lowY) {
+                    detectTapGestures { o ->
+                        val w = size.width - pad * 2; val h = size.height - pad * 2
+                        picked = points.minByOrNull { p ->
+                            val px = pad + S.position(p.x, minX, maxX, lowX).toFloat() * w
+                            val py = pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h
+                            (px - o.x) * (px - o.x) + (py - o.y) * (py - o.y)
+                        }
+                    }
+                },
+            ) {
+                val w = size.width - pad * 2; val h = size.height - pad * 2
+                // 가운데 십자(사분면), 테두리.
+                drawRect(StLine, topLeft = Offset(pad, pad), size = androidx.compose.ui.geometry.Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+                drawLine(StLine, Offset(pad + w / 2, pad), Offset(pad + w / 2, pad + h), 1f)
+                drawLine(StLine, Offset(pad, pad + h / 2), Offset(pad + w, pad + h / 2), 1f)
+                // 오른쪽 위 = 둘 다 좋은 쪽: 옅게 칠함.
+                drawRect(color.copy(alpha = 0.08f), topLeft = Offset(pad + w / 2, pad), size = androidx.compose.ui.geometry.Size(w / 2, h / 2))
+                points.sortedBy { it.me }.forEach { p ->
+                    val c = Offset(pad + S.position(p.x, minX, maxX, lowX).toFloat() * w, pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h)
+                    if (p.me) {
+                        drawCircle(color, meDot, c)
+                        drawCircle(StInk, meDot, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+                    } else {
+                        drawCircle(StInk.copy(alpha = if (picked?.id == p.id) 0.95f else 0.55f), if (picked?.id == p.id) dot * 1.4f else dot, c)
+                    }
+                }
+            }
+            Text("둘 다 좋은 쪽", color = StSub, fontSize = 10.5.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp))
+        }
+        // 축 끝 값: 왼쪽(나쁜 쪽) ~ 오른쪽(좋은 쪽).
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            Text(x.format(if (lowX) maxX else minX), color = StFaint, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${x.key} ${x.format(if (lowX) minX else maxX)}", color = StFaint, fontSize = 11.sp)
+        }
+        Text("세로 ${y.key}: 아래 ${y.format(if (lowY) maxY else minY)}, 위 ${y.format(if (lowY) minY else maxY)}", color = StFaint, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        picked?.let { p ->
+            Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+                Text(p.title.ifBlank { "제목 없음" }, color = StInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${x.key} ${x.format(p.x)}   ${y.key} ${y.format(p.y)}", color = StSub, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+/** 축 한 줄: `가로` [항목 ▾] [높을수록 좋음]. 항목은 펼침 메뉴, 좋은 쪽은 누르면 바뀜. */
+@Composable
+private fun AxisLine(
+    label: String,
+    axis: com.arch.sns.core.domain.graph.stats.Scatter.Axis,
+    axes: List<com.arch.sns.core.domain.graph.stats.Scatter.Axis>,
+    lowerBetter: Boolean,
+    onPick: (com.arch.sns.core.domain.graph.stats.Scatter.Axis) -> Unit,
+    onFlip: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = StSub, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+        Box {
+            Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, StBorder, RoundedCornerShape(999.dp)).clickable { open = true }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(axis.key, color = StInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                Text(" ▾", color = StSub, fontSize = 12.sp)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Paper.white) {
+                axes.forEach { a ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(a.key, color = if (a.key == axis.key) Paper.accentInk else Paper.ink, fontSize = 13.sp) },
+                        onClick = { open = false; onPick(a) },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (lowerBetter) "낮을수록 좋음" else "높을수록 좋음",
+            color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.height(30.dp).clip(RoundedCornerShape(999.dp)).background(com.arch.sns.core.designsystem.ArchColors.accent)
+                .clickable(onClick = onFlip).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically)
+                .semantics { contentDescription = "${axis.key} ${if (lowerBetter) "낮을수록 좋음" else "높을수록 좋음"}, 눌러 바꾸기" },
+        )
     }
 }
 

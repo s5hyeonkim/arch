@@ -15,6 +15,30 @@ data class StatsPrefs(val roles: Map<FieldKey, Role> = emptyMap(), val methods: 
     fun hideLine(keyword: String, key: String): StatsPrefs = hide(lineName(keyword, key))
     fun showLine(keyword: String, key: String): StatsPrefs = show(lineName(keyword, key))
 
+    /**
+     * 분포의 좋은 쪽과 고른 축(2026-12-07). 서버 문서 모양을 바꾸지 않으려고 숨긴 줄 목록([hiddenLines])에 표시 이름으로 둔다:
+     * `낮을수록 좋음` 항목은 `↓항목`, 기본(금액)을 뒤집어 `높을수록 좋음`이면 `↑항목`, 고른 축은 `X:항목`·`Y:항목`.
+     * 비교 줄 이름과 겹치지 않는다(비교 줄은 화면에 있는 항목 이름만 걸러 씀).
+     */
+    fun lowerBetter(scopes: List<String>, key: String, default: Boolean): Boolean {
+        for (sc in scopes) {
+            val lines = hiddenLines(sc)
+            if (LOW + key in lines) return true
+            if (HIGH + key in lines) return false
+        }
+        return default
+    }
+    fun axisX(scopes: List<String>): String? = scopes.firstNotNullOfOrNull { sc -> hiddenLines(sc).firstOrNull { it.startsWith(AX) }?.removePrefix(AX) }
+    fun axisY(scopes: List<String>): String? = scopes.firstNotNullOfOrNull { sc -> hiddenLines(sc).firstOrNull { it.startsWith(AY) }?.removePrefix(AY) }
+
+    /**
+     * 적용 범위(2026-12-07): 비교 탭의 숨기기·분포 설정을 `이 기록만` 또는 `같은 목록의 같은 분류 모두`에.
+     * 같은 목록 = 같은 상위 아래 형제. 이름은 분류 뒤에 `#기록`·`@목록`을 붙여 숨긴 줄 목록에 둔다.
+     * 읽을 때는 이 기록 → 같은 목록 → 분류 전체(예전 저장) 순서로 찾는다.
+     */
+    fun scopedHidden(keyword: String, listId: String, recordId: String): List<String> =
+        scopes(keyword, listId, recordId).flatMap { hiddenLines(it) }.distinct()
+
     /** 역할을 바꾸면 그 항목의 요약 방법은 지운다(새 역할의 기본으로). */
     fun withRole(key: FieldKey, role: Role): StatsPrefs = trimmed(copy(roles = roles - key + (key to role), methods = methods - key))
 
@@ -55,9 +79,19 @@ data class StatsPrefs(val roles: Map<FieldKey, Role> = emptyMap(), val methods: 
         const val MAX_HIDDEN = 200
         private const val SEP = "\n"
         private const val LINE = "줄"
+        /** 분포 표시 이름 머리(2026-12-07). 화면은 onHide/onShow(분류, 이 이름)로 켜고 끈다. */
+        const val LOW = "↓"
+        const val HIGH = "↑"
+        const val AX = "X:"
+        const val AY = "Y:"
 
         /** 숨긴 줄 이름: "줄", 분류, 항목을 줄바꿈으로 잇는다. 예전 "자세히" 이름(줄바꿈 없음)과 겹치지 않는다. */
         fun lineName(keyword: String, key: String): String = listOf(LINE, keyword, key).joinToString(SEP)
+        fun listScope(keyword: String, listId: String): String = "$keyword@$listId"
+        /** 찾는 순서: 이 기록 → 같은 목록 → 분류 전체(예전 저장). */
+        fun scopes(keyword: String, listId: String, recordId: String): List<String> =
+            listOf(recordScope(keyword, recordId), listScope(keyword, listId), keyword)
+        fun recordScope(keyword: String, recordId: String): String = "$keyword#$recordId"
 
         /** 문서 키: 분류, 항목, 단위를 줄바꿈으로 잇는다(이름에 줄바꿈은 없다). */
         fun keyOf(k: FieldKey): String = listOf(k.keyword, k.key, k.unit).joinToString(SEP)
