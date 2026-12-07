@@ -88,6 +88,10 @@ data class GraphUiState(
     val cinemaStart: Int = 0,
     /** 시네마 사진 경로 → 하트 집계. */
     val cinemaHearts: Map<String, com.arch.sns.core.domain.graph.CinemaHearts.Stat> = emptyMap(),
+    /** 토너먼트 열림(2026-12-04). 스택에 안 쌓음. */
+    val pathTournament: Boolean = false,
+    /** 시작 고르기에 쓰는 잎 카드. 대진은 고른 뒤 뽑는다. */
+    val tournamentCards: List<com.arch.sns.core.domain.graph.RecordTournament.Card> = emptyList(),
     /** 장소 보기(2026-11-18, 지도 위 점). 표·타임라인과 함께 켜지지 않는다. */
     val pathMap: Boolean = false,
     /** 표 한 장을 전체로(2026-11-18). 표 머리 오른쪽 버튼. 앱 상단 바 전체 화면과 별개. */
@@ -156,6 +160,10 @@ data class GraphUiState(
     /** 길 찾기의 고른 회차(없으면 가장 최근). */
     val pathInstBlock: GraphBlock?
         get() = pathInst?.let { graph.byId[it] } ?: pathCur?.let { graph.byId[it] }
+
+    /** 뒤로 가면 길 찾기 한 단계. 토너먼트·시네마·스택·지도·경로·표 전체. */
+    val pathStepBack: Boolean
+        get() = pathTournament || pathCinema || navStack.isNotEmpty() || mapOpen || pathCur != null || pathQuery != null || pathTableFull
 
     /**
      * 지금 화면이 전체 화면인가: 원자 보기면 [atomImmersive], 아니면 [universeImmersive].

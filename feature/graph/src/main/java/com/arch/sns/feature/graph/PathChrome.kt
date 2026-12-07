@@ -77,6 +77,7 @@ internal fun BoxScope.PathHomeChrome(
         val showCinema = remember(graph, state.pathCur) {
             com.arch.sns.core.domain.graph.RecordCinema.playlist(graph, state.pathInstBlock).isNotEmpty()
         }
+        IconButton(GraphIcons.Cup, "토너먼트", onClick = actions.openTournament)
         if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
         ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
     }
@@ -149,6 +150,7 @@ internal fun PathNavChrome(
                 onView = actions.setView,
                 onCinema = actions.openCinema,
                 showCinema = showCinema,
+                onTournament = actions.openTournament,
                 onStats = { id, scope -> actions.openStats(id, scope) },
                 showStats = inst != null && query == null && com.arch.sns.core.domain.graph.stats.PathStats.worthOpening(graph, inst),
                 childrenEmpty = inst?.let { com.arch.sns.core.domain.graph.stats.PathStats.descendants(graph, it).isEmpty() } == true,
@@ -174,6 +176,7 @@ internal fun PathToolButtons(
     onView: (PathMode) -> Unit,
     onCinema: () -> Unit = {},
     showCinema: Boolean = false,
+    onTournament: () -> Unit = {},
     onStats: (String, StatsScope) -> Unit,
     showStats: Boolean = true,
     childrenEmpty: Boolean,
@@ -185,6 +188,7 @@ internal fun PathToolButtons(
         BoltButton("같은 기록 바로 추가", onClick = onBolt)
     }
     if (GraphFeatures.skinShop) ShopButton(onShop)
+    IconButton(GraphIcons.Cup, "토너먼트", onClick = onTournament)
     if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = onCinema)
     if (showStats && inst != null && query == null) {
         IconButton(GraphIcons.Chart, "통계") {

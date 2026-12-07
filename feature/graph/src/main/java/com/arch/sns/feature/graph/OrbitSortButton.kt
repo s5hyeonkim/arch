@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,9 +76,17 @@ internal fun OrbitSortButton() {
         val desc = if (now == OrbitSort.Manual) "정렬, 지금 내 순서" else "정렬, 지금 ${now.label} ${if (now.arrow(rev) == "↑") "오름" else "내림"}"
         IconButton(GraphIcons.Sort, desc) { open = true }
         if (now != OrbitSort.Manual) {
+            // 긴 막대 아래, 짧은 막대 오른쪽 빈 칸. 버튼 밖으로 내면 궤도 알약과 붙는다(12-07).
             Text(
-                now.arrow(rev), color = com.arch.sns.core.designsystem.ArchColors.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = (-4).dp),
+                now.arrow(rev),
+                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-7).dp, y = (-6).dp),
+                style = TextStyle(
+                    color = com.arch.sns.core.designsystem.ArchColors.accent,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 8.sp,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
             )
         }
         PillFan(
