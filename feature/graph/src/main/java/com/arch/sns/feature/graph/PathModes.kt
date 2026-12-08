@@ -125,21 +125,22 @@ internal fun ViewModeButton(
         // 보기 pill(2026-11-18, 색 2026-11-30): 유리색이 바탕(밤하늘·종이)과 비슷해 잘 안 보였다.
         // 하늘색으로 채우고 진한 하늘 글자, 옅은 그림자. 우주·다이어리 어디서나 같은 색(펼친 알약의 `지금`과 같음).
         val ink = com.arch.sns.core.designsystem.ArchColors.accentInk
+        // 12-08: 작게(높이 32 → 28, 글자 13 → 12, 기호 16 → 14).
         Row(
-            Modifier.pressScale(src).height(32.dp)
-                .shadow(4.dp, RoundedCornerShape(999.dp))
+            Modifier.pressScale(src).height(28.dp)
+                .shadow(2.dp, RoundedCornerShape(999.dp))
                 .clip(RoundedCornerShape(999.dp))
                 .background(com.arch.sns.core.designsystem.ArchColors.accent)
                 .border(1.dp, com.arch.sns.core.designsystem.ArchColors.accentGlow, RoundedCornerShape(999.dp))
                 .pressClick(src) { open = true }
-                .padding(start = 10.dp, end = 9.dp)
+                .padding(start = 8.dp, end = 7.dp)
                 .semantics { contentDescription = "보기 바꾸기, 지금 ${mode.label}" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(mode.icon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(mode.label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(if (open) " ▴" else " ▾", color = ink.copy(alpha = 0.7f), fontSize = 10.5.sp)
+            Icon(mode.icon, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(mode.label, color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (open) " ▴" else " ▾", color = ink.copy(alpha = 0.7f), fontSize = 9.5.sp)
         }
         // 알약 펼치기(2026-11-24): 드롭다운 대신 보기마다 알약이 버튼 아래로 차례로 튀어나온다.
         PillFan(
