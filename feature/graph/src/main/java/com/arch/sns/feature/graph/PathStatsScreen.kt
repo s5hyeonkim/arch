@@ -106,14 +106,16 @@ internal fun PathStatsScreen(
     val color = GraphColors.keyword(instance.keyword)
     // 어두운 바탕에서는 분류 색을 그대로(조금 밝게) 포인트로.
     val deep = lerp(color, Color.White, 0.08f)
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // 창을 열기 전에 앱 화면의 바 여백(12-08, 첫 프레임에 상단 바를 침범했다가 내려오지 않게).
+    val bars = appBars()
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ProvideDialogBars(bars) {
         BoxWithConstraints(Modifier.fillMaxSize().background(StSky)) {
             StarField(Modifier.fillMaxSize())
             // Fold·Tablet: LocalPathSpec 우선, 없으면 이 칸 크기(2026-11-17).
             val spec = pathSpecOrCompute(maxWidth, maxHeight)
             val wide = spec.wide
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().statusBarsPadding()) {
+                Box(Modifier.fillMaxWidth().dialogStatusBars()) {
                     // 상세와 같은 나가기 결(2026-11-22): 하늘색 둥근 네모.
                     Box(
                         Modifier.padding(start = 14.dp, top = 8.dp).size(32.dp).clip(RoundedCornerShape(12.dp))
@@ -146,9 +148,9 @@ internal fun PathStatsScreen(
                     }
                 }
                 val bodyMod = if (wide) {
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp)
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 20.dp, vertical = 14.dp)
                 } else {
-                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = spec.pageMax.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 14.dp)
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = spec.pageMax.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 14.dp, vertical = 14.dp)
                 }
                 Column(bodyMod) {
                     if (tab == 0) {
@@ -266,7 +268,7 @@ internal fun PathStatsScreen(
                 }
             }
         }
-    }
+    } }
 }
 
 /** 넓은 화면: 항목을 좌·우로 나눠 출력. [divided]면 칸 사이 가는 줄, 아니면 12dp 간격. */
