@@ -649,6 +649,7 @@ fun GraphScreen(
                     clearTimelineFocus = vm::clearTimelineFocus,
                     openCinema = vm::openCinema,
                     openTournament = vm::openTournament,
+                    openKindStats = { vm.openKindStats() },
                     quickAdd = vm::quickAdd,
                     saveCell = vm::saveCell,
                     saveDraft = vm::saveDraft,

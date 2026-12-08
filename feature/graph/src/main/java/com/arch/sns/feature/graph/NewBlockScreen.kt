@@ -79,7 +79,7 @@ fun NewBlockScreen(state: NewBlockState, vm: NewBlockViewModel, isChild: Boolean
                 Icon(GraphIcons.Back, contentDescription = "뒤로", tint = Paper.ink, modifier = Modifier.size(20.dp))
             }
             Text(if (same) "같은 기록 추가" else if (isChild) "하위 기록" else "새 기록", color = Paper.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-            Pill(if (d.saving) "발행 중" else "발행", Paper.accentInk, Paper.white, { if (!d.saving) vm.save() }, Modifier.align(Alignment.CenterEnd), enabled = d.title.isNotBlank() && d.keyword.isNotBlank())
+            Pill(if (d.saving) "발행 중" else "발행", Paper.accentInk, Paper.white, { if (!d.saving) vm.save() }, Modifier.align(Alignment.CenterEnd), enabled = (d.title.isNotBlank() || d.parentTitleFor(state.graph) != null) && d.keyword.isNotBlank())
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paper.line))
         // 넓은 화면(편 폴더블, 태블릿): 입력 카드 폭 640dp까지, 가운데(2026-11-17).

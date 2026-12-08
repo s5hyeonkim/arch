@@ -298,6 +298,9 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 통계 페이지 열기·닫기(2026-11-11). */
     fun openStats(id: String, scope: com.arch.sns.core.domain.graph.StatsScope) = _state.update { it.copy(stats = id to scope, sheet = null) }
     fun closeStats() = _state.update { it.copy(stats = null) }
+    /** 분류 통계(2026-12-08). [keyword]가 null이면 가장 많은 분류부터. */
+    fun openKindStats(keyword: String? = null) = _state.update { it.copy(kindStats = keyword.orEmpty(), sheet = null) }
+    fun closeKindStats() = _state.update { it.copy(kindStats = null) }
 
     /** 통계 줄 숨기기·보이기(2026-11-20): 분류와 항목 이름으로 계정에 저장. 화면에는 바로 반영하고 저장은 뒤에서. */
     fun hideStatLine(keyword: String, key: String) = editStatsPrefs { it.hideLine(keyword, key) }

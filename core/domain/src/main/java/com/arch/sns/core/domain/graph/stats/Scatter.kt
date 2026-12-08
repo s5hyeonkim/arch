@@ -17,7 +17,7 @@ object Scatter {
         fun format(x: Double): String = PathStats.format(x, kind, code)
     }
 
-    data class Point(val id: String, val title: String, val x: Double, val y: Double, val me: Boolean)
+    data class Point(val id: String, val title: String, val x: Double, val y: Double, val me: Boolean, /** 상위 이름(12-08), 여러 상위일 때만. */ val sub: String? = null, /** 회차 수(같은 기록을 묶은 수). */ val visits: Int = 1)
 
     /** 고를 수 있는 축: 이 기록에 있고 형제 둘 이상이 값을 가진 숫자 항목(이 기록의 항목 순서). */
     fun axes(graph: ConnectionGraph, instance: GraphBlock): List<Axis> {
@@ -30,6 +30,35 @@ object Scatter {
             val n = sibs.count { valueOf(it, key, kind) != null }
             if (n < 3) null else Axis(key, kind, GraphWire.moneyCode(f))
         }.distinctBy { it.key }
+    }
+
+    /**
+     * 기록 모음의 축(12-08, 분류 통계): 세 기록 이상이 값을 가진 숫자 항목. 순서는 처음 나온 차례.
+     */
+    fun axesOf(records: List<GraphBlock>): List<Axis> {
+        val seen = LinkedHashMap<String, Axis>()
+        records.forEach { b ->
+            b.wire.forEach { f ->
+                val key = f["key"] as? String ?: return@forEach
+                val kind = GraphWire.kindOf(f)
+                if (kind in kinds && key !in seen) seen[key] = Axis(key, kind, GraphWire.moneyCode(f))
+            }
+        }
+        return seen.values.filter { a -> records.count { valueOf(it, a.key, a.kind) != null } >= 3 }
+    }
+
+    /**
+     * 기록 모음의 점(12-08): **같은 기록(회차)은 평균 내어 점 하나**. 여러 상위에서 왔으면 점마다 상위 이름.
+     */
+    fun pointsOf(graph: ConnectionGraph, records: List<GraphBlock>, x: Axis, y: Axis): List<Point> {
+        val subs = PathStats.parentLabels(graph, records)
+        return records.groupBy { graph.repOf(it.id) }.mapNotNull { (rep, list) ->
+            val xs = list.mapNotNull { valueOf(it, x.key, x.kind) }
+            val ys = list.mapNotNull { valueOf(it, y.key, y.kind) }
+            if (xs.isEmpty() || ys.isEmpty()) return@mapNotNull null
+            val latest = list.maxBy { it.createdAt }
+            Point(latest.id, latest.title, xs.average(), ys.average(), me = false, sub = subs[rep], visits = list.size)
+        }
     }
 
     /** 두 축 값이 다 있는 형제만 점으로. */

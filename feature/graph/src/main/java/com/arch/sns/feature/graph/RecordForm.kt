@@ -148,3 +148,10 @@ interface RecordForm {
     fun removePhoto(id: String)
     fun makeCover(id: String)
 }
+
+/**
+ * 타이틀 자동 채움(2026-12-08): 상위를 고르고 타이틀을 비워 두면 상위 타이틀을 쓴다.
+ * 예: `@맛집 흑돼지집` 아래 `@냉면`의 타이틀은 `흑돼지집`. 집 이름을 메뉴마다 또 적지 않게.
+ */
+internal fun EditDraft.parentTitleFor(graph: ConnectionGraph): String? =
+    rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()?.let { graph.byId[it]?.title }?.takeIf { it.isNotBlank() }

@@ -79,6 +79,8 @@ internal fun BoxScope.PathHomeChrome(
         }
         IconButton(GraphIcons.Cup, "밸런스 게임", onClick = actions.openTournament)
         if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
+        // 처음 화면 통계(12-08): 분류로 모아 보는 통계. 기록이 있을 때만.
+        if (graph.blocks.isNotEmpty()) IconButton(GraphIcons.Chart, "분류 통계", onClick = actions.openKindStats)
         ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
     }
 }

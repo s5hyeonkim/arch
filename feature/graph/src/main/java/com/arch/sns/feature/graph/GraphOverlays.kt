@@ -375,6 +375,14 @@ internal fun GraphHostSheets(
         } ?: LaunchedEffect(id) { vm.closeStats() }
     }
 
+    // 분류 통계(2026-12-08): 처음 화면 통계 기호. 분류를 골라 어느 폴더에 있든 모아 본다.
+    state.kindStats?.let { kw ->
+        KindStatsScreen(
+            state.graph, kw.ifBlank { null },
+            prefs = state.statsPrefs, onHide = vm::hideStatLine, onShow = vm::showStatLine, onClose = vm::closeKindStats,
+        )
+    }
+
     // 기록 상세: 기본은 **전체 페이지**(2026-11-18). 절반 시트는 page=false로 열 때만(엿보기).
     // 태블릿 두 칸이면 옆 칸만(시트 없음).
     val sheetBlock = state.sheet?.let { state.graph.byId[it] }
