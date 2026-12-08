@@ -131,8 +131,6 @@ internal fun Orbit(
     shareCredit: ((RecordPath.Group) -> String?)? = null,
     /** 링크로 공개(2026-12-01). null이면 없음. */
     onPublic: ((RecordPath.Group, Boolean, Boolean) -> Unit)? = null,
-    /** 꾹 메뉴 `옮기기`(2026-12-07): 다른 기록(폴더) 고르기. null이면 없음. */
-    onMoveTo: ((RecordPath.Group) -> Unit)? = null,
 ) {
     // 햅틱(2026-11-18): 꾹 누르기 시작, 끌기 끝, 기준 넘음, 확정에 짧게.
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -238,11 +236,15 @@ internal fun Orbit(
         Modifier.fillMaxWidth().offset(y = bandTop).height(300.dp).pointerInput(key, count) {
             // 튕기기(12-08): 손을 뗄 때의 빠르기만큼 더 넘어간다. 살살 밀면 한두 칸, 세게 튕기면 여러 칸.
             val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+            // 끌기 시작한 자리(12-08): 이미 맨 처음·맨 끝에 있을 때 더 당겨야만 추가. 가운데서 밀다가 끝을 넘은 건 추가 아님.
+            var startAt = 0f
             detectHorizontalDragGestures(
-                onDragStart = { tracker.resetTracking() },
+                onDragStart = { tracker.resetTracking(); startAt = pos.value },
                 onDragEnd = {
+                    val atStart = startAt <= 0.05f && pos.value < -pull
+                    val atEnd = startAt >= count - 1 - 0.05f && pos.value > count - 1 + pull
                     val over = pos.value < -pull || pos.value > count - 1 + pull
-                    if (over && slots.firstOrNull() is RecordPath.Slot.Item) onAdd()
+                    if ((atStart || atEnd) && slots.firstOrNull() is RecordPath.Slot.Item) onAdd()
                     // 초당 픽셀 → 초당 칸. 손가락이 오른쪽(+)이면 앞 칸(-)으로.
                     val v = -tracker.calculateVelocity().x / pxPerSlot
                     val from = pos.value
@@ -591,7 +593,6 @@ internal fun Orbit(
                 // 찾기 중에만(12-08): 찾기에서는 누르면 절반 상세가 열려서 들어갈 길이 이것뿐. 평소에는 누르면 들어가니 없음.
                 if (onEnter != null) add(MenuItem(GraphIcons.Orbit, "들어가기", Paper.accent, Paper.accentInk) { onEnter(g) })
                 if (editable) add(MenuItem(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk) { onEdit(g) })
-                if (onMoveTo != null && editable) add(MenuItem(GraphIcons.Move, "옮기기", Glass.copy(alpha = 0.16f), GraphColors.label) { onMoveTo(g) })
                 add(MenuItem(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) { onCopy(g) })
                 if (onPaste != null && editable) add(MenuItem(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { onPaste(g) })
                 // 꾹 메뉴 정리(2026-11-30): 내려받기·멤버 초대는 `공유` 시트로, 자료형은 상세 도구 줄로.
@@ -603,9 +604,9 @@ internal fun Orbit(
             val arcR = if (large) 56.dp else 50.dp
             val dot = 26.dp
             val n = items.size
-            val from = 150f
-            val span = 240f
-            val step2 = if (n > 1) span / (n - 1) else 0f
+            // 간격 좁게(12-08): 240°에 고르게 펼치지 않고 위 가운데(270°)를 중심으로 40°씩.
+            val step2 = 40f
+            val from = 270f - (n - 1) * step2 / 2
             items.forEachIndexed { k, item ->
                 val a = Math.toRadians((from + k * step2).toDouble())
                 val dx = mx + arcR * kotlin.math.cos(a).toFloat()
@@ -620,20 +621,6 @@ internal fun Orbit(
                         .zIndex(3f),
                 ) {
                     ActionDot(item.icon, item.label, item.bg, item.tint, size = dot) { menu = null; item.run() }
-                }
-                // 이름: 고리 바깥쪽(기호에서 같은 방향으로 26dp 더), 가운데 맞춤.
-                val lx = mx + (arcR + 26.dp) * kotlin.math.cos(a).toFloat()
-                val ly = cy + (arcR + 22.dp) * kotlin.math.sin(a).toFloat()
-                Box(
-                    Modifier.align(Alignment.TopCenter)
-                        .offset { IntOffset(lx.roundToPx(), (ly - 8.dp).roundToPx() + bob.value.roundToInt()) }
-                        .width(64.dp).graphicsLayer { alpha = shown.value }.zIndex(3f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        item.label, color = if (item.danger) StatusColors.dangerOnDark else GraphColors.label.copy(alpha = 0.85f),
-                        fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                    )
                 }
             }
         }

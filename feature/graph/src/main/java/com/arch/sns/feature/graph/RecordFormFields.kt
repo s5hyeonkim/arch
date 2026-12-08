@@ -289,8 +289,25 @@ internal fun ParentLine(i: Int, r: EditRow, state: RecordFormState, vm: RecordFo
         Text("같은 기록이라 상위가 같아요", color = Paper.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, start = 4.dp))
         return
     }
+    // 폴더 기호(12-08): 이름을 몰라도 파일 탐색기처럼 열어 가며 고른다. 꾹 메뉴의 `옮기기`를 이리로 합침.
+    var browse by remember { mutableStateOf(false) }
+    if (browse) {
+        val self = state.graph.byId[d.blockId]
+        FolderPickerDialog(
+            graph = state.graph, self = self,
+            currentParentId = r.targets.firstOrNull() ?: self?.parentId,
+            canEdit = { it.mine },
+            onPick = { g -> browse = false; r.targets.firstOrNull()?.let { vm.unpick(i, it) }; vm.pick(i, g.latest.id) },
+            onDismiss = { browse = false },
+        )
+    }
     LabeledLine("상위", trailing = "선택", bad = bad) {
         Box(Modifier.weight(1f).padding(vertical = 6.dp)) { Picker(i, r, state, vm, bad, "예: @독서 헤르만 헤세 읽기") }
+        Box(
+            Modifier.padding(start = 6.dp).size(36.dp).clip(RoundedCornerShape(10.dp)).background(Paper.chip)
+                .clickable { browse = true }.semantics { contentDescription = "기록을 열어 가며 상위 고르기" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(GraphIcons.Folder, contentDescription = null, tint = Paper.ink, modifier = Modifier.size(18.dp)) }
     }
     Suggestions(i, r, state, vm)
     // 관계 이름은 받지 않는다(2026-11-10): 상위 칸의 키는 고른 블록의 종류(양식에 있으면 그 이름)로 저장.
