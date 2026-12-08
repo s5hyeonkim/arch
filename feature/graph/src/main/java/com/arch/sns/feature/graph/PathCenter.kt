@@ -1,5 +1,9 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -221,22 +225,32 @@ private fun AtomWithRail(
     Box(modifier) {
         CenterAtom(inst, Modifier, ballOnly = ballOnly, onClick = onDetail, onLongClick = onMenu, onEditBody = if (canEdit) onEdit else null, onBolt = onBolt.takeUnless { menu })
         if (menu) {
-            Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(x = 58.dp, y = if (ballOnly) 10.dp else 8.dp)
-                    .semantics { contentDescription = "기록 메뉴" },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // 꾹 메뉴 정리(2026-11-30): 편집·복사·붙여넣기·공유·삭제만. SNS 이미지·멤버 초대·내려받기는 `공유` 시트, 자료형은 상세 도구 줄.
-                if (canEdit) AtomRailDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk, onEdit)
-                AtomRailDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label, onCopy)
-                if (canPaste) {
-                    AtomRailDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label, onPaste)
-                }
-                AtomRailDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { hubOpen = true }
-                if (canEdit) AtomRailDot(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White, onDelete)
+            // 꾹 메뉴(12-08 다시): 오른쪽 세로 줄 대신 **구슬을 감싸는 고리**(궤도 칸 메뉴와 같은 모양).
+            // 구슬(92dp) 가운데에서 반지름 74dp, 왼쪽 아래(150°)에서 위를 지나 오른쪽 아래(30°)까지. 아래는 타이틀 자리라 비움.
+            val items = buildList {
+                if (canEdit) add(RingItem(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk, onClick = onEdit))
+                add(RingItem(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label, onClick = onCopy))
+                if (canPaste) add(RingItem(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label, onClick = onPaste))
+                add(RingItem(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { hubOpen = true })
+                if (canEdit) add(RingItem(GraphIcons.Trash, "삭제", StatusColors.dangerOnDark, Color.White, danger = true, onClick = onDelete))
+            }
+            val r = 74.dp
+            val dot = 30.dp
+            val cy = 46.dp
+            val n = items.size
+            // 간격 좁게(12-08): 위 가운데(270°)를 중심으로 34°씩.
+            val step = 34f
+            val from = 270f - (n - 1) * step / 2
+            items.forEachIndexed { k, item ->
+                val a = Math.toRadians((from + k * step).toDouble())
+                val cos = kotlin.math.cos(a).toFloat(); val sin = kotlin.math.sin(a).toFloat()
+                val shown = remember(inst.id) { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(inst.id) { kotlinx.coroutines.delay(k * 30L); shown.animateTo(1f, androidx.compose.animation.core.tween(160)) }
+                Box(
+                    Modifier.align(Alignment.TopCenter)
+                        .offset { IntOffset((r * cos * shown.value).roundToPx(), (cy + r * sin * shown.value - dot / 2).roundToPx()) }
+                        .graphicsLayer { alpha = shown.value }.zIndex(3f),
+                ) { AtomRailDot(item.icon, item.label, item.bg, item.tint, item.onClick) }
             }
         }
         if (hubOpen) {
@@ -252,18 +266,21 @@ private fun AtomWithRail(
     }
 }
 
+/** 가운데 구슬 꾹 메뉴 한 칸(12-08). */
+private class RingItem(val icon: ImageVector, val label: String, val bg: Color, val tint: Color, val danger: Boolean = false, val onClick: () -> Unit)
+
 @Composable
 private fun AtomRailDot(icon: ImageVector, label: String, bg: Color, tint: Color, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(36.dp)
+            .size(30.dp)
             .clip(CircleShape)
             .background(bg)
             .border(1.dp, Glass.copy(alpha = 0.18f), CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp)) }
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp)) }
 }
 
 /**

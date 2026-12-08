@@ -279,11 +279,6 @@ internal fun PathOrbitBody(
     val manual = sort == com.arch.sns.core.domain.graph.OrbitSort.Manual && !rev
     val shownItems = remember(items, keep) { keep.map { items[it] } }
     val shownSlots = if (manual) slots else RecordPath.slots(shownItems)
-    // 옮기기(12-07): 꾹 메뉴 → 옮길 곳(폴더) 고르기 → 그 아래로.
-    var moving by remember { androidx.compose.runtime.mutableStateOf<RecordPath.Group?>(null) }
-    moving?.let { mv ->
-        MovePickerDialog(graph, mv, state::canEdit, onPick = { dest -> moving = null; actions.nestUnder(mv, dest) }, onDismiss = { moving = null })
-    }
     Orbit(
         slots = shownSlots,
         key = "${inst?.id}|$query|${sort.name}|$rev",
@@ -345,7 +340,6 @@ internal fun PathOrbitBody(
         graph = graph,
         shareCredit = { g -> if (g.latest.mine) author else null },
         onPublic = { g, on, ch -> actions.setPublicLink(g.latest.id, on, ch) },
-        onMoveTo = if (query == null) ({ g -> moving = g }) else null,
     )
 }
 
