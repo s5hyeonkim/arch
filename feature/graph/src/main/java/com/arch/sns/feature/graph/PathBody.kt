@@ -62,7 +62,32 @@ internal fun BoxScope.PathTableOrTimeline(
     )
     val chromePad = spec.chromePad.dp
     val topExtra = if (spec.isTablet) PathSizing.Vert.TABLE_TOP_TABLET_EXTRA.dp else 0.dp
-    if (state.pathMap) {
+    if (state.pathStats && inst == null) {
+        // 처음 화면 통계(12-08): 분류 칩을 골라 모아 보는 분류 통계를 궤도 자리에.
+        KindStatsPane(
+            graph, null,
+            prefs = state.statsPrefs, onHide = actions.hideStatLine, onShow = actions.showStatLine,
+            pageMax = spec.pageMax.dp, inDialog = false,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
+                .padding(start = chromePad, end = chromePad, top = tableTop + topExtra, bottom = tableBottom)
+                .navigationBarsPadding()
+                .fillMaxWidth()
+                .fillMaxHeight(),
+        )
+    } else if (state.pathStats && inst != null) {
+        // 통계 보기(12-08): 예전 통계 창의 몸통을 궤도 자리에. 하위가 있으면 `하위 기록` 탭부터.
+        val kids = remember(graph, inst.id) { com.arch.sns.core.domain.graph.stats.PathStats.descendants(graph, inst).isNotEmpty() }
+        PathStatsTabs(
+            graph, inst, kids,
+            prefs = state.statsPrefs, onHide = actions.hideStatLine, onShow = actions.showStatLine,
+            wide = spec.wide, pageMax = spec.pageMax.dp, inDialog = false,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
+                .padding(start = chromePad, end = chromePad, top = tableTop + topExtra, bottom = tableBottom)
+                .navigationBarsPadding()
+                .fillMaxWidth()
+                .fillMaxHeight(),
+        )
+    } else if (state.pathMap) {
         // 장소 보기(2026-11-18): 모든 회차·손자 장소. 줄 누르면 상세.
         PathPlaceMap(
             groups = placeGroups,

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,12 +76,12 @@ internal fun BoxScope.PathHomeChrome(
     ) {
         // 스킨·샵은 향후 업데이트(2026-11-23). 스킨 고르기는 앱 설정(12-04).
         if (GraphFeatures.skinShop) ShopButton(actions.openShop)
-        IconButton(GraphIcons.Cup, "밸런스 게임", onClick = actions.openTournament)
-        // 시네마는 늘 보인다(12-08). 사진이 없으면 누를 때 "사진이 있는 기록이 없어요".
-        IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
-        // 처음 화면 통계(12-08): 분류로 모아 보는 통계. 기록이 있을 때만.
-        if (graph.blocks.isNotEmpty()) IconButton(GraphIcons.Chart, "분류 통계", onClick = actions.openKindStats)
-        ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
+        // 시네마·밸런스 게임은 ▶ 하나로(12-08). 사진이 없으면 시네마를 누를 때 "사진이 있는 기록이 없어요".
+        PlayMenuButton(onCinema = actions.openCinema, onTournament = actions.openTournament)
+        // 처음 화면 통계(12-08)도 보기 목록의 `통계`로: 분류로 모아 보는 통계. 기록이 있을 때만.
+        Box(Modifier.padding(start = ToolInk.SIDE.dp)) {
+            ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable, showStats = graph.blocks.isNotEmpty())
+        }
     }
 }
 
@@ -183,15 +185,34 @@ internal fun PathToolButtons(
         BoltButton("같은 기록 바로 추가", onClick = onBolt)
     }
     if (GraphFeatures.skinShop) ShopButton(onShop)
-    IconButton(GraphIcons.Cup, "밸런스 게임", onClick = onTournament)
-    // 시네마는 늘 보인다(12-08).
-    IconButton(GraphIcons.Play, "시네마", onClick = onCinema)
-    if (showStats && inst != null && query == null) {
-        IconButton(GraphIcons.Chart, "통계") {
-            onStats(inst.id, if (childrenEmpty) StatsScope.Same else StatsScope.Children)
-        }
+    // 찾는 중에는 밸런스 게임·시네마를 숨긴다(12-08). 그 밖에는 늘 보인다.
+    if (query == null) PlayMenuButton(onCinema = onCinema, onTournament = onTournament)
+    // 통계는 보기 목록으로 옮김(12-08). 정렬은 알약 드롭박스(12-08).
+    // 알약은 양옆 [ToolInk.SIDE]만큼 띄워(맨 끝 보기 알약은 왼쪽만) 기호·알약 사이가 모두 같은 간격.
+    if (showSort) Box(Modifier.padding(horizontal = ToolInk.SIDE.dp)) { OrbitSortButton() }
+    Box(Modifier.padding(start = if (showSort) 0.dp else ToolInk.SIDE.dp)) {
+        ViewModeButton(mode, onView, showMap = showMap, showTable = showTable, showStats = showStats && inst != null && query == null)
     }
-    if (showSort) OrbitSortButton()
-    ViewModeButton(mode, onView, showMap = showMap, showTable = showTable)
 }
 
+
+/**
+ * 놀이 묶음(12-08): 게임 패드 기호 하나(안의 시네마 기호와 겹치지 않게). 누르면 `시네마`·`밸런스 게임` 알약이 펼쳐진다(보기 알약과 같은 펼치기).
+ * 둘 다 모은 기록으로 따로 여는 화면이라 보기 목록과 나눴다. 통계는 보기 목록.
+ */
+@Composable
+internal fun PlayMenuButton(onCinema: () -> Unit, onTournament: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(GraphIcons.Game, "시네마와 밸런스 게임", on = open, snug = true) { open = true }
+        PillFan(
+            open = open,
+            onDismiss = { open = false },
+            tiny = true,
+            items = listOf(
+                FanItem("시네마", GraphIcons.Movie, on = false) { open = false; onCinema() },
+                FanItem("밸런스 게임", GraphIcons.Cup, on = false) { open = false; onTournament() },
+            ),
+        )
+    }
+}

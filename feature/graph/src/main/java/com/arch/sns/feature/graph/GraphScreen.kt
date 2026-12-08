@@ -633,6 +633,8 @@ fun GraphScreen(
                     moveChild = vm::moveChild,
                     nestUnder = vm::nestUnder,
                     openStats = vm::openStats,
+                    hideStatLine = vm::hideStatLine,
+                    showStatLine = vm::showStatLine,
                     openMap = vm::openMap,
                     toggleImmersive = vm::toggleImmersive,
                     openShare = vm::openShare,

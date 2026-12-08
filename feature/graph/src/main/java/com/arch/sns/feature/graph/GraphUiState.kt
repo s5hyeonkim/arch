@@ -96,6 +96,8 @@ data class GraphUiState(
     val tournamentCards: List<com.arch.sns.core.domain.graph.RecordTournament.Card> = emptyList(),
     /** 장소 보기(2026-11-18, 지도 위 점). 표·타임라인과 함께 켜지지 않는다. */
     val pathMap: Boolean = false,
+    /** 통계 보기(12-08): 보기 목록의 `통계`. 기록 안에서, 볼 만한 통계가 있을 때만. */
+    val pathStats: Boolean = false,
     /** 표 한 장을 전체로(2026-11-18). 표 머리 오른쪽 버튼. 앱 상단 바 전체 화면과 별개. */
     val pathTableFull: Boolean = false,
     /** 표에서 회차 「전체」(2026-11-20). 모든 회차 직속 하위를 한 표에. 표 모드에서만. */
