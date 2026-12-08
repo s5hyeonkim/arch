@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphBlock
 import com.arch.sns.core.domain.graph.PlanStatus
@@ -574,38 +575,66 @@ internal fun Orbit(
                 }
             }
         }
-        // 꾹 메뉴: 편집 · 내보내기 · 삭제 · 초대 · 설정 (동동, 손을 뗄 때)
+        // 꾹 메뉴(12-08 다시): **구슬을 감싸는 고리**에 작은 기호(26dp)와 이름. 한 줄로 늘어놓으면 폰 폭을 넘었다.
+        // 아래(타이틀 자리)는 비우고 왼쪽 아래 → 위 → 오른쪽 아래로 돈다. `들어가기`는 찾기 중에만(평소엔 누르면 들어감).
         val m = menu
         val ms = m?.let { slots.getOrNull(it) } as? RecordPath.Slot.Item
         if (m != null && ms != null) {
             val d = m - p
             val th = d * step
             val mx = radius * sin(th)
-            // 요약·예정/보류 줄이 있으면 메뉴를 더 아래로(2026-11-17).
-            val hasSub = RecordSubtitle.listOf(ms.group.latest) != null
-            val hasStatus = SHOW_STATUS_IN_ORBIT && PlanStatus.of(ms.group.latest).label.isNotEmpty()
-            val below = (if (large) 84.dp else 72.dp) + (if (hasSub) 14.dp else 0.dp) + (if (hasStatus) 16.dp else 0.dp)
-            val my = itemY - radius * (1f - cos(th)) + below - lift - bandTop
-            Row(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .offset { IntOffset(mx.roundToPx(), my.roundToPx() + bob.value.roundToInt()) },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (onEnter != null) {
-                    ActionDot(GraphIcons.Orbit, "들어가기", Paper.accent, Paper.accentInk) { menu = null; onEnter(ms.group) }
-                }
-                if (canEdit(ms.group.latest)) ActionDot(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk) { menu = null; onEdit(ms.group) }
-                if (onMoveTo != null && canEdit(ms.group.latest)) {
-                    ActionDot(GraphIcons.Move, "옮기기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onMoveTo(ms.group) }
-                }
-                ActionDot(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onCopy(ms.group) }
-                if (onPaste != null && canEdit(ms.group.latest)) {
-                    ActionDot(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; onPaste(ms.group) }
-                }
+            // 구슬 가운데(띠 좌표): 칸 위쪽 + 위 여백 18dp + 구슬 반지름.
+            val cy = itemY - radius * (1f - cos(th)) - 28.dp - 14.dp - lift - bandTop + 18.dp + ball / 2
+            val g = ms.group
+            val editable = canEdit(g.latest)
+            val items = buildList {
+                // 찾기 중에만(12-08): 찾기에서는 누르면 절반 상세가 열려서 들어갈 길이 이것뿐. 평소에는 누르면 들어가니 없음.
+                if (onEnter != null) add(MenuItem(GraphIcons.Orbit, "들어가기", Paper.accent, Paper.accentInk) { onEnter(g) })
+                if (editable) add(MenuItem(GraphIcons.Edit, "편집", Paper.accent, Paper.accentInk) { onEdit(g) })
+                if (onMoveTo != null && editable) add(MenuItem(GraphIcons.Move, "옮기기", Glass.copy(alpha = 0.16f), GraphColors.label) { onMoveTo(g) })
+                add(MenuItem(GraphIcons.Copy, "복사", Glass.copy(alpha = 0.16f), GraphColors.label) { onCopy(g) })
+                if (onPaste != null && editable) add(MenuItem(GraphIcons.Paste, "붙여넣기", Glass.copy(alpha = 0.16f), GraphColors.label) { onPaste(g) })
                 // 꾹 메뉴 정리(2026-11-30): 내려받기·멤버 초대는 `공유` 시트로, 자료형은 상세 도구 줄로.
-                ActionDot(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { menu = null; hubGroup = ms.group }
-                ActionDot(GraphIcons.Trash, "삭제", Glass.copy(alpha = 0.16f), StatusColors.dangerOnDark) { menu = null; onDelete(ms.group) }
+                add(MenuItem(GraphIcons.ShareOut, "공유", Glass.copy(alpha = 0.16f), GraphColors.label) { hubGroup = g })
+                add(MenuItem(GraphIcons.Trash, "삭제", Glass.copy(alpha = 0.16f), StatusColors.dangerOnDark, danger = true) { onDelete(g) })
+            }
+            // 고리: 구슬 가운데에서 반지름 50dp(넓은 화면 56). 150°(왼쪽 아래)에서 위를 지나 30°(오른쪽 아래)까지 240°를 고르게.
+            // 화면 좌표라 270°가 위. 아래 120°는 타이틀이 있어 비운다.
+            val arcR = if (large) 56.dp else 50.dp
+            val dot = 26.dp
+            val n = items.size
+            val from = 150f
+            val span = 240f
+            val step2 = if (n > 1) span / (n - 1) else 0f
+            items.forEachIndexed { k, item ->
+                val a = Math.toRadians((from + k * step2).toDouble())
+                val dx = mx + arcR * kotlin.math.cos(a).toFloat()
+                val dy = cy + arcR * kotlin.math.sin(a).toFloat()
+                // 펼쳐질 때 차례로(30ms씩) 구슬에서 나오듯.
+                val shown = remember(m) { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(m) { kotlinx.coroutines.delay(k * 30L); shown.animateTo(1f, tween(160)) }
+                Box(
+                    Modifier.align(Alignment.TopCenter)
+                        .offset { IntOffset((mx + (dx - mx) * shown.value).roundToPx(), (cy + (dy - cy) * shown.value - dot / 2).roundToPx() + bob.value.roundToInt()) }
+                        .graphicsLayer { alpha = shown.value }
+                        .zIndex(3f),
+                ) {
+                    ActionDot(item.icon, item.label, item.bg, item.tint, size = dot) { menu = null; item.run() }
+                }
+                // 이름: 고리 바깥쪽(기호에서 같은 방향으로 26dp 더), 가운데 맞춤.
+                val lx = mx + (arcR + 26.dp) * kotlin.math.cos(a).toFloat()
+                val ly = cy + (arcR + 22.dp) * kotlin.math.sin(a).toFloat()
+                Box(
+                    Modifier.align(Alignment.TopCenter)
+                        .offset { IntOffset(lx.roundToPx(), (ly - 8.dp).roundToPx() + bob.value.roundToInt()) }
+                        .width(64.dp).graphicsLayer { alpha = shown.value }.zIndex(3f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        item.label, color = if (item.danger) StatusColors.dangerOnDark else GraphColors.label.copy(alpha = 0.85f),
+                        fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -715,10 +744,20 @@ private fun PlanWhenLabel(
 }
 
 @Composable
-private fun ActionDot(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, bg: Color, tint: Color, onClick: () -> Unit) {
+private fun ActionDot(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, bg: Color, tint: Color, size: androidx.compose.ui.unit.Dp = 32.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(bg).border(1.dp, Glass.copy(alpha = 0.18f), CircleShape)
+        Modifier.size(size).clip(CircleShape).background(bg).border(1.dp, Glass.copy(alpha = 0.18f), CircleShape)
             .clickable(onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp)) }
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.48f)) }
 }
+
+/** 꾹 메뉴 한 칸(12-08). */
+private class MenuItem(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val bg: Color,
+    val tint: Color,
+    val danger: Boolean = false,
+    val run: () -> Unit,
+)
