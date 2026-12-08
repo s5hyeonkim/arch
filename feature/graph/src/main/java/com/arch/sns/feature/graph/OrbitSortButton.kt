@@ -2,7 +2,18 @@ package com.arch.sns.feature.graph
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.border
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,8 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,8 +71,9 @@ internal object OrbitSortPref {
 }
 
 /**
- * 도구 줄 정렬 기호(궤도, 기록 안). 누르면 알약 펼치기, 지금 정렬은 하늘색에 방향 `이름순 ↑`.
- * 같은 정렬을 다시 누르면 거꾸로, 또 누르면 정렬 끔. 정렬 중이면 기호 오른쪽 아래에 작은 방향 화살표.
+ * 도구 줄 정렬 드롭박스(12-08, 기호에서 알약으로). 보기 알약과 같은 높이 28의 테두리 알약:
+ * 꺼져 있으면 `정렬 ▾`(흐린 글자), 켜져 있으면 `이름순 ↑ ▾`(하늘 글자). 누르면 알약 펼치기.
+ * 같은 정렬을 다시 누르면 거꾸로, 또 누르면 정렬 끔(내 순서).
  */
 @Composable
 internal fun OrbitSortButton() {
@@ -72,22 +82,24 @@ internal fun OrbitSortButton() {
     var open by remember { mutableStateOf(false) }
     val now = OrbitSortPref.mode
     val rev = OrbitSortPref.reverse
+    val on = now != OrbitSort.Manual
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box {
-        val desc = if (now == OrbitSort.Manual) "정렬, 지금 내 순서" else "정렬, 지금 ${now.label} ${if (now.arrow(rev) == "↑") "오름" else "내림"}"
-        IconButton(GraphIcons.Sort, desc) { open = true }
-        if (now != OrbitSort.Manual) {
-            // 긴 막대 아래, 짧은 막대 오른쪽 빈 칸. 버튼 밖으로 내면 궤도 알약과 붙는다(12-07).
-            Text(
-                now.arrow(rev),
-                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-7).dp, y = (-6).dp),
-                style = TextStyle(
-                    color = com.arch.sns.core.designsystem.ArchColors.accent,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 8.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                ),
-            )
+        val desc = if (!on) "정렬, 지금 내 순서" else "정렬, 지금 ${now.label} ${if (now.arrow(rev) == "↑") "오름" else "내림"}"
+        val ink = if (on) PathPaint.current.accentText else GraphColors.label.copy(alpha = 0.8f)
+        Row(
+            Modifier.pressScale(src).height(28.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .border(1.dp, if (on) ink.copy(alpha = 0.55f) else GraphColors.label.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                .pressClick(src) { open = true }
+                .padding(start = 8.dp, end = 7.dp)
+                .semantics { contentDescription = desc },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(GraphIcons.Sort, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (on) "${now.label} ${now.arrow(rev)}" else "정렬", color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (open) " ▴" else " ▾", color = ink.copy(alpha = 0.7f), fontSize = 9.5.sp)
         }
         PillFan(
             open = open,

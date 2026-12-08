@@ -696,6 +696,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
             s.pathTable -> PathMode.Timeline
             s.pathTimeline -> PathMode.Orbit
             s.pathCalendar -> PathMode.Orbit
+            s.pathStats -> PathMode.Orbit
             else -> PathMode.Table
         }
         path.setView(mode)

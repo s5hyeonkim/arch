@@ -14,6 +14,7 @@ data class PathNavFrame(
     val pathTimeline: Boolean = false,
     val pathCalendar: Boolean = false,
     val pathMap: Boolean = false,
+    val pathStats: Boolean = false,
     val pathTableFull: Boolean = false,
     val pathTableAll: Boolean = false,
     val omniHidden: Boolean = false,
@@ -34,6 +35,7 @@ fun GraphUiState.toNavFrame() = PathNavFrame(
     pathTimeline = pathTimeline,
     pathCalendar = pathCalendar,
     pathMap = pathMap,
+    pathStats = pathStats,
     pathTableFull = pathTableFull,
     pathTableAll = pathTableAll,
     omniHidden = omniHidden,
@@ -53,6 +55,7 @@ fun GraphUiState.sameNavAs(f: PathNavFrame): Boolean =
         pathTimeline == f.pathTimeline &&
         pathCalendar == f.pathCalendar &&
         pathMap == f.pathMap &&
+        pathStats == f.pathStats &&
         pathTableFull == f.pathTableFull &&
         pathTableAll == f.pathTableAll &&
         omniHidden == f.omniHidden &&

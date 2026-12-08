@@ -102,8 +102,6 @@ internal fun PathStatsScreen(
     onShow: (keyword: String, key: String) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
-    val childCount = graph.children[instance.id].orEmpty().size
-    var tab by remember(instance.id) { mutableStateOf(if (kids && childCount > 0) 1 else 0) }
     val color = GraphColors.keyword(instance.keyword)
     // 어두운 바탕에서는 분류 색을 그대로(조금 밝게) 포인트로.
     val deep = lerp(color, Color.White, 0.08f)
@@ -141,137 +139,171 @@ internal fun PathStatsScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.size(width = 28.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(deep))
-                        Spacer(Modifier.height(16.dp))
-                        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f)).border(1.dp, StBorder, RoundedCornerShape(999.dp)).padding(3.dp)) {
-                            TabPill("비교", null, tab == 0, enabled = true) { tab = 0 }
-                            TabPill("하위 기록", childCount, tab == 1, enabled = childCount > 0) { tab = 1 }
+                    }
+                }
+                PathStatsTabs(
+                    graph, instance, kids, prefs, onHide, onShow,
+                    wide = wide, pageMax = spec.pageMax.dp, inDialog = true,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
+        }
+    } }
+}
+
+/**
+ * 통계 몸통(12-08): `비교 | 하위 기록` 탭과 카드들. 창([PathStatsScreen])과 보기 목록의 `통계`([inDialog] false)가 같이 쓴다.
+ * 보기로 쓸 때는 밤하늘 둥근 판 안에 그려 종이 스킨에서도 카드 색이 그대로 보이게.
+ */
+@Composable
+internal fun PathStatsTabs(
+    graph: ConnectionGraph,
+    instance: GraphBlock,
+    kids: Boolean,
+    prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs,
+    onHide: (keyword: String, key: String) -> Unit,
+    onShow: (keyword: String, key: String) -> Unit,
+    wide: Boolean,
+    pageMax: androidx.compose.ui.unit.Dp,
+    inDialog: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val childCount = graph.children[instance.id].orEmpty().size
+    var tab by remember(instance.id) { mutableStateOf(if (kids && childCount > 0) 1 else 0) }
+    val color = GraphColors.keyword(instance.keyword)
+    val deep = lerp(color, Color.White, 0.08f)
+    Column(
+        modifier.then(if (inDialog) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).background(StSky).border(1.dp, StBorder, RoundedCornerShape(18.dp))),
+    ) {
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).padding(top = if (inDialog) 0.dp else 12.dp)
+                .clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f)).border(1.dp, StBorder, RoundedCornerShape(999.dp)).padding(3.dp),
+        ) {
+            TabPill("비교", null, tab == 0, enabled = true) { tab = 0 }
+            TabPill("하위 기록", childCount, tab == 1, enabled = childCount > 0) { tab = 1 }
+        }
+        val bodyMod = if (wide) {
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).then(if (inDialog) Modifier.dialogNavBars() else Modifier).padding(horizontal = 20.dp, vertical = 14.dp)
+        } else {
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = pageMax).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).then(if (inDialog) Modifier.dialogNavBars() else Modifier).padding(horizontal = 14.dp, vertical = 14.dp)
+        }
+        Column(bodyMod) {
+            if (tab == 0) {
+                val card = remember(graph, instance.id) { PathStats.compare(graph, instance) }
+                // 적용 범위(12-07): 처음 바꿀 때 `이 기록만`·`같은 목록 @분류 N개 모두`를 묻고, 이 화면에서는 그 답을 계속 쓴다.
+                val listId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.listId(graph, instance) }
+                val recId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.recordId(graph, instance) }
+                val scopeList = remember(listId, recId) { com.arch.sns.core.domain.graph.stats.StatsPrefs.scopes(instance.keyword, listId, recId) }
+                var applyAll by remember(instance.id) { mutableStateOf<Boolean?>(if (card.siblings > 1) null else false) }
+                var pending by remember(instance.id) { mutableStateOf<((Boolean) -> Unit)?>(null) }
+                val target = { all: Boolean -> if (all) com.arch.sns.core.domain.graph.stats.StatsPrefs.listScope(instance.keyword, listId) else com.arch.sns.core.domain.graph.stats.StatsPrefs.recordScope(instance.keyword, recId) }
+                fun scoped(action: (Boolean) -> Unit) { val a = applyAll; if (a != null) action(a) else pending = action }
+                // 켜기(숨기기·좋은 쪽·축): 고른 범위에. 끄기(보이기): 고른 범위와 그보다 넓은 곳에서 지워 실제로 보이게.
+                val scopedHide = { name: String -> scoped { all -> onHide(target(all), name) } }
+                val scopedShow = { name: String -> scoped { all -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, name) } } }
+                pending?.let { act ->
+                    ScopeDialog(
+                        where = card.where, count = card.siblings,
+                        onPick = { all -> applyAll = all; pending = null; act(all) },
+                        onDismiss = { pending = null },
+                    )
+                }
+                StatCard(color) {
+                    val kw0 = instance.keyword
+                    val keys0 = card.lines.map { it.key }
+                    val hidden0 = prefs.scopedHidden(kw0, listId, recId).filter { it in keys0 }
+                    // 숨기기(2026-11-30 다시): 창 없이 카드 안에서. 누르면 숨긴 항목까지 모두 나오고 줄마다 체크 상자(체크 = 숨김).
+                    var editing0 by remember(instance.id) { mutableStateOf(false) }
+                    val picker: @Composable () -> Unit = { HideButton(editing0, hidden0.size, keys0.size) { editing0 = !editing0 } }
+                    if (card.siblings > 1) CardHead(card.where, "${card.siblings}곳과 비교", near = false, trailing = picker)
+                    else if (keys0.size > 1) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) { picker() }
+                    if (card.lines.isEmpty()) {
+                        Column(Modifier.padding(vertical = 16.dp)) {
+                            Text("비교할 기록이 아직 없어요", color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${PathStats.josa(card.where, "을", "를")} 더 남기거나 이 기록을 다시 남기면 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    } else {
+                        // 볼 필요 없는 항목 숨기기(2026-11-20): 꾹 눌러 숨기고, 카드 아래 `숨긴 항목 N ▾`에서 다시 보이기.
+                        val keys = card.lines.map { it.key }
+                        val hidden = prefs.scopedHidden(instance.keyword, listId, recId).filter { it in keys }
+                        val shown = if (editing0) card.lines else card.lines.filter { it.key !in hidden }
+                        val row: @Composable (PathStats.Compare) -> Unit = { c ->
+                            HideRow(c.key, editing0, c.key in hidden, { scopedHide(c.key) }, { scopedShow(c.key) }) { CompareRow(c, deep) }
+                        }
+                        if (wide) {
+                            TwoCol(shown) { c -> row(c) }
+                        } else {
+                            shown.forEachIndexed { i, c ->
+                                if (i > 0) StDivider()
+                                row(c)
+                            }
                         }
                     }
                 }
-                val bodyMod = if (wide) {
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 20.dp, vertical = 14.dp)
-                } else {
-                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = spec.pageMax.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 14.dp, vertical = 14.dp)
+                // 분포(12-07): 두 숫자 항목을 가로·세로로, 좋은 쪽이 오른쪽·위.
+                val axes = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.axes(graph, instance) }
+                if (axes.size >= 2) {
+                    Spacer(Modifier.height(12.dp))
+                    ScatterCard(
+                        key = instance.id,
+                        pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.points(graph, instance, ax, ay) },
+                        axes = axes, color = deep,
+                        prefs = prefs, scopes = scopeList,
+                        // 한 번에(지우기 먼저, 그다음 켜기). 범위를 처음 물을 때도 한 묶음으로.
+                        onChange = { unset, set ->
+                            scoped { all ->
+                                unset.forEach { n -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, n) } }
+                                set.forEach { n -> onHide(target(all), n) }
+                            }
+                        },
+                    )
                 }
-                Column(bodyMod) {
-                    if (tab == 0) {
-                        val card = remember(graph, instance.id) { PathStats.compare(graph, instance) }
-                        // 적용 범위(12-07): 처음 바꿀 때 `이 기록만`·`같은 목록 @분류 N개 모두`를 묻고, 이 화면에서는 그 답을 계속 쓴다.
-                        val listId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.listId(graph, instance) }
-                        val recId = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.recordId(graph, instance) }
-                        val scopeList = remember(listId, recId) { com.arch.sns.core.domain.graph.stats.StatsPrefs.scopes(instance.keyword, listId, recId) }
-                        var applyAll by remember(instance.id) { mutableStateOf<Boolean?>(if (card.siblings > 1) null else false) }
-                        var pending by remember(instance.id) { mutableStateOf<((Boolean) -> Unit)?>(null) }
-                        val target = { all: Boolean -> if (all) com.arch.sns.core.domain.graph.stats.StatsPrefs.listScope(instance.keyword, listId) else com.arch.sns.core.domain.graph.stats.StatsPrefs.recordScope(instance.keyword, recId) }
-                        fun scoped(action: (Boolean) -> Unit) { val a = applyAll; if (a != null) action(a) else pending = action }
-                        // 켜기(숨기기·좋은 쪽·축): 고른 범위에. 끄기(보이기): 고른 범위와 그보다 넓은 곳에서 지워 실제로 보이게.
-                        val scopedHide = { name: String -> scoped { all -> onHide(target(all), name) } }
-                        val scopedShow = { name: String -> scoped { all -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, name) } } }
-                        pending?.let { act ->
-                            ScopeDialog(
-                                where = card.where, count = card.siblings,
-                                onPick = { all -> applyAll = all; pending = null; act(all) },
-                                onDismiss = { pending = null },
-                            )
-                        }
-                        StatCard(color) {
-                            val kw0 = instance.keyword
-                            val keys0 = card.lines.map { it.key }
-                            val hidden0 = prefs.scopedHidden(kw0, listId, recId).filter { it in keys0 }
-                            // 숨기기(2026-11-30 다시): 창 없이 카드 안에서. 누르면 숨긴 항목까지 모두 나오고 줄마다 체크 상자(체크 = 숨김).
-                            var editing0 by remember(instance.id) { mutableStateOf(false) }
-                            val picker: @Composable () -> Unit = { HideButton(editing0, hidden0.size, keys0.size) { editing0 = !editing0 } }
-                            if (card.siblings > 1) CardHead(card.where, "${card.siblings}곳과 비교", near = false, trailing = picker)
-                            else if (keys0.size > 1) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) { picker() }
-                            if (card.lines.isEmpty()) {
-                                Column(Modifier.padding(vertical = 16.dp)) {
-                                    Text("비교할 기록이 아직 없어요", color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("${PathStats.josa(card.where, "을", "를")} 더 남기거나 이 기록을 다시 남기면 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                                }
-                            } else {
-                                // 볼 필요 없는 항목 숨기기(2026-11-20): 꾹 눌러 숨기고, 카드 아래 `숨긴 항목 N ▾`에서 다시 보이기.
-                                val keys = card.lines.map { it.key }
-                                val hidden = prefs.scopedHidden(instance.keyword, listId, recId).filter { it in keys }
-                                val shown = if (editing0) card.lines else card.lines.filter { it.key !in hidden }
-                                val row: @Composable (PathStats.Compare) -> Unit = { c ->
-                                    HideRow(c.key, editing0, c.key in hidden, { scopedHide(c.key) }, { scopedShow(c.key) }) { CompareRow(c, deep) }
-                                }
-                                if (wide) {
-                                    TwoCol(shown) { c -> row(c) }
-                                } else {
-                                    shown.forEachIndexed { i, c ->
-                                        if (i > 0) StDivider()
-                                        row(c)
-                                    }
-                                }
-                            }
-                        }
-                        // 분포(12-07): 두 숫자 항목을 가로·세로로, 좋은 쪽이 오른쪽·위.
-                        val axes = remember(graph, instance.id) { com.arch.sns.core.domain.graph.stats.Scatter.axes(graph, instance) }
-                        if (axes.size >= 2) {
-                            Spacer(Modifier.height(12.dp))
-                            ScatterCard(
-                                key = instance.id,
-                                pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.points(graph, instance, ax, ay) },
-                                axes = axes, color = deep,
-                                prefs = prefs, scopes = scopeList,
-                                // 한 번에(지우기 먼저, 그다음 켜기). 범위를 처음 물을 때도 한 묶음으로.
-                                onChange = { unset, set ->
-                                    scoped { all ->
-                                        unset.forEach { n -> (if (all) scopeList.drop(1) else scopeList).forEach { onShow(it, n) } }
-                                        set.forEach { n -> onHide(target(all), n) }
-                                    }
-                                },
-                            )
-                        }
-                    } else {
-                        // 분류별 | 모두(2026-11-30): 같은 분류가 둘 이상 있으면 분류별로 시작, 없으면 모두.
-                        val sameKw = remember(graph, instance.id) { PathStats.descendants(graph, instance).groupBy { it.keyword }.any { it.value.size >= 2 } }
-                        var allView by remember(instance.id) { mutableStateOf(!sameKw) }
-                        Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ViewChip("분류별", !allView) { allView = false }
-                            ViewChip("모두", allView) { allView = true }
-                        }
-                        // 선택 칸으로 거르기(2026-11-19): `#테마` 옵션 칩을 누르면 그 옵션을 고른 하위 기록만. 다시 누르면 풀림.
-                        var filter by remember(instance.id) { mutableStateOf<PathStats.Filter?>(null) }
-                        val filterFields = remember(graph, instance.id) { PathStats.filterFields(graph, instance) }
-                        if (filterFields.isNotEmpty()) {
-                            FilterDrops(filterFields, filter) { filter = it }
-                            Spacer(Modifier.height(12.dp))
-                        }
-                        val cards = remember(graph, instance.id, filter, allView) {
-                            if (allView) listOfNotNull(PathStats.allCard(graph, instance, filter)) else PathStats.childCards(graph, instance, filter = filter)
-                        }
-                        if (allView) {
-                            cards.firstOrNull()?.let { c ->
-                                val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
-                                AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
-                            }
-                        }
-                        if (cards.isEmpty() && filter != null) {
-                            // 선택·리스트 모두 한 문구(2026-11-30).
-                            Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
-                        }
-                        if (allView) Unit
-                        else if (wide) {
-                            TwoCol(cards, gap = 12.dp, divided = false) { c ->
-                                val kc = GraphColors.keyword(c.keyword)
-                                val kd = lerp(kc, Color.White, 0.08f)
-                                ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
-                            }
-                        } else {
-                            cards.forEach { c ->
-                                val kc = GraphColors.keyword(c.keyword)
-                                val kd = lerp(kc, Color.White, 0.08f)
-                                ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
-                                Spacer(Modifier.height(12.dp))
-                            }
-                        }
+            } else {
+                // 분류별 | 모두(2026-11-30): 같은 분류가 둘 이상 있으면 분류별로 시작, 없으면 모두.
+                val sameKw = remember(graph, instance.id) { PathStats.descendants(graph, instance).groupBy { it.keyword }.any { it.value.size >= 2 } }
+                var allView by remember(instance.id) { mutableStateOf(!sameKw) }
+                Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ViewChip("분류별", !allView) { allView = false }
+                    ViewChip("모두", allView) { allView = true }
+                }
+                // 선택 칸으로 거르기(2026-11-19): `#테마` 옵션 칩을 누르면 그 옵션을 고른 하위 기록만. 다시 누르면 풀림.
+                var filter by remember(instance.id) { mutableStateOf<PathStats.Filter?>(null) }
+                val filterFields = remember(graph, instance.id) { PathStats.filterFields(graph, instance) }
+                if (filterFields.isNotEmpty()) {
+                    FilterDrops(filterFields, filter) { filter = it }
+                    Spacer(Modifier.height(12.dp))
+                }
+                val cards = remember(graph, instance.id, filter, allView) {
+                    if (allView) listOfNotNull(PathStats.allCard(graph, instance, filter)) else PathStats.childCards(graph, instance, filter = filter)
+                }
+                if (allView) {
+                    cards.firstOrNull()?.let { c ->
+                        val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
+                        AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
+                    }
+                }
+                if (cards.isEmpty() && filter != null) {
+                    // 선택·리스트 모두 한 문구(2026-11-30).
+                    Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                }
+                if (allView) Unit
+                else if (wide) {
+                    TwoCol(cards, gap = 12.dp, divided = false) { c ->
+                        val kc = GraphColors.keyword(c.keyword)
+                        val kd = lerp(kc, Color.White, 0.08f)
+                        ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
+                    }
+                } else {
+                    cards.forEach { c ->
+                        val kc = GraphColors.keyword(c.keyword)
+                        val kd = lerp(kc, Color.White, 0.08f)
+                        ChildCard(c, kc, kd, prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
         }
-    } }
+    }
 }
 
 /** 넓은 화면: 항목을 좌·우로 나눠 출력. [divided]면 칸 사이 가는 줄, 아니면 12dp 간격. */
@@ -945,8 +977,6 @@ internal fun KindStatsScreen(
     onShow: (keyword: String, key: String) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
-    val kinds = remember(graph) { PathStats.kinds(graph) }
-    var keyword by remember { mutableStateOf(initial?.takeIf { k -> kinds.any { it.keyword == k } } ?: kinds.firstOrNull()?.keyword) }
     // 창을 열기 전에 앱 화면의 바 여백(12-08, 첫 프레임에 상단 바를 침범했다가 내려오지 않게).
     val bars = appBars()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ProvideDialogBars(bars) {
@@ -965,81 +995,105 @@ internal fun KindStatsScreen(
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
                     )
                 }
-                // 분류 칩(분류 선반): 가로로 밀기.
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    kinds.forEach { k ->
-                        val on = k.keyword == keyword
-                        val kc = GraphColors.keyword(k.keyword)
-                        Row(
-                            Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
-                                .background(if (on) kc else Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, if (on) kc else StBorder, RoundedCornerShape(999.dp))
-                                .clickable { keyword = k.keyword }.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(k.keyword, color = if (on) Paper.onKeyword else StInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(" ${k.count}", color = if (on) Paper.onKeyword.copy(alpha = 0.75f) else StSub, fontSize = 12.sp)
-                        }
-                    }
-                }
-                val kw = keyword
-                Column(
-                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = spec.pageMax.dp).fillMaxWidth().weight(1f)
-                        .verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    if (kw == null) {
-                        Text("기록이 아직 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
-                        return@Column
-                    }
-                    val leaves = remember(graph, kw) { PathStats.kindLeaves(graph, kw) }
-                    val sameKw = remember(leaves) { leaves.groupBy { it.keyword }.any { it.value.size >= 2 } }
-                    var allView by remember(kw) { mutableStateOf(!sameKw) }
-                    Text(
-                        "${kw} 기록과 그 안의 기록 ${leaves.size}개", color = StSub, fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
-                    )
-                    // 분포: 잎 중 가장 많은 분류로(같은 기록은 회차 평균 점 하나).
-                    val main = remember(leaves) { leaves.groupBy { it.keyword }.maxByOrNull { it.value.size }?.value.orEmpty() }
-                    val axes = remember(main) { com.arch.sns.core.domain.graph.stats.Scatter.axesOf(main) }
-                    if (axes.size >= 2) {
-                        val scopes = listOf(main.first().keyword)
-                        ScatterCard(
-                            key = "kind:$kw",
-                            pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.pointsOf(graph, main, ax, ay) },
-                            axes = axes, color = lerp(GraphColors.keyword(main.first().keyword), Color.White, 0.08f),
-                            prefs = prefs, scopes = scopes,
-                            onChange = { unset, set ->
-                                unset.forEach { n -> onShow(scopes.first(), n) }
-                                set.forEach { n -> onHide(scopes.first(), n) }
-                            },
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ViewChip("분류별", !allView) { allView = false }
-                        ViewChip("모두", allView) { allView = true }
-                    }
-                    val cards = remember(graph, kw, allView) {
-                        if (allView) listOfNotNull(PathStats.kindAllCard(graph, kw)) else PathStats.kindCards(graph, kw)
-                    }
-                    if (cards.isEmpty()) Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
-                    if (allView) {
-                        cards.firstOrNull()?.let { c ->
-                            val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
-                            AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
-                        }
-                    } else {
-                        cards.forEach { c ->
-                            val kc = GraphColors.keyword(c.keyword)
-                            ChildCard(c, kc, lerp(kc, Color.White, 0.08f), prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
-                            Spacer(Modifier.height(12.dp))
-                        }
-                    }
-                }
+                KindStatsPane(graph, initial, prefs, onHide, onShow, pageMax = spec.pageMax.dp, inDialog = true, modifier = Modifier.fillMaxWidth().weight(1f))
             }
         }
     } }
+}
+
+/**
+ * 분류 통계 몸통(12-08): 분류 칩 선반과 카드. 창([KindStatsScreen])과 처음 화면 보기 목록의 `통계`([inDialog] false)가 같이 쓴다.
+ * 보기로 쓸 때는 밤하늘 둥근 판 안에.
+ */
+@Composable
+internal fun KindStatsPane(
+    graph: ConnectionGraph,
+    initial: String?,
+    prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs,
+    onHide: (keyword: String, key: String) -> Unit,
+    onShow: (keyword: String, key: String) -> Unit,
+    pageMax: androidx.compose.ui.unit.Dp,
+    inDialog: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val kinds = remember(graph) { PathStats.kinds(graph) }
+    var keyword by remember { mutableStateOf(initial?.takeIf { k -> kinds.any { it.keyword == k } } ?: kinds.firstOrNull()?.keyword) }
+    Column(
+        modifier.then(if (inDialog) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).background(StSky).border(1.dp, StBorder, RoundedCornerShape(18.dp))),
+    ) {
+        // 분류 칩(분류 선반): 가로로 밀기.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            kinds.forEach { k ->
+                val on = k.keyword == keyword
+                val kc = GraphColors.keyword(k.keyword)
+                Row(
+                    Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                        .background(if (on) kc else Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, if (on) kc else StBorder, RoundedCornerShape(999.dp))
+                        .clickable { keyword = k.keyword }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(k.keyword, color = if (on) Paper.onKeyword else StInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(" ${k.count}", color = if (on) Paper.onKeyword.copy(alpha = 0.75f) else StSub, fontSize = 12.sp)
+                }
+            }
+        }
+        val kw = keyword
+        Column(
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = pageMax).fillMaxWidth().weight(1f)
+                .verticalScroll(rememberScrollState()).then(if (inDialog) Modifier.dialogNavBars() else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (kw == null) {
+                Text("기록이 아직 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                return@Column
+            }
+            val leaves = remember(graph, kw) { PathStats.kindLeaves(graph, kw) }
+            val sameKw = remember(leaves) { leaves.groupBy { it.keyword }.any { it.value.size >= 2 } }
+            var allView by remember(kw) { mutableStateOf(!sameKw) }
+            Text(
+                "${kw} 기록과 그 안의 기록 ${leaves.size}개", color = StSub, fontSize = 12.sp,
+                modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
+            )
+            // 분포: 잎 중 가장 많은 분류로(같은 기록은 회차 평균 점 하나).
+            val main = remember(leaves) { leaves.groupBy { it.keyword }.maxByOrNull { it.value.size }?.value.orEmpty() }
+            val axes = remember(main) { com.arch.sns.core.domain.graph.stats.Scatter.axesOf(main) }
+            if (axes.size >= 2) {
+                val scopes = listOf(main.first().keyword)
+                ScatterCard(
+                    key = "kind:$kw",
+                    pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.pointsOf(graph, main, ax, ay) },
+                    axes = axes, color = lerp(GraphColors.keyword(main.first().keyword), Color.White, 0.08f),
+                    prefs = prefs, scopes = scopes,
+                    onChange = { unset, set ->
+                        unset.forEach { n -> onShow(scopes.first(), n) }
+                        set.forEach { n -> onHide(scopes.first(), n) }
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ViewChip("분류별", !allView) { allView = false }
+                ViewChip("모두", allView) { allView = true }
+            }
+            val cards = remember(graph, kw, allView) {
+                if (allView) listOfNotNull(PathStats.kindAllCard(graph, kw)) else PathStats.kindCards(graph, kw)
+            }
+            if (cards.isEmpty()) Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+            if (allView) {
+                cards.firstOrNull()?.let { c ->
+                    val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
+                    AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
+                }
+            } else {
+                cards.forEach { c ->
+                    val kc = GraphColors.keyword(c.keyword)
+                    ChildCard(c, kc, lerp(kc, Color.White, 0.08f), prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
 }

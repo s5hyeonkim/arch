@@ -194,7 +194,7 @@ internal fun CenterAtom(
     /** 같은 기록 바로 추가(2026-11-30): 도구 줄 번개 대신 구슬 오른쪽 위 배지. */
     onBolt: (() -> Unit)? = null,
 ) {
-    // 본문 배지(2026-11-30, 시안 C): 본문이 있으면 구슬 오른쪽 아래에 작은 종이 동그라미와 줄글 기호. 누르면 본문 시트.
+    // 본문 배지(2026-11-30, 시안 C; 12-08 오른쪽 위로): 본문이 있으면 구슬 오른쪽 위에 작은 종이 동그라미와 줄글 기호. 누르면 본문 시트.
     val body = b.body?.takeIf { it.isNotBlank() }
     var bodyOpen by remember(b.id) { mutableStateOf(false) }
     if (bodyOpen && body != null) BodySheet(b.title, body, onEditBody) { bodyOpen = false }
@@ -205,8 +205,8 @@ internal fun CenterAtom(
     if (ballOnly) {
         Box(modifier) {
             Box(press, contentAlignment = Alignment.Center) { Ball(b, 92.dp) }
-            if (body != null) BodyBadge(Modifier.align(Alignment.BottomEnd)) { bodyOpen = true }
-            if (onBolt != null) BoltBadge(Modifier.align(Alignment.TopEnd), onBolt)
+            if (body != null) BodyBadge(Modifier.align(Alignment.TopEnd)) { bodyOpen = true }
+            if (onBolt != null) BoltBadge(Modifier.align(Alignment.BottomEnd), onBolt)
         }
         return
     }
@@ -217,8 +217,8 @@ internal fun CenterAtom(
         // 가운데 원자는 효과 없이 구슬만(2026-11-16).
         Box {
             Ball(b, 92.dp)
-            if (body != null) BodyBadge(Modifier.align(Alignment.BottomEnd)) { bodyOpen = true }
-            if (onBolt != null) BoltBadge(Modifier.align(Alignment.TopEnd), onBolt)
+            if (body != null) BodyBadge(Modifier.align(Alignment.TopEnd)) { bodyOpen = true }
+            if (onBolt != null) BoltBadge(Modifier.align(Alignment.BottomEnd), onBolt)
         }
         Spacer(Modifier.height(10.dp))
         CenterTitle(b, onExit = onExit, center = true)
@@ -643,14 +643,14 @@ private fun inlineText(c: RecordDetail.Cell): String = when (c.kind) {
 }
 
 /**
- * 구슬 오른쪽 위 번개 배지(2026-11-30): 같은 기록 바로 추가(새 회차). 도구 줄 번개는 궤도에서 빼고 여기로.
+ * 구슬 오른쪽 아래 번개 배지(2026-11-30, 12-08 아래로): 같은 기록 바로 추가(새 회차). 도구 줄 번개는 궤도에서 빼고 여기로.
  * 28dp 밤하늘 동그라미(그림자, 별빛 금색 테두리 45%) 안에 금색 번개 15dp. 누르는 칸 40dp.
  */
 @Composable
 internal fun BoltBadge(modifier: Modifier, onClick: () -> Unit) {
     val gold = com.arch.sns.core.designsystem.ArchColors.starGold
     Box(
-        modifier.offset(x = 6.dp, y = (-2).dp).size(40.dp).clip(CircleShape).clickable(onClick = onClick)
+        modifier.offset(x = 6.dp, y = 2.dp).size(40.dp).clip(CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = "같은 기록 바로 추가" },
         contentAlignment = Alignment.Center,
     ) {
@@ -663,11 +663,11 @@ internal fun BoltBadge(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** 구슬 오른쪽 아래 본문 배지(2026-11-30): 28dp 종이 동그라미(그림자), 진한 하늘 줄글 기호 15dp. 누르는 칸은 40dp. */
+/** 구슬 오른쪽 위 본문 배지(2026-11-30, 12-08 위로): 28dp 종이 동그라미(그림자), 진한 하늘 줄글 기호 15dp. 누르는 칸은 40dp. */
 @Composable
 internal fun BodyBadge(modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.offset(x = 6.dp, y = 2.dp).size(40.dp).clip(CircleShape).clickable(onClick = onClick)
+        modifier.offset(x = 6.dp, y = (-2).dp).size(40.dp).clip(CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = "본문 보기" },
         contentAlignment = Alignment.Center,
     ) {

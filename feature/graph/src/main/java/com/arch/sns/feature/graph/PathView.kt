@@ -104,6 +104,9 @@ internal data class PathActions(
     val openCinema: () -> Unit = {},
     /** 토너먼트(2026-12-04). 잎이 16개 이상일 때만 버튼이 있다. */
     val openTournament: () -> Unit = {},
+    /** 통계 보기의 항목 숨기기·보이기(12-08). */
+    val hideStatLine: (String, String) -> Unit = { _, _ -> },
+    val showStatLine: (String, String) -> Unit = { _, _ -> },
     /** 처음 화면 통계 = 분류 통계(2026-12-08). */
     val openKindStats: () -> Unit = {},
     /** 표의 추가 줄: (상위 id, 분류, 타이틀, 적은 항목)으로 바로 만든다. 화면은 그대로(2026-11-17). */
@@ -224,7 +227,7 @@ internal fun PathView(
         val spec = pathSpecOrCompute(w, maxHeight)
         val short = spec.short
         val h = spec.layoutHeight.dp
-        val tableOn = state.pathTable || timelineOn || state.pathMap
+        val tableOn = state.pathTable || timelineOn || state.pathMap || state.pathStats
         // short 들어가면 검색 숨김, 풀리면 표/타임라인이 아닐 때만 다시 연다(2026-11-17).
         // wasShort는 첫 진입을 잡으려고 false에서 시작.
         var wasShort by remember { mutableStateOf(false) }
@@ -236,6 +239,12 @@ internal fun PathView(
         // 장소·표가 이 줄에서 쓸 수 없으면 궤도로(2026-11-18). 강제 전환은 스택에 안 쌓음(2026-11-19).
         LaunchedEffect(showMap, state.pathMap) {
             if (state.pathMap && !showMap) actions.setViewSilent(PathMode.Orbit)
+        }
+        // 통계 보기는 기록 안, 볼 만한 통계가 있을 때만(12-08). 찾기·처음 화면이면 궤도로.
+        // 처음 화면(기록 없음)은 분류 통계라 기록이 하나라도 있으면 된다.
+        val statsOk = query == null && (if (inst == null) graph.blocks.isNotEmpty() else com.arch.sns.core.domain.graph.stats.PathStats.worthOpening(graph, inst))
+        LaunchedEffect(statsOk, state.pathStats) {
+            if (state.pathStats && !statsOk) actions.setViewSilent(PathMode.Orbit)
         }
         LaunchedEffect(showTable, state.pathTable) {
             if (state.pathTable && !showTable) actions.setViewSilent(PathMode.Orbit)

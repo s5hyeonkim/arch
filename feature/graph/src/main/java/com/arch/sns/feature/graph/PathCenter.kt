@@ -332,6 +332,12 @@ internal fun BoxScope.PathQueryHead(
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 범위 안내는 찾는 말 위에(12-08).
+        if (searchEverywhere && inst != null) {
+            Text("전체 기록에서 찾은 결과입니다", color = GraphColors.muted, fontSize = 11.5.sp, modifier = Modifier.padding(bottom = 4.dp))
+        } else if (scoped) {
+            Text("현재 기록에서 찾은 결과입니다", color = GraphColors.muted, fontSize = 11.5.sp, modifier = Modifier.padding(bottom = 4.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(GraphIcons.Search, contentDescription = null, tint = GraphColors.muted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
@@ -345,11 +351,6 @@ internal fun BoxScope.PathQueryHead(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (searchEverywhere && inst != null) {
-            Text("전체에서", color = GraphColors.muted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
-        } else if (scoped) {
-            Text("해당 기록 안에서는", color = GraphColors.muted, fontSize = 11.5.sp, modifier = Modifier.padding(top = 4.dp))
-        }
         if (itemsEmpty) {
             Text(
                 "'${query.trim()}'이 들어간 기록이 없어요",
@@ -360,7 +361,7 @@ internal fun BoxScope.PathQueryHead(
         }
         if (scoped) {
             Text(
-                if (itemsEmpty) "전체에서 찾기" else "전체에서 더 찾기",
+                if (itemsEmpty) "전체에서 찾기" else "전체에서 다시 찾기",
                 // 밤하늘 위 글자는 두 모드 모두 밝은 하늘색(2026-11-18, 진한 하늘색은 남색 위에서 안 보였다).
                 color = PathPaint.current.accentText,
                 fontSize = 13.sp,
