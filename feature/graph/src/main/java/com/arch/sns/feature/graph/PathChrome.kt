@@ -74,11 +74,9 @@ internal fun BoxScope.PathHomeChrome(
     ) {
         // 스킨·샵은 향후 업데이트(2026-11-23). 스킨 고르기는 앱 설정(12-04).
         if (GraphFeatures.skinShop) ShopButton(actions.openShop)
-        val showCinema = remember(graph, state.pathCur) {
-            com.arch.sns.core.domain.graph.RecordCinema.playlist(graph, state.pathInstBlock).isNotEmpty()
-        }
         IconButton(GraphIcons.Cup, "밸런스 게임", onClick = actions.openTournament)
-        if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
+        // 시네마는 늘 보인다(12-08). 사진이 없으면 누를 때 "사진이 있는 기록이 없어요".
+        IconButton(GraphIcons.Play, "시네마", onClick = actions.openCinema)
         // 처음 화면 통계(12-08): 분류로 모아 보는 통계. 기록이 있을 때만.
         if (graph.blocks.isNotEmpty()) IconButton(GraphIcons.Chart, "분류 통계", onClick = actions.openKindStats)
         ViewModeButton(mode, actions.setView, showMap = showMap, showTable = showTable)
@@ -138,9 +136,6 @@ internal fun PathNavChrome(
             horizontalArrangement = Arrangement.spacedBy(PathSizing.Vert.TOOL_GAP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val showCinema = remember(graph, inst?.id) {
-                com.arch.sns.core.domain.graph.RecordCinema.playlist(graph, inst).isNotEmpty()
-            }
             PathToolButtons(
                 inst = inst,
                 query = query,
@@ -151,7 +146,6 @@ internal fun PathNavChrome(
                 onBolt = { inst?.let { onNewRecord(it.id, null) } },
                 onView = actions.setView,
                 onCinema = actions.openCinema,
-                showCinema = showCinema,
                 onTournament = actions.openTournament,
                 onStats = { id, scope -> actions.openStats(id, scope) },
                 showStats = inst != null && query == null && com.arch.sns.core.domain.graph.stats.PathStats.worthOpening(graph, inst),
@@ -177,7 +171,6 @@ internal fun PathToolButtons(
     onBolt: () -> Unit,
     onView: (PathMode) -> Unit,
     onCinema: () -> Unit = {},
-    showCinema: Boolean = false,
     onTournament: () -> Unit = {},
     onStats: (String, StatsScope) -> Unit,
     showStats: Boolean = true,
@@ -191,7 +184,8 @@ internal fun PathToolButtons(
     }
     if (GraphFeatures.skinShop) ShopButton(onShop)
     IconButton(GraphIcons.Cup, "밸런스 게임", onClick = onTournament)
-    if (showCinema) IconButton(GraphIcons.Play, "시네마", onClick = onCinema)
+    // 시네마는 늘 보인다(12-08).
+    IconButton(GraphIcons.Play, "시네마", onClick = onCinema)
     if (showStats && inst != null && query == null) {
         IconButton(GraphIcons.Chart, "통계") {
             onStats(inst.id, if (childrenEmpty) StatsScope.Same else StatsScope.Children)
