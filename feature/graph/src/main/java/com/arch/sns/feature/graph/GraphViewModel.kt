@@ -464,6 +464,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     /** 붙여넣기(2026-11-30): [at]이 있으면 그 때로(타임라인 날짜 옆 +), 없으면 지금. 하위가 있으면 먼저 묻는다(12-07). */
     fun pasteRecordAt(parentId: String?, at: Long?) {
         val clip = _state.value.clipboard ?: run { showToast("복사한 기록이 없어요"); return }
+        // 같은 기록에 붙이면 새 회차(12-08): 분류·타이틀이 같은 기록 아래가 아니라 그 옆(같은 상위)에.
+        // 날짜를 골라 붙일 때([at])는 그날 하위 그대로.
+        val target = parentId?.let { _state.value.graph.byId[it] }
+        if (at == null && target != null && target.keyword == clip.keyword && target.title == clip.title) {
+            val up = target.parentId
+            if (clip.children.isNotEmpty()) { _pasteAsk.value = PasteAsk(up, null, clip.descendantCount); return }
+            pasteNow(up, null, withChildren = false)
+            return
+        }
         if (clip.children.isNotEmpty()) { _pasteAsk.value = PasteAsk(parentId, at, clip.descendantCount); return }
         pasteNow(parentId, at, withChildren = false)
     }
@@ -569,6 +578,16 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     private val creating = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     /**
+     * 서버 저장(12-08): 도는 동안 [ServerTasks.saving]에 올려 상세는 가림막과 진행 막대, 그 밖은 맨 위 가는 막대.
+     * 성공·실패 어느 쪽이든 끝나면 내린다.
+     */
+    private fun savingLaunch(ids: Collection<String>, block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) = viewModelScope.launch {
+        val list = ids.toList()
+        list.forEach(ServerTasks::beginSave)
+        try { block() } finally { list.forEach(ServerTasks::endSave) }
+    }
+
+    /**
      * 표의 새 줄을 칸마다 보낼 때(2026-11-17): 이미 만든 기록의 타이틀과 칸 목록을 고친다.
      * 칸은 바로 보이고, 타이틀이 바뀌면 이 기록만 이름을 바꾼다.
      */
@@ -581,7 +600,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         // 아직 서버에 없는 기록이면 만들 내용 자체를 고쳐 둔다(제목도).
         pendingNew[blockId]?.let { nb -> pendingNew = pendingNew + (blockId to nb.copy(title = t)) }
         onBlocks(lastBlocks)
-        viewModelScope.launch {
+        savingLaunch(listOf(blockId)) {
             creating[blockId]?.join()
             var r = repo.republish(blockId, b.title, wire)
             if (r is GraphWriteResult.Ok && t != b.title) r = repo.rename(blockId, b.keyword, t, all = false)
@@ -601,7 +620,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val since = pendingWire[blockId]?.second ?: (lastBlocks.find { it.id == blockId }?.updatedAt ?: b.updatedAt)
         pendingWire = pendingWire + (blockId to (wire to since))
         onBlocks(lastBlocks)
-        viewModelScope.launch {
+        savingLaunch(listOf(blockId)) {
             creating[blockId]?.join()
             val r = repo.republish(blockId, b.title, wire)
             if (r is GraphWriteResult.Err) {
@@ -759,7 +778,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val keys = (s.childOrders[orderKey].orEmpty().filter { it != child.key } + child.key)
         _state.update { it.copy(childOrders = it.childOrders + (orderKey to keys)) }
         onBlocks(lastBlocks)
-        viewModelScope.launch {
+        savingLaunch(wires.keys + child.latest.id) {
             repo.setChildOrder(orderKey, keys)
             for ((id, wire) in wires) {
                 val b = s.graph.byId[id] ?: continue
@@ -768,7 +787,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                         pendingWire = pendingWire - wires.keys
                         onBlocks(lastBlocks)
                         showToast(r.message())
-                        return@launch
+                        return@savingLaunch
                     }
                     else -> Unit
                 }
@@ -860,7 +879,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         val ids = if (all) s.graph.sameRecords(b).map { it.id }.ifEmpty { listOf(blockId) } else listOf(blockId)
         pendingTitle = pendingTitle + ids.associateWith { t }
         onBlocks(lastBlocks)
-        viewModelScope.launch {
+        savingLaunch(ids) {
             creating[blockId]?.join()
             val r = repo.rename(blockId, b.keyword, t, all = all)
             if (r is GraphWriteResult.Err) {
@@ -901,7 +920,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         pendingTime = pendingTime + (id to at)
         if (touchEnd) pendingEnd = pendingEnd + (id to (end ?: -1L))
         onBlocks(lastBlocks)
-        viewModelScope.launch {
+        savingLaunch(listOf(id)) {
             creating[id]?.join()
             val r = if (touchEnd) repo.setPeriod(id, at, end) else repo.setRecordedAt(id, at)
             when (r) {
@@ -935,7 +954,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
                 PlanStatus.Done -> "완료로 바꿨어요"
             })
         }
-        viewModelScope.launch {
+        savingLaunch(listOf(id)) {
             when (val r = repo.setPlanStatus(id, status)) {
                 is GraphWriteResult.Ok -> Unit
                 is GraphWriteResult.Err -> {
