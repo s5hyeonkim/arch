@@ -273,7 +273,10 @@ internal class GraphEditSession(
         val shownTitle = if (renamed && d.keyword.trim() == orig.keyword) title else orig?.title ?: title
         fun attempt() {
         if (!d.isNew) preview(d.blockId, shownTitle, fields)
+        // 저장 중 표시(12-08): 상세가 끝날 때까지 진행 막대로 가린다. 성공·실패 어느 쪽이든 끝에 푼다.
+        if (!d.isNew) ServerTasks.beginSave(d.blockId)
         ServerTasks.run {
+        try {
             for ((id, wire) in retypes) {
                 val b = s.graph.byId[id] ?: continue
                 when (val u = repo.republish(id, b.title, wire)) {
@@ -321,6 +324,9 @@ internal class GraphEditSession(
                     ServerTasks.failure(if (d.isNew) "발행 실패하였습니다." else "저장 실패하였습니다.", retry = ::attempt)
                 }
             }
+        } finally {
+            if (!d.isNew) ServerTasks.endSave(d.blockId)
+        }
         }
         }
         attempt()

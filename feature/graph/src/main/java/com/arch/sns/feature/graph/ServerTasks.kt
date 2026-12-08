@@ -2,7 +2,23 @@ package com.arch.sns.feature.graph
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arch.sns.core.domain.graph.GraphBlock
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +65,19 @@ object ServerTasks {
 
     fun close(id: Long) = _notices.update { list -> list.filterNot { it.id == id } }
 
+    /** 저장 중인 기록 id(12-08). 상세가 이 동안 진행 막대로 가린다([SavingOverlay]). */
+    // 같은 기록을 겹쳐 저장해도 마지막 것이 끝날 때 풀리게 개수로 센다.
+    private val _saving = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val saving: StateFlow<Map<String, Int>> = _saving.asStateFlow()
+    internal fun beginSave(id: String) = _saving.update { it + (id to (it[id] ?: 0) + 1) }
+    internal fun endSave(id: String) = _saving.update { m -> val n = (m[id] ?: 0) - 1; if (n <= 0) m - id else m + (id to n) }
+
+    /** 상세가 열려 가림막으로 보여 주는 기록 id(12-08). 이 기록만 저장 중이면 위쪽 알약은 숨겨 두 번 뜨지 않게. */
+    private val _covered = MutableStateFlow<Set<String>>(emptySet())
+    val covered: StateFlow<Set<String>> = _covered.asStateFlow()
+    internal fun cover(id: String) = _covered.update { it + id }
+    internal fun uncover(id: String) = _covered.update { it - id }
+
     internal fun show(b: GraphBlock) = _optimistic.update { it + (b.id to b) }
 
     internal fun drop(ids: Collection<String>) {
@@ -61,5 +90,49 @@ object ServerTasks {
 @Composable
 fun ServerNoticeHost(modifier: Modifier = Modifier) {
     val list by ServerTasks.notices.collectAsStateWithLifecycle()
-    NoticeStack(list, ServerTasks::close, modifier)
+    val saving by ServerTasks.saving.collectAsStateWithLifecycle()
+    val covered by ServerTasks.covered.collectAsStateWithLifecycle()
+    // 열린 상세가 이미 가림막으로 보여 주는 기록은 빼고, 남은 저장이 있을 때만 위쪽 알약.
+    NoticeStack(list, ServerTasks::close, modifier, saving = saving.keys.any { it !in covered })
+}
+
+/**
+ * 저장 중 가림막(12-08): [ServerTasks.saving]에 [id]가 있으면 상세 위를 반투명 종이로 덮고
+ * 가운데 `저장하는 중이에요`와 흐르는 진행 막대. 그동안 누르기·밀기를 막는다. 끝나면 살짝 사라짐.
+ */
+@Composable
+internal fun SavingOverlay(id: String) {
+    val saving by ServerTasks.saving.collectAsStateWithLifecycle()
+    androidx.compose.runtime.DisposableEffect(id) {
+        ServerTasks.cover(id)
+        onDispose { ServerTasks.uncover(id) }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = id in saving.keys,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+    ) {
+        val paper = com.arch.sns.core.designsystem.ArchPaper
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize()
+                .background(paper.bg.copy(alpha = 0.72f))
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+                .semantics { contentDescription = "저장하는 중이에요" },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.layout.Column(
+                Modifier.width(220.dp).shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
+                    .background(paper.white).padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                androidx.compose.material3.Text("저장하는 중이에요", color = paper.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = com.arch.sns.core.designsystem.ArchColors.accentInk,
+                    trackColor = paper.ink.copy(alpha = 0.10f),
+                )
+            }
+        }
+    }
 }

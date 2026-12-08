@@ -165,8 +165,29 @@ internal fun Hud(text: String, modifier: Modifier) {
  * 실패: 흰 카드에 빨간 느낌표와 글, 오른쪽 `다시 시도`. 카드를 누르면 닫힌다(× 없음).
  */
 @Composable
-internal fun NoticeStack(notices: List<ServerTasks.Notice>, onClose: (Long) -> Unit, modifier: Modifier = Modifier) {
+internal fun NoticeStack(notices: List<ServerTasks.Notice>, onClose: (Long) -> Unit, modifier: Modifier = Modifier, saving: Boolean = false) {
     Column(modifier.statusBarsPadding().padding(top = 56.dp, start = 16.dp, end = 16.dp).widthIn(max = 480.dp).zIndex(20f), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // 저장 중(12-08): 완료 알림과 같은 먹색 알약에 글자와 흐르는 가는 막대. 끝나면 사라지고 `저장 완료!`.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = saving,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+        ) {
+            Column(
+                Modifier.shadow(8.dp, RoundedCornerShape(999.dp)).clip(RoundedCornerShape(999.dp)).background(Paper.ink)
+                    .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 8.dp)
+                    .semantics { contentDescription = "저장하는 중이에요" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("저장하는 중이에요", color = Paper.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.width(120.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = Paper.accent,
+                    trackColor = Paper.white.copy(alpha = 0.18f),
+                )
+            }
+        }
         notices.forEach { n ->
             androidx.compose.runtime.key(n.id) {
                 if (n.ok) {

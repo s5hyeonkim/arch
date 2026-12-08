@@ -1,5 +1,6 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.shadow
 import android.content.Context
@@ -269,6 +270,7 @@ internal fun GraphRecordDetail(
     androidx.compose.runtime.CompositionLocalProvider(
         com.arch.sns.core.designsystem.LocalArchSkin provides skinTokens,
     ) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     DetailSheet(
         graph = state.graph,
         block = block,
@@ -285,13 +287,10 @@ internal fun GraphRecordDetail(
         onDelete = if (!state.canEdit(block)) null else ({
             vm.closeSheet(); vm.askDelete(block.id)
         }),
-        onCopy = { vm.copyRecord(block.id) },
+        // 복사·붙여넣기는 상세에서 뺌(12-08): 꾹 메뉴·`+`·날짜 옆 `+`에서. 상세는 읽기에 집중.
         onReport = if (block.mine) null else ({ reason, note -> vm.reportRecord(block.id, reason, note) }),
         onFields = if (!state.canEdit(block)) null else ({ vm.openFields(block.id) }),
         onPublic = if (block.mine) ({ on, ch -> vm.setPublicLink(block.id, on, ch) }) else null,
-        onPaste = if (state.clipboard == null || !state.canAddUnder(block)) null else ({
-            vm.pasteRecord(block.id)
-        }),
         onShare = if (state.graph.parentOf(block) == null && (block.shareId != null || !state.graph.children[block.id].isNullOrEmpty()))
             ({ vm.closeSheet(); vm.openShare(block.shareId ?: block.id) }) else null,
         onGo = { id ->
@@ -320,6 +319,9 @@ internal fun GraphRecordDetail(
         },
         onToast = vm::showToast,
     )
+    // 저장 중(12-08): 고친 내용이 서버에 닿을 때까지 상세를 가리고 진행 막대. 예전 값이 잠깐 보이는 걸 막는다.
+    SavingOverlay(block.id)
+    }
     }
 }
 
