@@ -308,6 +308,10 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
 
 
     fun save(asRecord: Boolean = false) {
+        // 타이틀이 비었고 상위가 있으면 상위 타이틀(12-08).
+        _state.value.let { s0 ->
+            if (s0.draft.title.isBlank()) s0.draft.parentTitleFor(s0.graph)?.let { t -> _state.update { it.copy(draft = it.draft.copy(title = t)) } }
+        }
         val s = _state.value
         log("발행 누름: 분류=${s.draft.keyword} 타이틀=${s.draft.title} 칸=${s.draft.rows.size} saving=${s.draft.saving}")
         val prep = when (val p = prepareSave(s.draft, s.graph, fillHints = true, dropBlank = true)) {

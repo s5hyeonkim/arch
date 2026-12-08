@@ -3,6 +3,7 @@ package com.arch.sns.feature.graph
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -210,7 +211,9 @@ internal fun PathStatsScreen(
                         if (axes.size >= 2) {
                             Spacer(Modifier.height(12.dp))
                             ScatterCard(
-                                graph = graph, instance = instance, axes = axes, color = deep,
+                                key = instance.id,
+                                pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.points(graph, instance, ax, ay) },
+                                axes = axes, color = deep,
                                 prefs = prefs, scopes = scopeList,
                                 // 한 번에(지우기 먼저, 그다음 켜기). 범위를 처음 물을 때도 한 묶음으로.
                                 onChange = { unset, set ->
@@ -540,7 +543,11 @@ private fun RankBars(l: PathStats.Line, deep: Color) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // `모두` 보기(2026-11-30): 어느 분류에서 왔는지 분류 색 점.
                         b.keyword?.takeIf { mixed }?.let { k -> Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(GraphColors.keyword(k))); Spacer(Modifier.width(5.dp)) }
-                        Text(b.title, color = if (b.rank <= 3) StInk else StSub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column {
+                            Text(b.title, color = if (b.rank <= 3) StInk else StSub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // 상위 이름(12-08): 여러 상위(집)에서 모였을 때만.
+                            b.sub?.let { Text(it, color = StFaint, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
                 },
                 bar = {
@@ -781,8 +788,10 @@ private fun ScopeDialog(where: String, count: Int, onPick: (Boolean) -> Unit, on
  */
 @Composable
 private fun ScatterCard(
-    graph: ConnectionGraph,
-    instance: GraphBlock,
+    /** 화면이 바뀌면 고른 축·점을 새로(기록 id나 분류). */
+    key: String,
+    /** 두 축으로 점 만들기. */
+    pointsOf: (com.arch.sns.core.domain.graph.stats.Scatter.Axis, com.arch.sns.core.domain.graph.stats.Scatter.Axis) -> List<com.arch.sns.core.domain.graph.stats.Scatter.Point>,
     axes: List<com.arch.sns.core.domain.graph.stats.Scatter.Axis>,
     color: Color,
     prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs,
@@ -792,12 +801,12 @@ private fun ScatterCard(
     val S = com.arch.sns.core.domain.graph.stats.Scatter
     val P = com.arch.sns.core.domain.graph.stats.StatsPrefs
     val start = remember(axes, prefs, scopes) { S.initial(axes, prefs.axisX(scopes), prefs.axisY(scopes)) } ?: return
-    var x by remember(instance.id, start) { mutableStateOf(start.first) }
-    var y by remember(instance.id, start) { mutableStateOf(start.second) }
+    var x by remember(key, start) { mutableStateOf(start.first) }
+    var y by remember(key, start) { mutableStateOf(start.second) }
     val lowX = prefs.lowerBetter(scopes, x.key, S.defaultLowerBetter(x.kind))
     val lowY = prefs.lowerBetter(scopes, y.key, S.defaultLowerBetter(y.kind))
-    val points = remember(graph, instance.id, x, y) { S.points(graph, instance, x, y) }
-    var picked by remember(instance.id, x, y) { mutableStateOf(points.firstOrNull { it.me }) }
+    val points = remember(key, x, y) { pointsOf(x, y) }
+    var picked by remember(key, x, y) { mutableStateOf(points.firstOrNull { it.me }) }
     fun pickAxis(isX: Boolean, a: com.arch.sns.core.domain.graph.stats.Scatter.Axis) {
         val old = if (isX) x else y
         if (a.key == old.key) return
@@ -869,8 +878,11 @@ private fun ScatterCard(
         Text("세로 ${y.key}: 아래 ${y.format(if (lowY) maxY else minY)}, 위 ${y.format(if (lowY) minY else maxY)}", color = StFaint, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
         picked?.let { p ->
             Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
-                Text(p.title.ifBlank { "제목 없음" }, color = StInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${x.key} ${x.format(p.x)}   ${y.key} ${y.format(p.y)}", color = StSub, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(p.title.ifBlank { "제목 없음" }, color = StInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    p.sub?.let { Text("  $it", color = StSub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                Text("${x.key} ${x.format(p.x)}   ${y.key} ${y.format(p.y)}" + (if (p.visits > 1) "   ${p.visits}회 평균" else ""), color = StSub, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -918,3 +930,116 @@ private fun AxisLine(
     }
 }
 
+/**
+ * 분류 통계(2026-12-08): 폴더가 아니라 **분류**로 모아 본다. 처음 화면 도구 줄 통계 기호로 연다.
+ * 위에 분류 칩(`맛집 24`, 많은 분류부터)을 고르면, 그 분류 기록이 어느 폴더에 있든 모아 **잎**으로 통계
+ * ([PathStats.kindLeaves]: 하위가 없으면 자기, 있으면 그 아래 잎). 카드는 하위 기록 탭과 같고(분류별 | 모두),
+ * 막대·점에 상위 이름(여러 상위일 때만), 분포는 같은 기록 회차를 평균 낸 점 하나.
+ */
+@Composable
+internal fun KindStatsScreen(
+    graph: ConnectionGraph,
+    initial: String?,
+    prefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
+    onHide: (keyword: String, key: String) -> Unit = { _, _ -> },
+    onShow: (keyword: String, key: String) -> Unit = { _, _ -> },
+    onClose: () -> Unit,
+) {
+    val kinds = remember(graph) { PathStats.kinds(graph) }
+    var keyword by remember { mutableStateOf(initial?.takeIf { k -> kinds.any { it.keyword == k } } ?: kinds.firstOrNull()?.keyword) }
+    // 창을 열기 전에 앱 화면의 바 여백(12-08, 첫 프레임에 상단 바를 침범했다가 내려오지 않게).
+    val bars = appBars()
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ProvideDialogBars(bars) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(StSky)) {
+            StarField(Modifier.fillMaxSize())
+            val spec = pathSpecOrCompute(maxWidth, maxHeight)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().dialogStatusBars()) {
+                    Box(
+                        Modifier.padding(start = 14.dp, top = 8.dp).size(32.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Paper.accent).clickable(onClick = onClose).semantics { contentDescription = "나가기" },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(GraphIcons.Back, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp)) }
+                    Text(
+                        "분류 통계", color = StInk, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = SerifFamily,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                    )
+                }
+                // 분류 칩(분류 선반): 가로로 밀기.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    kinds.forEach { k ->
+                        val on = k.keyword == keyword
+                        val kc = GraphColors.keyword(k.keyword)
+                        Row(
+                            Modifier.height(32.dp).clip(RoundedCornerShape(999.dp))
+                                .background(if (on) kc else Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, if (on) kc else StBorder, RoundedCornerShape(999.dp))
+                                .clickable { keyword = k.keyword }.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(k.keyword, color = if (on) Paper.onKeyword else StInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(" ${k.count}", color = if (on) Paper.onKeyword.copy(alpha = 0.75f) else StSub, fontSize = 12.sp)
+                        }
+                    }
+                }
+                val kw = keyword
+                Column(
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = spec.pageMax.dp).fillMaxWidth().weight(1f)
+                        .verticalScroll(rememberScrollState()).dialogNavBars().padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    if (kw == null) {
+                        Text("기록이 아직 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                        return@Column
+                    }
+                    val leaves = remember(graph, kw) { PathStats.kindLeaves(graph, kw) }
+                    val sameKw = remember(leaves) { leaves.groupBy { it.keyword }.any { it.value.size >= 2 } }
+                    var allView by remember(kw) { mutableStateOf(!sameKw) }
+                    Text(
+                        "${kw} 기록과 그 안의 기록 ${leaves.size}개", color = StSub, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
+                    )
+                    // 분포: 잎 중 가장 많은 분류로(같은 기록은 회차 평균 점 하나).
+                    val main = remember(leaves) { leaves.groupBy { it.keyword }.maxByOrNull { it.value.size }?.value.orEmpty() }
+                    val axes = remember(main) { com.arch.sns.core.domain.graph.stats.Scatter.axesOf(main) }
+                    if (axes.size >= 2) {
+                        val scopes = listOf(main.first().keyword)
+                        ScatterCard(
+                            key = "kind:$kw",
+                            pointsOf = { ax, ay -> com.arch.sns.core.domain.graph.stats.Scatter.pointsOf(graph, main, ax, ay) },
+                            axes = axes, color = lerp(GraphColors.keyword(main.first().keyword), Color.White, 0.08f),
+                            prefs = prefs, scopes = scopes,
+                            onChange = { unset, set ->
+                                unset.forEach { n -> onShow(scopes.first(), n) }
+                                set.forEach { n -> onHide(scopes.first(), n) }
+                            },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ViewChip("분류별", !allView) { allView = false }
+                        ViewChip("모두", allView) { allView = true }
+                    }
+                    val cards = remember(graph, kw, allView) {
+                        if (allView) listOfNotNull(PathStats.kindAllCard(graph, kw)) else PathStats.kindCards(graph, kw)
+                    }
+                    if (cards.isEmpty()) Text("기록이 없어요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+                    if (allView) {
+                        cards.firstOrNull()?.let { c ->
+                            val ac = com.arch.sns.core.designsystem.ArchColors.accentGlow
+                            AllCard(c, ac, lerp(ac, Color.White, 0.08f), prefs.hiddenLines(PathStats.ALL_KEY), onHide = { onHide(PathStats.ALL_KEY, it) }, onShow = { onShow(PathStats.ALL_KEY, it) })
+                        }
+                    } else {
+                        cards.forEach { c ->
+                            val kc = GraphColors.keyword(c.keyword)
+                            ChildCard(c, kc, lerp(kc, Color.White, 0.08f), prefs.hiddenLines(c.keyword), onHide = { onHide(c.keyword, it) }, onShow = { onShow(c.keyword, it) })
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+            }
+        }
+    } }
+}

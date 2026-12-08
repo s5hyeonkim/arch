@@ -127,7 +127,9 @@ internal fun RecordFormCard(
             // 타이틀: 이 정보가 무엇에 대한 것인가
             LabeledLine("타이틀", trailing = "필수", bad = d.errorKey == "title") {
                 Box(Modifier.weight(1f)) {
-                    Input(d.title, "예: 광장시장 빈대떡", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false); vm.setTitleOpen(true) }, hintSize = 14.sp)
+                    // 상위가 있으면 비워 둬도 상위 타이틀로(12-08). 예시 자리에 그 이름.
+                    val auto = remember(d.rows, state.graph, state.keywordLocked) { if (state.keywordLocked) null else d.parentTitleFor(state.graph) }
+                    Input(d.title, auto ?: "예: 광장시장 빈대떡", vm::setTitle, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Paper.ink), onFocus = { vm.setKeywordOpen(false); vm.setTitleOpen(true) }, hintSize = 14.sp)
                 }
             }
             if (state.titleOpen && !state.keywordLocked) TitleList(state, vm)

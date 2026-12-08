@@ -24,6 +24,8 @@ data class GraphUiState(
     val layout: GraphLayout = GraphLayout(ConnectionGraph(emptyList())),
     /** 통계 페이지(2026-11-11): 연 기록 id와 처음 범위. */
     val stats: Pair<String, StatsScope>? = null,
+    /** 분류 통계(2026-12-08): 열려 있으면 처음 고를 분류(빈 글자면 가장 많은 분류). null이면 닫힘. */
+    val kindStats: String? = null,
     /** 통계 설정(2026-11-20): 숨긴 줄 등. 계정마다 저장. */
     val statsPrefs: com.arch.sns.core.domain.graph.stats.StatsPrefs = com.arch.sns.core.domain.graph.stats.StatsPrefs(),
     /** 보기 공통 스킨(2026-11-23). 계정마다 하나. */

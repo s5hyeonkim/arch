@@ -104,6 +104,8 @@ internal data class PathActions(
     val openCinema: () -> Unit = {},
     /** 토너먼트(2026-12-04). 잎이 16개 이상일 때만 버튼이 있다. */
     val openTournament: () -> Unit = {},
+    /** 처음 화면 통계 = 분류 통계(2026-12-08). */
+    val openKindStats: () -> Unit = {},
     /** 표의 추가 줄: (상위 id, 분류, 타이틀, 적은 항목)으로 바로 만든다. 화면은 그대로(2026-11-17). */
     val quickAdd: (String?, String, String, List<Map<String, Any?>>) -> String?,
     /** 표 새 줄을 칸마다 보낼 때 이미 만든 기록 고치기(2026-11-17). */

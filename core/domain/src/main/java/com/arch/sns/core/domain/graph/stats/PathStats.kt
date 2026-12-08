@@ -54,7 +54,7 @@ object PathStats {
         return descendants(graph, instance).size >= 2
     }
     /** 순위 막대 하나. [rank]는 1부터. */
-    data class Bar(val rank: Int, val title: String, val value: Double, val text: String, val keyword: String? = null)
+    data class Bar(val rank: Int, val title: String, val value: Double, val text: String, val keyword: String? = null, /** 상위 이름(12-08): 줄들이 여러 상위에서 왔을 때만. */ val sub: String? = null)
 
     /** 분류끼리 견준 막대 하나(2026-11-30): 그 분류의 평균(체크면 비율)과 글자. */
     data class CatBar(val keyword: String, val value: Double, val text: String, val count: Int)
@@ -221,6 +221,50 @@ object PathStats {
     private fun <T> top(values: List<T>): Pair<T, Int>? =
         values.groupingBy { it }.eachCount().entries.maxByOrNull { it.value }?.let { it.key to it.value }
 
+    // ---- 상위 이름 (12-08) ----
+
+    /**
+     * 기록들이 **둘 이상의 상위**에서 왔으면 기록(대표 id)마다 상위 타이틀. 한 상위뿐이면 빈 맵(이름만 보여도 됨).
+     * 상위가 없는 기록은 이름표 없음.
+     */
+    fun parentLabels(graph: ConnectionGraph, blocks: List<GraphBlock>): Map<String, String> {
+        val parents = blocks.associate { b -> graph.repOf(b.id) to graph.parentOf(b) }
+        if (parents.values.mapNotNull { it?.let { p -> graph.repOf(p.id) } }.distinct().size < 2) return emptyMap()
+        return parents.mapNotNull { (id, p) -> p?.title?.takeIf { it.isNotBlank() }?.let { id to it } }.toMap()
+    }
+
+    // ---- 분류 통계 (12-08) ----
+
+    /** 분류 고르기 한 줄: 분류와 그 분류 기록 수(같은 기록은 하나로). 많은 분류부터. */
+    data class KindCount(val keyword: String, val count: Int)
+
+    fun kinds(graph: ConnectionGraph): List<KindCount> =
+        graph.blocks.filter { it.keyword.isNotBlank() }.groupBy { it.keyword }
+            .map { (k, list) -> KindCount(k, list.map { graph.repOf(it.id) }.distinct().size) }
+            .sortedWith(compareByDescending<KindCount> { it.count }.thenBy { it.keyword })
+
+    /**
+     * 분류 통계의 기록 모음: [keyword] 기록 전부(어느 폴더에 있든)에서 **잎**을 모은다.
+     * 하위가 없는 [keyword] 기록은 자기 자신이 잎. 하위가 있으면 그 아래 잎(손자까지 모두). 겹치면 한 번.
+     */
+    fun kindLeaves(graph: ConnectionGraph, keyword: String): List<GraphBlock> {
+        val seen = HashSet<String>()
+        val out = ArrayList<GraphBlock>()
+        fun walk(b: GraphBlock) {
+            val kids = graph.children[b.id].orEmpty()
+            if (kids.isEmpty()) { if (seen.add(b.id)) out += b; return }
+            kids.forEach(::walk)
+        }
+        graph.blocks.filter { it.keyword == keyword }.forEach(::walk)
+        return out
+    }
+
+    /** 분류 통계 카드들: [kindLeaves]를 분류마다 묶는다(하위 기록 탭과 같은 카드). */
+    fun kindCards(graph: ConnectionGraph, keyword: String): List<Card> = cardsOf(graph, kindLeaves(graph, keyword))
+
+    /** 분류 통계 `모두` 카드. */
+    fun kindAllCard(graph: ConnectionGraph, keyword: String): Card? = allCardOf(graph, kindLeaves(graph, keyword))
+
     // ---- 하위 기록 탭 ----
 
     /**
@@ -233,9 +277,11 @@ object PathStats {
         from: Long? = null,
         to: Long? = null,
         filter: Filter? = null,
-    ): List<Card> =
-        descendants(graph, instance, from, to)
-            .filter { matches(it, filter) }
+    ): List<Card> = cardsOf(graph, descendants(graph, instance, from, to).filter { matches(it, filter) })
+
+    /** 기록들을 분류마다 묶은 카드(기록 많은 분류부터). */
+    fun cardsOf(graph: ConnectionGraph, blocks: List<GraphBlock>): List<Card> =
+        blocks
             .groupBy { it.keyword }
             .entries.sortedByDescending { it.value.size }
             .map { (kw, list) ->
@@ -301,9 +347,11 @@ object PathStats {
                 val latest = LinkedHashMap<String, Pair<String, Double>>()
                 for ((c, v) in nums) latest[graph.repOf(c.block.id)] = c.block.title to v
                 val kwOf = nums.associate { (c, _) -> graph.repOf(c.block.id) to c.block.keyword }
+                // 상위 이름(12-08): 막대들이 여러 상위에서 왔으면 줄마다 어느 상위(집)인지.
+                val subOf = parentLabels(graph, nums.map { it.first.block })
                 val sortedE = latest.entries.sortedByDescending { it.value.second }.take(5)
                 val sorted = sortedE.map { it.value }
-                val bars = sortedE.mapIndexed { i, e -> Bar(i + 1, e.value.first, e.value.second, f(e.value.second), kwOf[e.key]) }
+                val bars = sortedE.mapIndexed { i, e -> Bar(i + 1, e.value.first, e.value.second, f(e.value.second), kwOf[e.key], subOf[e.key]) }
                 val max = if (kind == "score") maxOf(5.0, sorted.first().second) else sorted.first().second
                 val sentence = if (kind == "score") "평균은 ${f(avg)}입니다." else "총 합계는 ${f(sum)}, 평균은 ${f(avg)}입니다."
                 Line(key, nums.size, sentence, bars = bars, max = max, average = avg, averageText = "평균 ${f(avg)}")
@@ -325,8 +373,11 @@ object PathStats {
      * 분류 상관없이 하위 전체 카드 하나(2026-11-30). [Card.keyword]는 빈 글자.
      * 줄 순서: 분류끼리 견준 줄([crossLines]) 먼저, 그다음 합친 항목 줄([lines], 같은 이름·자료형끼리, 통화는 통화마다).
      */
-    fun allCard(graph: ConnectionGraph, instance: GraphBlock, filter: Filter? = null): Card? {
-        val records = descendants(graph, instance).filter { matches(it, filter) }.sortedBy { statsAt(it) }
+    fun allCard(graph: ConnectionGraph, instance: GraphBlock, filter: Filter? = null): Card? =
+        allCardOf(graph, descendants(graph, instance).filter { matches(it, filter) })
+
+    fun allCardOf(graph: ConnectionGraph, blocks: List<GraphBlock>): Card? {
+        val records = blocks.sortedBy { statsAt(it) }
         if (records.isEmpty()) return null
         if (records.size < 2) return Card("", 1, emptyList(), records.first().title)
         val cross = crossLines(records)
