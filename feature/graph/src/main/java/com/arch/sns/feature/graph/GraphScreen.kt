@@ -445,8 +445,7 @@ fun GraphScreen(
     }
     // 안드로이드 뒤로 가기: 직전 상태(보기·지도·경로·표 전체)로. 없으면 앱이 처리(2026-11-19).
     BackHandler(
-        enabled = state.edit == null && state.sheet == null && state.stats == null && state.fields == null &&
-            (state.pathCinema || state.navStack.isNotEmpty() || state.mapOpen || state.pathCur != null || state.pathQuery != null || state.pathTableFull),
+        enabled = state.edit == null && state.sheet == null && state.stats == null && state.fields == null && state.pathStepBack,
     ) { vm.pathBack() }
 
     LaunchedEffect(state.toast) {
@@ -455,7 +454,7 @@ fun GraphScreen(
 
     // 화면 크기 Spec을 한 번만 계산해 길 찾기·지도·통계가 공유(2026-11-17).
     // 두 손가락 왼쪽 → 오른쪽 = 이전, 오른쪽 → 왼쪽 = 다음(2026-11-19·20).
-    val canPathBack = state.pathCinema || state.navStack.isNotEmpty() || state.mapOpen || state.pathCur != null || state.pathQuery != null || state.pathTableFull
+    val canPathBack = state.pathStepBack
     val canPathForward = state.navForward.isNotEmpty()
     // 링크 이동으로 쌓인 상세: 스택 꼭대기에 다른 경로의 상세가 있으면 시트만 닫지 않고 한 단계 되돌림(2026-11-20).
     val linkSheetBack = state.sheet != null && state.navStack.lastOrNull()?.let { top ->
@@ -463,6 +462,7 @@ fun GraphScreen(
     } == true
     val twoBack: () -> Unit = {
         when {
+            state.pathTournament -> vm.closeTournament()
             state.pathCinema -> vm.closeCinema()
             state.fields != null -> vm.closeFields()
             linkSheetBack && canPathBack -> vm.pathBack()
@@ -648,6 +648,7 @@ fun GraphScreen(
                     openTimelineAt = { d -> vm.openTimelineAt(d.toEpochDay()) },
                     clearTimelineFocus = vm::clearTimelineFocus,
                     openCinema = vm::openCinema,
+                    openTournament = vm::openTournament,
                     quickAdd = vm::quickAdd,
                     saveCell = vm::saveCell,
                     saveDraft = vm::saveDraft,

@@ -557,4 +557,8 @@ internal fun GraphHostSheets(
             )
         }
     }
+
+    if (state.pathTournament && state.tournamentCards.size >= 2) {
+        PathTournament(cards = state.tournamentCards, onClose = vm::closeTournament, onFew = { vm.showToast("기록이 16개 모이면 열려요") })
+    }
 }

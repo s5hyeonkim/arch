@@ -9,6 +9,7 @@ import com.arch.sns.core.domain.graph.GraphRepository
 import com.arch.sns.core.domain.graph.GraphWriteResult
 import com.arch.sns.core.domain.graph.PlanStatus
 import com.arch.sns.core.domain.graph.RecordClip
+import com.arch.sns.core.domain.graph.RecordTournament
 import com.arch.sns.core.domain.graph.message
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -639,6 +640,15 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
     fun closeCinema() = cinema.close()
     fun toggleCinemaHeart(photo: String) = cinema.toggleHeart(photo)
     fun inviteCinemaShare() = cinema.inviteShare()
+
+    /** 토너먼트(2026-12-04): 지금 길 아래 잎으로 연다. 전체가 16개 미만이면 열지 않는다. */
+    fun openTournament() {
+        val s = _state.value
+        val cards = RecordTournament.cards(RecordTournament.leaves(s.graph, s.pathInstBlock))
+        if (RecordTournament.bracketSize(cards.size) == null) showToast("기록이 16개 모이면 열려요") else path.openTournament(cards)
+    }
+
+    fun closeTournament() = path.closeTournament()
 
     // ---------- 스킨·상점 → GraphShopSession ----------
     fun setUiSkin(id: com.arch.sns.core.domain.graph.UiSkinId, openHome: Boolean = true) = shop.setUiSkin(id, openHome)

@@ -185,6 +185,10 @@ internal class GraphPathSession(
             return true
         }
         // 시네마·찾기는 스택에 안 넣으므로 먼저 닫아 “한 단계”로(2026-11-23).
+        if (s.pathTournament) {
+            closeTournament()
+            return true
+        }
         if (s.pathCinema) {
             state.update { it.copy(pathCinema = false) }
             return true
@@ -396,4 +400,10 @@ internal class GraphPathSession(
     /** 시네마 열기/닫기(2026-11-23). 스택에 안 쌓음. */
     fun openCinema() = state.update { it.copy(pathCinema = true) }
     fun closeCinema() = state.update { it.copy(pathCinema = false) }
+
+    /** 토너먼트 열기/닫기(2026-12-04). 스택에 안 쌓음. 카드는 열 때 한 번에 넣는다. */
+    fun openTournament(cards: List<com.arch.sns.core.domain.graph.RecordTournament.Card>) =
+        state.update { it.copy(pathTournament = true, tournamentCards = cards) }
+
+    fun closeTournament() = state.update { it.copy(pathTournament = false, tournamentCards = emptyList()) }
 }
