@@ -1,5 +1,6 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -234,13 +235,26 @@ internal fun Orbit(
     val lift = 8.dp
     Box(
         Modifier.fillMaxWidth().offset(y = bandTop).height(300.dp).pointerInput(key, count) {
+            // 튕기기(12-08): 손을 뗄 때의 빠르기만큼 더 넘어간다. 살살 밀면 한두 칸, 세게 튕기면 여러 칸.
+            val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
             detectHorizontalDragGestures(
+                onDragStart = { tracker.resetTracking() },
                 onDragEnd = {
                     val over = pos.value < -pull || pos.value > count - 1 + pull
                     if (over && slots.firstOrNull() is RecordPath.Slot.Item) onAdd()
-                    scope.launch { pos.animateTo(clamp(pos.value.roundToInt().toFloat()), tween(220)) }
+                    // 초당 픽셀 → 초당 칸. 손가락이 오른쪽(+)이면 앞 칸(-)으로.
+                    val v = -tracker.calculateVelocity().x / pxPerSlot
+                    val from = pos.value
+                    val target = if (over) clamp(from.roundToInt().toFloat()) else {
+                        val projected = androidx.compose.animation.core.exponentialDecay<Float>(frictionMultiplier = 2.2f).calculateTargetValue(from, v)
+                        clamp(projected.roundToInt().toFloat())
+                    }
+                    // 멀리 갈수록 조금 더 오래(칸마다 60ms, 220~900ms), 끝에서 천천히 멈춤.
+                    val ms = (220 + kotlin.math.abs(target - from) * 60f).toInt().coerceAtMost(900)
+                    scope.launch { pos.animateTo(target, tween(ms, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
                 },
                 onHorizontalDrag = { change, dx ->
+                    tracker.addPosition(change.uptimeMillis, change.position)
                     change.consume()
                     menu = null
                     pressIdx = null
