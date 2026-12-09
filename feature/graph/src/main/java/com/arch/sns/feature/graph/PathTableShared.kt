@@ -253,6 +253,14 @@ internal class TableOps {
         owned.forEach { b -> RecordTable.retype(b, c, name, kind, like)?.let { saveCell(b.id, it) } }
     }
 
+    /** 옵션 고치기(12-09): 내 기록마다 그 선택 칸의 옵션·색·값을 [rows]대로. */
+    fun editOptions(sheet: RecordTable.Sheet, c: RecordTable.Column, rows: List<com.arch.sns.core.domain.graph.OptionEdit.Row>) {
+        owners(sheet, c).forEach { b ->
+            val next = b.wire.map { f -> if (f["key"] == c.key) com.arch.sns.core.domain.graph.OptionEdit.apply(f, rows) else f }
+            if (next != b.wire) saveCell(b.id, next)
+        }
+    }
+
     fun dropColumn(sheet: RecordTable.Sheet, c: RecordTable.Column) {
         owners(sheet, c).forEach { b -> saveCell(b.id, RecordTable.withCell(b, c, null)) }
     }
