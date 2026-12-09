@@ -1,5 +1,9 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.text.drawText
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,6 +90,10 @@ private val StGlassTop = com.arch.sns.core.designsystem.ArchColors.glassTop
 private val StGlassBottom = com.arch.sns.core.designsystem.ArchColors.glassBottom
 private val StBorder = com.arch.sns.core.designsystem.ArchColors.glassBorder
 private val Up = com.arch.sns.core.designsystem.ArchColors.rise
+/** 분포에서 고른 점과 그 이름(12-09): 밤하늘 위 초록(ArchColors.ok). */
+private val Picked = com.arch.sns.core.designsystem.ArchColors.ok
+/** 비교 분포의 이 기록 점(12-09): 금색(ArchColors.starGold). */
+private val Me = com.arch.sns.core.designsystem.ArchColors.starGold
 private val Down = com.arch.sns.core.designsystem.ArchColors.accentGlow
 private val Gold = com.arch.sns.core.designsystem.ArchColors.medalGold
 private val Silver = com.arch.sns.core.designsystem.ArchColors.medalSilver
@@ -835,8 +843,9 @@ private fun ScatterCard(
     val start = remember(axes, prefs, scopes) { S.initial(axes, prefs.axisX(scopes), prefs.axisY(scopes)) } ?: return
     var x by remember(key, start) { mutableStateOf(start.first) }
     var y by remember(key, start) { mutableStateOf(start.second) }
-    val lowX = prefs.lowerBetter(scopes, x.key, S.defaultLowerBetter(x.kind))
-    val lowY = prefs.lowerBetter(scopes, y.key, S.defaultLowerBetter(y.kind))
+    // 좋은 쪽 뒤집기는 뺌(12-09): `높을수록·낮을수록 좋음` 글자가 없으니 늘 작은 값이 왼쪽·아래, 큰 값이 오른쪽·위.
+    val lowX = false
+    val lowY = false
     val points = remember(key, x, y) { pointsOf(x, y) }
     var picked by remember(key, x, y) { mutableStateOf(points.firstOrNull { it.me }) }
     fun pickAxis(isX: Boolean, a: com.arch.sns.core.domain.graph.stats.Scatter.Axis) {
@@ -846,21 +855,21 @@ private fun ScatterCard(
         // 두 축을 함께 적어 둔다(자리를 바꿨을 수도 있어서).
         onChange(listOf(P.AX + old.key, P.AY + old.key, P.AX + a.key, P.AY + a.key, P.AX + x.key, P.AY + y.key).distinct(), listOf(P.AX + x.key, P.AY + y.key))
     }
-    fun flip(a: com.arch.sns.core.domain.graph.stats.Scatter.Axis, low: Boolean) {
-        val def = S.defaultLowerBetter(a.kind)
-        val next = !low
-        onChange(listOf(P.LOW + a.key, P.HIGH + a.key), if (next != def) listOf((if (next) P.LOW else P.HIGH) + a.key) else emptyList())
-    }
     StatCard(color) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("분포", color = StInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             Text("${points.size}개", color = StSub, fontSize = 11.5.sp)
         }
-        AxisLine("가로", x, axes, lowX, { pickAxis(true, it) }) { flip(x, lowX) }
-        AxisLine("세로", y, axes, lowY, { pickAxis(false, it) }) { flip(y, lowY) }
+        // 배치(12-09): 세로 축 고르기는 그래프 위 왼쪽, 가로 축 고르기는 그래프 아래 오른쪽.
+        // 축 옆 눈금은 셋(작은 값 끝, 가운데, 큰 값 끝). 범례는 두지 않는다.
+        // 세로 축 고르기는 눈금 줄(왼쪽 46dp) 가운데에 맞춘다(12-09). 눈금 글자도 가운데 정렬이라 한 줄로 서 보인다.
+        Box(Modifier.width(46.dp).padding(top = 2.dp, bottom = 4.dp)) {
+            AxisPicker(y, axes, lowY, { pickAxis(false, it) }, Modifier.align(Alignment.Center).wrapContentWidth(unbounded = true))
+        }
         if (points.size < 3) {
             Text("두 항목이 모두 있는 기록이 3개부터 보여요", color = StSub, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+            Box(Modifier.fillMaxWidth()) { AxisPicker(x, axes, lowX, { pickAxis(true, it) }, Modifier.align(Alignment.CenterEnd)) }
             return@StatCard
         }
         val minX = points.minOf { it.x }; val maxX = points.maxOf { it.x }
@@ -868,97 +877,133 @@ private fun ScatterCard(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val dot = with(density) { 4.dp.toPx() }
         val meDot = with(density) { 7.dp.toPx() }
-        val pad = with(density) { 12.dp.toPx() }
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1.25f)) {
-            Canvas(
-                Modifier.fillMaxSize().pointerInput(points, lowX, lowY) {
-                    detectTapGestures { o ->
-                        val w = size.width - pad * 2; val h = size.height - pad * 2
-                        picked = points.minByOrNull { p ->
-                            val px = pad + S.position(p.x, minX, maxX, lowX).toFloat() * w
-                            val py = pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h
-                            (px - o.x) * (px - o.x) + (py - o.y) * (py - o.y)
+        val pad = with(density) { 6.dp.toPx() }
+        val tickW = 46.dp
+        // 눈금 값: 좋은 쪽이 위·오른쪽이라 낮을수록 좋으면 끝 값이 뒤집힌다. 가운데는 범위의 가운데(십자선 자리).
+        val yTop = if (lowY) minY else maxY; val yBottom = if (lowY) maxY else minY
+        val xLeft = if (lowX) maxX else minX; val xRight = if (lowX) minX else maxX
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val plotW = maxWidth - tickW
+            val plotH = plotW / 1.25f
+            Row {
+                Box(Modifier.width(tickW).height(plotH).padding(end = 4.dp)) {
+                    Box(Modifier.align(Alignment.TopCenter)) { AxisTick(y.format(yTop)) }
+                    Box(Modifier.align(Alignment.Center)) { AxisTick(y.format((minY + maxY) / 2)) }
+                    Box(Modifier.align(Alignment.BottomCenter)) { AxisTick(y.format(yBottom)) }
+                }
+                val meLabel = androidx.compose.ui.text.rememberTextMeasurer()
+                val meStyle = androidx.compose.ui.text.TextStyle(color = Me, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Canvas(
+                    Modifier.width(plotW).height(plotH).pointerInput(points, lowX, lowY) {
+                        detectTapGestures { o ->
+                            val w = size.width - pad * 2; val h = size.height - pad * 2
+                            picked = points.minByOrNull { p ->
+                                val px = pad + S.position(p.x, minX, maxX, lowX).toFloat() * w
+                                val py = pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h
+                                (px - o.x) * (px - o.x) + (py - o.y) * (py - o.y)
+                            }
                         }
-                    }
-                },
-            ) {
-                val w = size.width - pad * 2; val h = size.height - pad * 2
-                // 가운데 십자(사분면), 테두리.
-                drawRect(StLine, topLeft = Offset(pad, pad), size = androidx.compose.ui.geometry.Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
-                drawLine(StLine, Offset(pad + w / 2, pad), Offset(pad + w / 2, pad + h), 1f)
-                drawLine(StLine, Offset(pad, pad + h / 2), Offset(pad + w, pad + h / 2), 1f)
-                // 오른쪽 위 = 둘 다 좋은 쪽: 옅게 칠함.
-                drawRect(color.copy(alpha = 0.08f), topLeft = Offset(pad + w / 2, pad), size = androidx.compose.ui.geometry.Size(w / 2, h / 2))
-                points.sortedBy { it.me }.forEach { p ->
-                    val c = Offset(pad + S.position(p.x, minX, maxX, lowX).toFloat() * w, pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h)
-                    if (p.me) {
-                        drawCircle(color, meDot, c)
-                        drawCircle(StInk, meDot, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
-                    } else {
-                        drawCircle(StInk.copy(alpha = if (picked?.id == p.id) 0.95f else 0.55f), if (picked?.id == p.id) dot * 1.4f else dot, c)
+                    },
+                ) {
+                    val w = size.width - pad * 2; val h = size.height - pad * 2
+                    // 가운데 십자(사분면), 테두리.
+                    drawRect(StLine, topLeft = Offset(pad, pad), size = androidx.compose.ui.geometry.Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+                    drawLine(StLine, Offset(pad + w / 2, pad), Offset(pad + w / 2, pad + h), 1f)
+                    drawLine(StLine, Offset(pad, pad + h / 2), Offset(pad + w, pad + h / 2), 1f)
+                    points.sortedBy { it.me }.forEach { p ->
+                        val c = Offset(pad + S.position(p.x, minX, maxX, lowX).toFloat() * w, pad + (1 - S.position(p.y, minY, maxY, lowY).toFloat()) * h)
+                        if (p.me) {
+                            // 이 기록(12-09): 금색 점 + 흰 테두리 + 옅은 금빛 고리, 위에 `이 기록` 글자. 다른 점과 섞이지 않게.
+                            drawCircle(Me.copy(alpha = 0.22f), meDot * 2f, c)
+                            drawCircle(Me, meDot, c)
+                            drawCircle(StInk, meDot, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+                            val t = meLabel.measure("이 기록", meStyle)
+                            val lx = (c.x - t.size.width / 2f).coerceIn(0f, size.width - t.size.width)
+                            val ly = (c.y - meDot * 2f - t.size.height).let { if (it < 0f) c.y + meDot * 2f else it }
+                            drawText(t, topLeft = Offset(lx, ly))
+                        } else {
+                            // 고른 점(12-09): 초록 계열로 크게. 나머지는 흐린 흰 점.
+                            if (picked?.id == p.id) drawCircle(Picked, dot * 1.6f, c)
+                            else drawCircle(StInk.copy(alpha = 0.55f), dot, c)
+                        }
                     }
                 }
             }
-            Text("둘 다 좋은 쪽", color = StSub, fontSize = 10.5.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp))
         }
-        // 축 끝 값: 왼쪽(나쁜 쪽) ~ 오른쪽(좋은 쪽).
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            Text(x.format(if (lowX) maxX else minX), color = StFaint, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
-            Text("${x.key} ${x.format(if (lowX) minX else maxX)}", color = StFaint, fontSize = 11.sp)
+        // 가로 축 눈금: 왼쪽 끝, 가운데, 오른쪽 끝.
+        Box(Modifier.fillMaxWidth().padding(start = tickW, top = 2.dp)) {
+            Box(Modifier.align(Alignment.CenterStart)) { AxisTick(x.format(xLeft)) }
+            Box(Modifier.align(Alignment.Center)) { AxisTick(x.format((minX + maxX) / 2)) }
+            Box(Modifier.align(Alignment.CenterEnd)) { AxisTick(x.format(xRight)) }
         }
-        Text("세로 ${y.key}: 아래 ${y.format(if (lowY) maxY else minY)}, 위 ${y.format(if (lowY) minY else maxY)}", color = StFaint, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, top = 2.dp))
+        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) { AxisPicker(x, axes, lowX, { pickAxis(true, it) }, Modifier.align(Alignment.CenterEnd)) }
         picked?.let { p ->
-            Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+            // 고른 점 정보(12-09): 가운데 정렬, 타이틀은 점과 같은 초록.
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(p.title.ifBlank { "제목 없음" }, color = StInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (p.me) Text("이 기록  ", color = Me, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(p.title.ifBlank { "제목 없음" }, color = if (p.me) Me else Picked, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     p.sub?.let { Text("  $it", color = StSub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                Text("${x.key} ${x.format(p.x)}   ${y.key} ${y.format(p.y)}" + (if (p.visits > 1) "   ${p.visits}회 평균" else ""), color = StSub, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                Text("${x.key} ${x.format(p.x)}   ${y.key} ${y.format(p.y)}" + (if (p.visits > 1) "   ${p.visits}회 평균" else ""), color = StSub, fontSize = 12.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
 }
 
-/** 축 한 줄: `가로` [항목 ▾] [높을수록 좋음]. 항목은 펼침 메뉴, 좋은 쪽은 누르면 바뀜. */
+/** 축 눈금 글자(12-09). */
 @Composable
-private fun AxisLine(
-    label: String,
+private fun AxisTick(t: String) = Text(t, color = StFaint, fontSize = 10.5.sp, maxLines = 1)
+
+/** 축 고르기(12-09): [항목 ▾]. 좋은 쪽 바꾸기는 뺌(금액은 낮을수록, 나머지는 높을수록 좋음 그대로). 세로는 그래프 위 왼쪽, 가로는 그래프 아래 오른쪽에 둔다. */
+@Composable
+private fun AxisPicker(
     axis: com.arch.sns.core.domain.graph.stats.Scatter.Axis,
     axes: List<com.arch.sns.core.domain.graph.stats.Scatter.Axis>,
-    lowerBetter: Boolean,
+    @Suppress("UNUSED_PARAMETER") lowerBetter: Boolean,
     onPick: (com.arch.sns.core.domain.graph.stats.Scatter.Axis) -> Unit,
-    onFlip: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = StSub, fontSize = 12.sp, modifier = Modifier.width(32.dp))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box {
             Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, StBorder, RoundedCornerShape(999.dp)).clickable { open = true }.padding(horizontal = 12.dp),
+                // 작게(12-09): 높이 24, 글자 12.
+                Modifier.height(24.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, StBorder, RoundedCornerShape(999.dp)).clickable { open = true }.padding(horizontal = 9.dp)
+                    .semantics { contentDescription = "축 항목 ${axis.key}, 눌러 바꾸기" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(axis.key, color = StInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-                Text(" ▾", color = StSub, fontSize = 12.sp)
+                Text(axis.key, color = StInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+                Text(" ▾", color = StSub, fontSize = 10.5.sp)
             }
-            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Paper.white) {
+            // 펼친 목록(12-09): 흰 기본 메뉴 대신 통계 화면과 같은 밤하늘 판(둥근 14, 유리 테두리).
+            // 줄 높이 36, 지금 항목은 옅은 유리 바탕에 굵게 + 오른쪽 초록 체크.
+            androidx.compose.material3.DropdownMenu(
+                expanded = open, onDismissRequest = { open = false },
+                shape = RoundedCornerShape(14.dp),
+                containerColor = com.arch.sns.core.designsystem.ArchColors.panelSolid,
+                border = androidx.compose.foundation.BorderStroke(1.dp, StBorder),
+                shadowElevation = 10.dp,
+                modifier = Modifier.widthIn(min = 140.dp),
+            ) {
                 axes.forEach { a ->
+                    val on = a.key == axis.key
                     androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(a.key, color = if (a.key == axis.key) Paper.accentInk else Paper.ink, fontSize = 13.sp) },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(a.key, color = StInk, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (on) Text("✓", color = Picked, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        },
                         onClick = { open = false; onPick(a) },
+                        modifier = Modifier.height(36.dp).padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) Color.White.copy(alpha = 0.08f) else Color.Transparent),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                     )
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (lowerBetter) "낮을수록 좋음" else "높을수록 좋음",
-            color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.height(30.dp).clip(RoundedCornerShape(999.dp)).background(com.arch.sns.core.designsystem.ArchColors.accent)
-                .clickable(onClick = onFlip).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically)
-                .semantics { contentDescription = "${axis.key} ${if (lowerBetter) "낮을수록 좋음" else "높을수록 좋음"}, 눌러 바꾸기" },
-        )
     }
 }
 
