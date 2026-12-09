@@ -130,8 +130,8 @@ class CsvSheetTest {
         val csv = CsvExport.of(blocks, seoul)
         val lines = Csv.parse(csv)
         assertEquals(listOf("@위스키", "@증류소", "@위스키명", "NCF:체크", "ABV:백분율", "노트:리스트", "가격:통화(원)", "날짜"), lines[0])
-        assertEquals(listOf("싱글몰트", "라프로익", "라프로익 10년", "아니요", "40", "피트; 요오드", "68000", "2026-03-04"), lines[1])
-        assertEquals(listOf("싱글몰트", "", "@도시 부산", "", "", "", "", "2026-03-04"), lines[2])
+        assertEquals(listOf("싱글몰트", "라프로익", "라프로익 10년", "아니요", "40", "피트; 요오드", "68000", "2026/03/04"), lines[1])
+        assertEquals(listOf("싱글몰트", "", "@도시 부산", "", "", "", "", "2026/03/04"), lines[2])
         val back = CsvImport.read(csv, zone = seoul)
         assertEquals(null, back.error)
         assertEquals(emptyList<CsvProblem>(), back.problems)
@@ -167,5 +167,38 @@ class CsvSheetTest {
         assertEquals(CsvImport.Bad, CsvImport.value(f, "2025/04/05~2025/04/03"))
         val csv = "@여행,기간:기간\n서울,2025/04/03~2025/04/05\n"
         assertEquals(emptyList<CsvProblem>(), CsvImport.read(csv, zone = seoul).problems)
+    }
+
+    @Test
+    fun subtitleAndBodyColumnsAreNotFields() {
+        val csv = "@위스키,ABV:백분율,날짜,요약,본문\n라프로익 10년,40,2026/03/04,\" 바닷가\n스모크 \",\"첫 잔\n\n\n\n둘째 잔\"\n글렌파클라스 12년,43,,,\n"
+        val sheet = CsvImport.read(csv, zone = seoul)
+        assertEquals(null, sheet.error)
+        assertEquals(listOf("ABV"), sheet.fields.map { it.key })
+        assertEquals("바닷가 스모크", sheet.rows[0].subtitle)
+        assertEquals("첫 잔\n\n둘째 잔", sheet.rows[0].body)
+        assertEquals(null, sheet.rows[1].subtitle)
+        @Suppress("UNCHECKED_CAST")
+        val rows = CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>
+        assertEquals("바닷가 스모크", rows[0]["subtitle"])
+        assertEquals("첫 잔\n\n둘째 잔", rows[0]["body"])
+        assertTrue("subtitle" !in rows[1] && "body" !in rows[1])
+        val long = CsvImport.read("@위스키,요약\n라프로익," + "가".repeat(41) + "\n", zone = seoul)
+        assertEquals(listOf("subtitle_long"), long.problems.map { it.reason })
+    }
+
+    @Test
+    fun dateColumnReadsPeriod() {
+        val csv = "@여행,날짜\n제주,2025/04/03~05\n부산,2025/04/05~2025/04/03\n서울,2025-04-03\n강릉,2025/01/01~2026/03/01\n"
+        val sheet = CsvImport.read(csv, zone = seoul)
+        fun ms(y: Int, m: Int, d: Int) = java.time.LocalDate.of(y, m, d).atStartOfDay(seoul).toInstant().toEpochMilli()
+        assertEquals(ms(2025, 4, 3), sheet.rows[0].at)
+        assertEquals(ms(2025, 4, 5), sheet.rows[0].end)
+        assertEquals(null, sheet.rows[2].end)
+        assertEquals(listOf(3 to "time_bad", 5 to "period_long"), sheet.problems.map { it.line to it.reason })
+        @Suppress("UNCHECKED_CAST")
+        val rows = CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>
+        assertEquals(ms(2025, 4, 5), rows[0]["end"])
+        assertTrue("end" !in rows[1])
     }
 }

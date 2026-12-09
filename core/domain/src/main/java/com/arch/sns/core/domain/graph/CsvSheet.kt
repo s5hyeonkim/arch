@@ -7,7 +7,7 @@ import java.time.ZoneId
  * CSV 가져오기·내보내기(명세 "CSV 가져오기·내보내기", 2026-11-13 계층 열). 순수 함수라 테스트할 수 있다.
  *
  * 머리 줄의 `@종류` 열은 계층(왼쪽이 부모), 나머지 열은 마지막 단계 기록의 항목. `이름:자료형`으로 자료형을 정하고,
- * 안 정하면 값을 보고 짐작한다. `날짜` 열은 기록 시간. 계층 칸에 `@종류 타이틀`로 쓰면 그 칸만 다른 종류.
+ * 안 정하면 값을 보고 짐작한다. `날짜` 열은 기록 시간, `요약`·`본문` 열은 맨 아래 기록의 요약·본문(12-08). 계층 칸에 `@종류 타이틀`로 쓰면 그 칸만 다른 종류.
  */
 object Csv {
     /** RFC 4180: 쉼표, 큰따옴표로 감싼 칸(안의 `""`는 `"`), 줄바꿈 CRLF·LF. 앞의 BOM은 뺀다. 빈 줄은 뺀다. */
@@ -77,7 +77,18 @@ data class CsvField(
 data class CsvStep(val keyword: String, val title: String)
 
 /** 데이터 줄 하나. [line]은 파일의 줄 번호(머리 줄이 1). */
-data class CsvRow(val line: Int, val path: List<CsvStep>, val cells: List<String>, val at: Long?)
+data class CsvRow(
+    val line: Int,
+    val path: List<CsvStep>,
+    val cells: List<String>,
+    val at: Long?,
+    /** `요약` 열(12-08). 비면 null. */
+    val subtitle: String? = null,
+    /** `본문` 열(12-08). 비면 null. */
+    val body: String? = null,
+    /** `날짜` 열이 기간이면 끝 날 0시(12-09). 하루면 null. */
+    val end: Long? = null,
+)
 
 data class CsvProblem(val line: Int, val reason: String, val key: String? = null) {
     val message: String get() = CsvImport.problemText(this)
@@ -106,6 +117,13 @@ object CsvImport {
     const val MAX_FIELDS = 30
     const val MAX_TITLE = 40
     const val DATE_COLUMN = "날짜"
+    /** 예약 열(12-08): 맨 아래 기록의 요약(40자)과 본문(5000자, 줄바꿈 그대로). 항목이 아니다. */
+    const val SUBTITLE_COLUMN = "요약"
+    const val BODY_COLUMN = "본문"
+    const val SUBTITLE_MAX = 40
+    const val BODY_MAX = 5000
+    /** 기록 기간 한도(서버와 같음): 시작 + 366일. */
+    const val SPAN_MAX_MS = 366L * 86_400_000L
 
     private val trueWords = setOf("☑", "✅", "✔", "v", "네", "예", "o", "y", "yes", "true", "1")
     private val falseWords = setOf("☐", "□", "아니요", "아니오", "x", "n", "no", "false", "0")
@@ -271,7 +289,10 @@ object CsvImport {
         val levels = header.take(levelCount).map { it.removePrefix("@").trim() }
         levels.firstOrNull { keywordProblem(it) != null }?.let { return CsvSheet(error = "분류 '@$it'은 쓸 수 없어요(20자까지, 띄어쓰기·기호 없이)") }
         val dateIndex = header.indexOfFirst { it == DATE_COLUMN }.takeIf { it >= levelCount }
-        val fieldCols = header.indices.filter { it >= levelCount && it != dateIndex && header[it].isNotEmpty() }
+        val subIndex = header.indexOfFirst { it == SUBTITLE_COLUMN }.takeIf { it >= levelCount }
+        val bodyIndex = header.indexOfFirst { it == BODY_COLUMN }.takeIf { it >= levelCount }
+        val reserved = setOfNotNull(dateIndex, subIndex, bodyIndex)
+        val fieldCols = header.indices.filter { it >= levelCount && it !in reserved && header[it].isNotEmpty() }
         if (fieldCols.size > MAX_FIELDS) return CsvSheet(error = "항목 열은 ${MAX_FIELDS}개까지예요")
         val data = table.drop(1)
         val fields = fieldCols.map { c ->
@@ -303,14 +324,25 @@ object CsvImport {
                 steps.any { keywordProblem(it.keyword) != null } -> problems += CsvProblem(line, "keyword_bad", steps.first { keywordProblem(it.keyword) != null }.keyword)
                 steps.size > 1 && fields.any { it.key == steps[steps.size - 2].keyword } -> problems += CsvProblem(line, "key_is_level", steps[steps.size - 2].keyword)
             }
-            val at = dateIndex?.let { di -> cells.getOrElse(di) { "" }.trim().takeIf { it.isNotEmpty() } }?.let { raw ->
-                dateMillis(raw, zone) ?: run { problems += CsvProblem(line, "time_bad"); null }
-            }
+            // `날짜` 열(12-09): 하루 `2026/03/04` 또는 기간 `2025/04/03~2025/04/05`(끝은 `04/05`·`05`로 줄여도 됨). 기간이면 기록의 끝.
+            val whenRaw = dateIndex?.let { di -> cells.getOrElse(di) { "" }.trim().takeIf { it.isNotEmpty() } }
+            val whenNorm = whenRaw?.let { com.arch.sns.core.domain.rules.Values.date(it) }
+            if (whenRaw != null && whenNorm == null) problems += CsvProblem(line, "time_bad")
+            val whenParts = whenNorm?.split('~')
+            val at = whenParts?.get(0)?.let { dateMillis(it, zone) }
+            val end = whenParts?.getOrNull(1)?.let { dateMillis(it, zone) }
+            if (at != null && end != null && end - at > SPAN_MAX_MS) problems += CsvProblem(line, "period_long")
+            // 요약은 한 줄로(줄바꿈은 띄어쓰기), 본문은 줄바꿈 그대로·빈 줄 셋 이상은 둘로(서버와 같은 규칙).
+            val subtitle = subIndex?.let { cells.getOrElse(it) { "" } }?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+            val body = bodyIndex?.let { cells.getOrElse(it) { "" } }?.replace("\r\n", "\n")?.replace('\r', '\n')
+                ?.replace(Regex("\n{3,}"), "\n\n")?.trim()?.takeIf { it.isNotEmpty() }
+            if (subtitle != null && subtitle.codePointCount(0, subtitle.length) > SUBTITLE_MAX) problems += CsvProblem(line, "subtitle_long")
+            if (body != null && body.codePointCount(0, body.length) > BODY_MAX) problems += CsvProblem(line, "body_long")
             val fieldCells = fieldCols.map { cells.getOrElse(it) { "" } }
             if (problems.none { it.line == line }) {
-                fields.forEachIndexed { fi, f -> if (value(f, fieldCells[fi]) === Bad) { problems += CsvProblem(line, "value_bad", f.key); return@mapIndexed CsvRow(line, path, fieldCells, at) } }
+                fields.forEachIndexed { fi, f -> if (value(f, fieldCells[fi]) === Bad) { problems += CsvProblem(line, "value_bad", f.key); return@mapIndexed CsvRow(line, path, fieldCells, at, subtitle, body, end) } }
             }
-            CsvRow(line, path, fieldCells, at)
+            CsvRow(line, path, fieldCells, at, subtitle, body, end)
         }
         // 단일·다중 선택: 열에 나온 값을 옵션으로 모은다(미리보기에서 고른 뒤에도).
         val withOpts = fields.mapIndexed { i, f ->
@@ -325,7 +357,10 @@ object CsvImport {
         "title_long" -> "@${p.key} 타이틀이 ${MAX_TITLE}자를 넘어요"
         "keyword_bad" -> "분류 '@${p.key}'은 쓸 수 없어요"
         "key_is_level" -> "상위 분류 '${p.key}'와 같은 이름의 항목이 있어요"
-        "time_bad" -> "날짜를 읽을 수 없어요(2026-11-12처럼)"
+        "time_bad" -> "날짜를 읽을 수 없어요(2026/11/12나 2025/04/03~2025/04/05처럼)"
+        "period_long" -> "기간은 1년까지예요"
+        "subtitle_long" -> "요약이 ${SUBTITLE_MAX}자를 넘어요"
+        "body_long" -> "본문이 ${BODY_MAX}자를 넘어요"
         "value_bad" -> "'${p.key}' 값이 자료형과 맞지 않아요"
         else -> "가져오지 못했어요"
     }
@@ -341,6 +376,9 @@ object CsvImport {
                         put("path", r.path.mapIndexed { i, s -> if (s.keyword == sheet.levels[i]) s.title else mapOf("keyword" to s.keyword, "title" to s.title) })
                         put("values", sheet.fields.mapIndexed { i, f -> value(f, r.cells.getOrElse(i) { "" }).takeUnless { it === Empty } })
                         r.at?.let { put("at", it) }
+                        r.end?.let { put("end", it) }
+                        r.subtitle?.let { put("subtitle", it) }
+                        r.body?.let { put("body", it) }
                     }
                 },
             )
@@ -467,13 +505,17 @@ object CsvExport {
             val kind = GraphWire.kindOf(w)
             if (kind in setOf("parent", "block", "place", "table", "")) continue
             val key = w["key"] as? String ?: continue
-            if (key in levels || key == CsvImport.DATE_COLUMN) continue
+            if (key in levels || key == CsvImport.DATE_COLUMN || key == CsvImport.SUBTITLE_COLUMN || key == CsvImport.BODY_COLUMN) continue
             cols.getOrPut(key) {
                 CsvField(key, kind, max = if (kind == "score") GraphWire.typeInt(w, "max") ?: 5 else null, code = if (kind == "money") GraphWire.moneyCode(w) else null)
             }
         }
         val fields = cols.values.toList()
-        val header = levels.map { "@$it" } + fields.map { "${it.key}:${CsvImport.kindLabel(it)}" } + CsvImport.DATE_COLUMN
+        // 요약·본문 열(12-08): 한 줄이라도 있으면 날짜 뒤에.
+        val withSub = leaves.any { !it.subtitle.isNullOrBlank() }
+        val withBody = leaves.any { !it.body.isNullOrBlank() }
+        val header = levels.map { "@$it" } + fields.map { "${it.key}:${CsvImport.kindLabel(it)}" } + CsvImport.DATE_COLUMN +
+            listOfNotNull(CsvImport.SUBTITLE_COLUMN.takeIf { withSub }, CsvImport.BODY_COLUMN.takeIf { withBody })
         val rows = chains.map { ch ->
             val leaf = ch.last()
             // 짧은 경로는 왼쪽부터 채우고 마지막 칸을 맨 오른쪽 단계에 둔다(가운데를 비워 건너뜀).
@@ -485,8 +527,13 @@ object CsvExport {
                 val w = leaf.wire.firstOrNull { it["key"] == f.key && GraphWire.kindOf(it) == f.kind } ?: return@map ""
                 exportValue(f, w["value"])
             }
-            val date = java.time.Instant.ofEpochMilli(leaf.createdAt).atZone(zone).toLocalDate().toString()
-            pathCells + values + date
+            fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+            // 날짜는 안내와 같은 `2026/03/04`로(12-09, 예전엔 `2026-03-04`). 기간이면 `시작~끝`, 끝 날이 시작과 같으면 하루.
+            val slash = java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd")
+            val date = leaf.endAt?.let { e -> day(e).takeIf { it > day(leaf.createdAt) } }
+                ?.let { "${day(leaf.createdAt).format(slash)}~${it.format(slash)}" } ?: day(leaf.createdAt).format(slash)
+            pathCells + values + date +
+                listOfNotNull(if (withSub) leaf.subtitle.orEmpty() else null, if (withBody) leaf.body.orEmpty() else null)
         }
         return Csv.write(listOf(header) + rows)
     }

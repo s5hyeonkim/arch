@@ -179,3 +179,37 @@ test("가져오기: 칸에 종류를 따로 적으면(@종류 타이틀) 그 칸
   assert.deepEqual(plan.blocks.map((b) => `${b.keyword}:${b.title}`), ["여행:국내", "도시:부산", "지역:서울"]);
   assert.deepEqual(plan.skipped, [{ row: 3, reason: "key_is_level", key: "메모" }]);
 });
+
+test("가져오기: 요약·본문 열은 맨 아래 기록에만, 길면 그 줄을 건너뛴다(12-08)", () => {
+  const plan = planImport(readImport({
+    levels: ["위스키"],
+    fields: [],
+    rows: [
+      { path: ["라프로익 10년"], values: [], subtitle: " 바닷가\n스모크 ", body: "첫 잔\r\n\r\n\r\n\r\n둘째 잔" },
+      { path: ["라프로익 쿼터캐스크"], values: [], subtitle: "가".repeat(41) },
+      { path: ["글렌파클라스 12년"], values: [], body: "  " },
+    ],
+  }), []);
+  assert.equal(plan.blocks.length, 2);
+  assert.equal(plan.blocks[0].subtitle, "바닷가 스모크");
+  assert.equal(plan.blocks[0].body, "첫 잔\n\n둘째 잔");
+  assert.equal(plan.blocks[1].body, undefined);
+  assert.deepEqual(plan.skipped, [{ row: 2, reason: "subtitle_long" }]);
+});
+
+test("가져오기: 날짜가 기간이면 끝을 적고, 끝이 앞서거나 1년을 넘으면 건너뛴다(12-09)", () => {
+  const day = 86_400_000;
+  const at = Date.UTC(2025, 3, 3);
+  const plan = planImport(readImport({
+    levels: ["여행"],
+    fields: [],
+    rows: [
+      { path: ["제주"], values: [], at, end: at + 2 * day },
+      { path: ["부산"], values: [], at, end: at - day },
+      { path: ["강릉"], values: [], at, end: at + 400 * day },
+      { path: ["서울"], values: [], at },
+    ],
+  }), [], Date.UTC(2026, 0, 1));
+  assert.deepEqual(plan.blocks.map((b) => [b.title, b.end]), [["제주", at + 2 * day], ["서울", undefined]]);
+  assert.deepEqual(plan.skipped, [{ row: 2, reason: "time_bad" }, { row: 3, reason: "period_long" }]);
+});
