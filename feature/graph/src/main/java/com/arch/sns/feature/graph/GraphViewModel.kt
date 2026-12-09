@@ -79,6 +79,7 @@ class GraphViewModel(private val repo: GraphRepository) : ViewModel() {
         viewModelScope.launch { ServerTasks.optimistic.collect { if (received) onBlocks(lastBlocks) } }
         // 종류 색(2026-11-10): 고른 색을 화면 전체 색표에 넣는다.
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
+        viewModelScope.launch { repo.observeRecordColors().catch { }.collect { GraphColors.recordAssigned = it } }
         viewModelScope.launch { repo.observeGroupNames().catch { }.collect { names -> _state.update { it.copy(groupNames = names) } } }
         viewModelScope.launch { repo.observeChildOrders().catch { }.collect { o -> _state.update { it.copy(childOrders = o) } } }
         viewModelScope.launch { repo.observeStatsPrefs().catch { }.collect { p -> _state.update { it.copy(statsPrefs = p) } } }

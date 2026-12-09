@@ -164,6 +164,16 @@ service cloud.firestore {
           && nowStamp('updatedAt');
       }
 
+      // 기록 색(12-09): 기록 열쇠(분류|타이틀) → 차례 번호(0~9). 앱이 직접 쓴다(꾸밈일 뿐).
+      match /settings/recordColors {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && exactKeys(['colors', 'updatedAt'])
+          && request.resource.data.colors is map
+          && request.resource.data.colors.size() <= 2000
+          && nowStamp('updatedAt');
+      }
+
       // 묶음 이름(2026-11-11): 묶음 핵(최상위 부모) 기록 id → 이름(20자). 앱이 직접 쓴다(꾸밈일 뿐).
       match /settings/groupNames {
         allow read: if isMe(uid);

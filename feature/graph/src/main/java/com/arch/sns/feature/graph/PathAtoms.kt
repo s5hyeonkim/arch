@@ -80,7 +80,7 @@ import kotlin.math.sin
  */
 @Composable
 internal fun Ball(b: GraphBlock, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    val color = GraphColors.keyword(b.keyword)
+    val color = GraphColors.record(b)
     val cover = b.cover
     val light = androidx.compose.ui.graphics.lerp(color, Color.White, 0.62f)
     val deep = androidx.compose.ui.graphics.lerp(color, com.arch.sns.core.designsystem.ArchColors.skyEdge, 0.38f)

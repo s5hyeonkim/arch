@@ -1,5 +1,6 @@
 package com.arch.sns.feature.graph
 
+import kotlinx.coroutines.launch
 import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.domain.graph.GraphWire
 import com.arch.sns.core.domain.graph.RecordTable
@@ -121,6 +122,8 @@ interface RecordForm {
     fun pickTitle(v: String, parentId: String?) {}
     fun keywords(graph: ConnectionGraph, typed: String): List<Pair<String, Int>> = emptyList()
     fun setNewColor(i: Int) {}
+    /** 기록 색(12-09): [index] null이면 자동. 바로 저장(같은 기록의 모든 회차). */
+    fun setRecordColor(keyword: String, title: String, index: Int?) {}
     fun openColor() {}
     fun setTitle(v: String)
     fun setKey(i: Int, v: String)
@@ -155,3 +158,11 @@ interface RecordForm {
  */
 internal fun EditDraft.parentTitleFor(graph: ConnectionGraph): String? =
     rows.firstOrNull { it.kind == "parent" }?.targets?.firstOrNull()?.let { graph.byId[it]?.title }?.takeIf { it.isNotBlank() }
+
+/** 기록 색 바로 저장(12-09): 화면에 먼저 보이고 저장소에. */
+internal fun saveRecordColor(repo: com.arch.sns.core.domain.graph.GraphRepository, scope: kotlinx.coroutines.CoroutineScope, keyword: String, title: String, index: Int?) {
+    if (keyword.isBlank() || title.isBlank()) return
+    val key = GraphColors.recordKey(keyword, title)
+    GraphColors.recordAssigned = if (index == null) GraphColors.recordAssigned - key else GraphColors.recordAssigned + (key to index)
+    scope.launch { repo.setRecordColor(key, index) }
+}

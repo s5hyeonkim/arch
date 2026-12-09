@@ -122,7 +122,7 @@ internal fun ItemLine(
     if (tocTimeline()) { TocLine(e, onItem, onTime, modifier, timeText, onStatus, onEnter, next); return }
     val skin = com.arch.sns.core.designsystem.LocalArchSkin.current
     val b = e.group.latest
-    val c = GraphColors.keyword(b.keyword)
+    val c = GraphColors.record(b)
     val line = GraphColors.label.copy(alpha = 0.22f)
     val stamp = skin.dayMark == com.arch.sns.core.designsystem.DayMarkSlot.Stamp
     val polaroid = skin.cover == com.arch.sns.core.designsystem.CoverSlot.Polaroid

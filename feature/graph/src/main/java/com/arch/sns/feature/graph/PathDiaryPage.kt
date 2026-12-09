@@ -200,7 +200,7 @@ internal fun PathDiaryPage(
 private fun DiaryEntry(graph: ConnectionGraph, inst: GraphBlock, g: RecordPath.Group, actions: PathActions) {
     val skin = LocalArchSkin.current
     val b = g.latest
-    val c = GraphColors.keyword(b.keyword)
+    val c = GraphColors.record(b)
     val status = PlanStatus.of(b)
     val zone = remember { java.time.ZoneId.systemDefault() }
     val time = remember(b.createdAt, inst.createdAt) {

@@ -63,6 +63,9 @@ class FirestoreGraphRepository(
     // 종류 색(2026-11-10): users/{uid}/settings/keywordColors 문서 하나에 { colors: {종류: 0~9}, updatedAt }.
     private val colorsDoc get() = db.collection("users").document(uid).collection("settings").document("keywordColors")
 
+    // 기록 색(12-09): users/{uid}/settings/recordColors 문서 하나에 { colors: {분류|타이틀: 0~9}, updatedAt }.
+    private val recordColorsDoc get() = db.collection("users").document(uid).collection("settings").document("recordColors")
+
     // 묶음 이름(2026-11-11): users/{uid}/settings/groupNames 문서 하나에 { names: {핵 기록 id: 이름}, updatedAt }.
     private val groupNamesDoc get() = db.collection("users").document(uid).collection("settings").document("groupNames")
 
@@ -387,6 +390,26 @@ class FirestoreGraphRepository(
         runCatching {
             colorsDoc.set(
                 mapOf("colors" to mapOf(keyword to index), "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()),
+                com.google.firebase.firestore.SetOptions.merge(),
+            ).await()
+        }
+    }
+
+    override fun observeRecordColors(): Flow<Map<String, Int>> = callbackFlow {
+        val registration = recordColorsDoc.addSnapshotListener { snapshot, _ ->
+            val raw = snapshot?.get("colors") as? Map<*, *>
+            trySend(raw.orEmpty().mapNotNull { (k, v) -> (k as? String)?.let { key -> (v as? Number)?.toInt()?.let { key to it } } }.toMap())
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun setRecordColor(key: String, index: Int?) {
+        runCatching {
+            recordColorsDoc.set(
+                mapOf(
+                    "colors" to mapOf(key to (index ?: com.google.firebase.firestore.FieldValue.delete())),
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                ),
                 com.google.firebase.firestore.SetOptions.merge(),
             ).await()
         }
