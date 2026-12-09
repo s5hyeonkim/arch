@@ -94,6 +94,8 @@ internal fun HeadCell(
     // 거르기 칩: 선택 열과 리스트 열(2026-11-30).
     val choiceCol = menuCol && c.kind in RecordTable.filterKinds
     var filterMenu by remember { mutableStateOf(false) }
+    // 옵션 고치기 창(12-09): (칸 정의, 표에 나온 옵션).
+    var optionEdit by remember { mutableStateOf<Pair<Map<String, Any?>?, List<String>>?>(null) }
     val active = if (choiceCol) ops.filterOf(sheet)?.takeIf { it.key == c.key } else null
     val sorted = if (menuCol) ops.sortOf(sheet)?.takeIf { it.key == c.key } else null
     val tap: () -> Unit = if (menuCol) ({ filterMenu = true }) else ({})
@@ -137,6 +139,9 @@ internal fun HeadCell(
                 } else if (choiceCol) Text(" ▾", color = LocalHeadInk.current.copy(alpha = 0.6f), fontSize = 10.5.sp)
             }
         }
+        optionEdit?.let { (def, used) ->
+            OptionEditDialog(c.key, def, used, onDismiss = { optionEdit = null }) { rows -> optionEdit = null; ops?.editOptions(sheet, c, rows) }
+        }
         // 머리 패널(2026-11-19 다시): 위 정렬 토글, 선택 열이면 아래 거르기 칩. 모두 바로 반영, 패널은 열린 채.
         if (menuCol) {
             HeadPanel(expanded = filterMenu, onDismiss = { filterMenu = false }) {
@@ -146,6 +151,20 @@ internal fun HeadCell(
                     val owner = sheet.rows.firstOrNull { r -> r.group.latest.wire.any { it["key"] == c.key } }?.group?.latest
                     val def = owner?.let { com.arch.sns.core.domain.graph.ScopeFields.defFor(it, c.key) { id -> ops.blockOf(id) } }
                     FilterChips(c.key, counts, def, active?.values.orEmpty()) { next -> ops.setFilter(sheet, if (next.isEmpty()) null else RecordTable.ChoiceFilter(c.key, next)) }
+                    // 옵션 고치기(12-09): 자료형 관리 화면 대신 여기서. 내 기록이 있을 때만.
+                    if (can && c.kind in com.arch.sns.core.domain.graph.ScopeFields.choiceKinds) {
+                        androidx.compose.material3.HorizontalDivider(color = Paper.line)
+                        Row(
+                            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
+                                .clickable { filterMenu = false; optionEdit = def to counts.map { it.first } }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("옵션 고치기", color = Paper.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.weight(1f))
+                            Text("›", color = Paper.sub, fontSize = 16.sp)
+                        }
+                    }
                 }
             }
         }

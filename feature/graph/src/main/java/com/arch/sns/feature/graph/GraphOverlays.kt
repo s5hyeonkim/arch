@@ -289,7 +289,7 @@ internal fun GraphRecordDetail(
         }),
         // 복사·붙여넣기는 상세에서 뺌(12-08): 꾹 메뉴·`+`·날짜 옆 `+`에서. 상세는 읽기에 집중.
         onReport = if (block.mine) null else ({ reason, note -> vm.reportRecord(block.id, reason, note) }),
-        onFields = if (!state.canEdit(block)) null else ({ vm.openFields(block.id) }),
+        // 자료형 관리 화면은 없앰(12-09): 이름·자료형은 표 열 머리 꾹, 옵션은 열 머리 `옵션 고치기`.
         onPublic = if (block.mine) ({ on, ch -> vm.setPublicLink(block.id, on, ch) }) else null,
         onShare = if (state.graph.parentOf(block) == null && (block.shareId != null || !state.graph.children[block.id].isNullOrEmpty()))
             ({ vm.closeSheet(); vm.openShare(block.shareId ?: block.id) }) else null,
