@@ -227,8 +227,9 @@ internal fun FieldRow(
                 }
             }
             if (r.kind == "url") {
-                // 이름 안 받음: 링크 기호만(저장 키는 URL·URL2…).
-                Box(Modifier.width(84.dp).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                // 이름 안 받음: 링크 기호만(저장 키는 URL·URL2…). 폭은 기호만큼(12-09): 다른 줄처럼 이름과 자료형 사이 6dp
+                // (예전엔 84dp 칸이라 자료형 칩이 멀리 떨어졌다). 좌우 2dp는 적어 둔 이름 칸의 안쪽 여백과 같게.
+                Box(Modifier.padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                     Icon(GraphIcons.Link, contentDescription = null, tint = Paper.accentInk, modifier = Modifier.size(18.dp))
                 }
             } else {
