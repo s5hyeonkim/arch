@@ -51,7 +51,7 @@ internal fun RecordBodyField(body: String, onBody: (String) -> Unit) {
                 .border(1.dp, Paper.line, RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            if (body.isEmpty()) Text("긴 글은 여기에 적어요", color = Paper.faint, fontSize = 14.sp, lineHeight = 22.sp)
+            if (body.isEmpty()) Text("여기에 입력해주세요", color = Paper.faint, fontSize = 14.sp, lineHeight = 22.sp)
             BasicTextField(
                 value = body,
                 onValueChange = onBody,

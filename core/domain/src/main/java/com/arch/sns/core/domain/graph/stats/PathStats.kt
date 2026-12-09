@@ -289,8 +289,38 @@ object PathStats {
                 else Card(kw, list.size, lines(graph, list.sortedBy { statsAt(it) }), null)
             }
 
-    /** 같은 분류 기록들([records], 오래된 것부터)의 항목마다 한 줄. 말할 것이 없는 항목은 뺀다. */
-    fun lines(graph: ConnectionGraph, records: List<GraphBlock>): List<Line> = keys(records).flatMap { (key, kind) ->
+    /** 같은 분류 기록들([records], 오래된 것부터)의 항목마다 한 줄. 말할 것이 없는 항목은 뺀다. 맨 앞에 [scoreAverageLine](있으면). */
+    fun lines(graph: ConnectionGraph, records: List<GraphBlock>): List<Line> = listOfNotNull(scoreAverageLine(graph, records)) + fieldLines(graph, records)
+
+    const val SCORE_AVG_KEY = "평균 점수"
+
+    /**
+     * 평균 점수(12-09): 점수 항목이 둘 이상인 기록(예: 가게 기록에 메뉴마다 점수)은 그 점수들의 평균으로 기록끼리 순위.
+     * 만점이 가장 흔한 것과 같은 점수만 센다. 같은 기록은 가장 최근 회차. 소수점 첫째 자리(`4.0점`). 기록 둘 이상일 때만.
+     */
+    fun scoreAverageLine(graph: ConnectionGraph, records: List<GraphBlock>): Line? {
+        fun scores(b: GraphBlock) = b.wire.filter { GraphWire.kindOf(it) == "score" && it["value"] is Number }
+        val maxOf = records.flatMap { scores(it) }.groupingBy { GraphWire.typeInt(it, "max") ?: 5 }.eachCount().maxByOrNull { it.value }?.key ?: return null
+        val latest = LinkedHashMap<String, Pair<GraphBlock, Double>>()
+        for (b in records) {
+            val vs = scores(b).filter { (GraphWire.typeInt(it, "max") ?: 5) == maxOf }.map { (it["value"] as Number).toDouble() }
+            if (vs.size >= 2) latest[graph.repOf(b.id)] = b to vs.average()
+        }
+        if (latest.size < 2) return null
+        val one = { x: Double -> String.format(java.util.Locale.US, "%.1f점", Math.round(x * 10) / 10.0) }
+        val subOf = parentLabels(graph, latest.values.map { it.first })
+        val sorted = latest.entries.sortedByDescending { it.value.second }
+        val bars = sorted.take(5).mapIndexed { i, e -> Bar(i + 1, e.value.first.title, e.value.second, one(e.value.second), e.value.first.keyword, subOf[e.key]) }
+        val avg = latest.values.map { it.second }.average()
+        val top = sorted.first().value
+        return Line(
+            SCORE_AVG_KEY, latest.size,
+            "평균 점수는 ${josa(top.first.title, "이", "가")} ${one(top.second)}으로 가장 높아요.",
+            bars = bars, max = maxOf.toDouble(), average = avg, averageText = "평균 ${one(avg)}",
+        )
+    }
+
+    private fun fieldLines(graph: ConnectionGraph, records: List<GraphBlock>): List<Line> = keys(records).flatMap { (key, kind) ->
         val all = cells(records, key, kind)
         // 통화는 통화마다 한 줄(2026-11-30): 원·엔이 섞이면 `가격(원)`, `가격(엔)`.
         if (kind == "money") {
@@ -313,7 +343,8 @@ object PathStats {
         when (kind) {
             "check" -> {
                 val y = cs.count { it.raw == true }
-                Line(key, n, "네인 기록은 ${n}개 중 ${y}개입니다.", "${y}개 / ${pct(y.toDouble() / n)}", ratio = y.toDouble() / n)
+                // 체크 문장(12-09): `네인 기록` 대신 항목 이름으로.
+                Line(key, n, "${josa(key, "은", "는")} 총 ${n}개 중 ${y}개입니다.", "${y}개 / ${pct(y.toDouble() / n)}", ratio = y.toDouble() / n)
             }
             "items" -> {
                 val (t, c) = top(cs.flatMap { (it.raw as? List<*>).orEmpty().mapNotNull { x -> (x as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } } }) ?: return@run null
@@ -353,7 +384,8 @@ object PathStats {
                 val sorted = sortedE.map { it.value }
                 val bars = sortedE.mapIndexed { i, e -> Bar(i + 1, e.value.first, e.value.second, f(e.value.second), kwOf[e.key], subOf[e.key]) }
                 val max = if (kind == "score") maxOf(5.0, sorted.first().second) else sorted.first().second
-                val sentence = if (kind == "score") "평균은 ${f(avg)}입니다." else "총 합계는 ${f(sum)}, 평균은 ${f(avg)}입니다."
+                // 점수·백분율은 더해도 뜻이 없어 평균만(12-09).
+                val sentence = if (kind == "score" || kind == "percent") "평균은 ${f(avg)}입니다." else "총 합계는 ${f(sum)}, 평균은 ${f(avg)}입니다."
                 Line(key, nums.size, sentence, bars = bars, max = max, average = avg, averageText = "평균 ${f(avg)}")
             }
             else -> if (key.trim() in addressKeys) visitLine(key, n, cs.mapNotNull { (it.raw as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }) else {

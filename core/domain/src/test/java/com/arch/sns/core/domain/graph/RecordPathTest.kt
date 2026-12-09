@@ -197,7 +197,7 @@ class RecordPathTest {
         assertEquals(2, where.compared)
         assertEquals("자주 방문한 곳은 광장시장입니다.", where.sentence)
         assertEquals(listOf("광장시장" to "2회"), where.bars.map { it.title to it.text })
-        assertEquals("네인 기록은 4개 중 3개입니다.", lines.getValue("재방문").sentence)
+        assertEquals("재방문은 총 4개 중 3개입니다.", lines.getValue("재방문").sentence)
     }
 
     @Test
@@ -285,5 +285,20 @@ class RecordPathTest {
         assertEquals("a", g.faceForSearch("숙성").id)
         assertEquals("b", g.faceForSearch("배럴").id)
         assertEquals("b", g.faceForSearch("올로로소").id)
+    }
+
+    @Test
+    fun scoreAverageRanksRecordsWithSeveralScores() {
+        val g2 = ConnectionGraph(listOf(
+            b("trip", "일정", "1일차", at = 0L, wire = emptyList()),
+            b("woo", "맛집", "우래옥", parent = "trip", at = 1L, wire = listOf(GraphWire.field("냉면", "score", 5), GraphWire.field("제육", "score", 3))),
+            b("dom", "맛집", "돔베돈", parent = "trip", at = 2L, wire = listOf(GraphWire.field("국밥", "score", 4), GraphWire.field("수육", "score", 5))),
+            b("one", "맛집", "한그릇", parent = "trip", at = 3L, wire = listOf(GraphWire.field("냉면", "score", 2))),
+        ))
+        val line = PathStats.childCards(g2, g2.byId.getValue("trip")).first().lines.first()
+        assertEquals(PathStats.SCORE_AVG_KEY, line.key)
+        assertEquals("평균 점수는 돔베돈이 4.5점으로 가장 높아요.", line.sentence)
+        // 점수가 하나뿐인 기록(한그릇)은 빠진다. 소수점 첫째 자리.
+        assertEquals(listOf("돔베돈" to "4.5점", "우래옥" to "4.0점"), line.bars.map { it.title to it.text })
     }
 }
