@@ -132,6 +132,7 @@ object CsvImport {
     private val percentRe = Regex("""^-?\d+(\.\d+)?\s*%$""")
     private val scoreRe = Regex("""^(\d+(\.\d+)?)\s*/\s*(5|6|10|100)$""")
     private val dateRe = Regex("""^(\d{4})[-./](\d{1,2})[-./](\d{1,2})\.?$""")
+    private val listSep = Regex("[,;]")
     private val stepRe = Regex("""^@(\S+)\s+(.+)$""")
 
     /** 머리 `이름:자료형`의 자료형 이름. */
@@ -239,8 +240,9 @@ object CsvImport {
             "text", "url" -> v
             // 선택 옵션은 20자(자료형 관리와 같음).
             "choice" -> v.take(OPTION_LEN)
-            "items" -> v.split(';').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
-            "choices" -> v.split(';').map { it.trim().take(OPTION_LEN) }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
+            // 리스트·다중 선택은 쉼표와 `;` 둘 다로 나눈다(12-09, 사람들은 보통 쉼표). 텍스트·숫자 칸의 쉼표는 그대로.
+            "items" -> v.split(listSep).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
+            "choices" -> v.split(listSep).map { it.trim().take(OPTION_LEN) }.filter { it.isNotEmpty() }.ifEmpty { return Empty }
             "check" -> when (v.lowercase()) { in trueWords -> true; in falseWords -> false; else -> Bad }
             "number" -> if (numberRe.matches(v)) v.replace(",", "").toDouble() else Bad
             "percent" -> v.removeSuffix("%").trim().let { if (numberRe.matches(it)) it.replace(",", "").toDouble() else Bad }
@@ -545,7 +547,8 @@ object CsvExport {
 
     private fun exportValue(f: CsvField, v: Any?): String = when (f.kind) {
         "check" -> when (v) { true -> "네"; false -> "아니요"; else -> "" }
-        "items", "choices" -> (v as? List<*>)?.joinToString("; ") { it.toString() } ?: ""
+        // 쉼표로(12-09). 다시 가져오면 같은 목록.
+        "items", "choices" -> (v as? List<*>)?.joinToString(", ") { it.toString() } ?: ""
         "number", "percent", "score", "money" -> num(v)
         else -> v?.toString().orEmpty()
     }
