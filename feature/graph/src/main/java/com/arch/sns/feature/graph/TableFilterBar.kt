@@ -55,7 +55,7 @@ internal fun TableFilterBar(sheet: RecordTable.Sheet, ops: TableOps, modifier: M
             val names = def?.let { GraphWire.optionsOf(it) }.orEmpty()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    c.key, color = Paper.sub, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    c.key, color = GraphColors.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 72.dp).padding(end = 8.dp),
                 )
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -66,7 +66,7 @@ internal fun TableFilterBar(sheet: RecordTable.Sheet, ops: TableOps, modifier: M
                         Row(
                             Modifier.height(30.dp).clip(RoundedCornerShape(999.dp))
                                 .background(if (on) col else Color.Transparent)
-                                .border(if (on) 1.5.dp else 1.dp, if (on) Paper.ink.copy(alpha = 0.3f) else Paper.border, RoundedCornerShape(999.dp))
+                                .border(if (on) 1.5.dp else 1.dp, if (on) Paper.ink.copy(alpha = 0.3f) else GraphColors.label.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
                                 .clickable {
                                     val next = if (on) chosen - o else chosen + o
                                     ops.setFilter(sheet, if (next.isEmpty()) null else RecordTable.ChoiceFilter(c.key, next))
@@ -76,13 +76,14 @@ internal fun TableFilterBar(sheet: RecordTable.Sheet, ops: TableOps, modifier: M
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (!on) { Box(Modifier.size(7.dp).clip(CircleShape).background(col)); Spacer(Modifier.width(5.dp)) }
-                            Text(o, color = Paper.ink, fontSize = 12.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                            Text(" $n", color = Paper.sub, fontSize = 11.sp)
+                            // 글자색(12-09): 고르지 않은 칩은 바탕(밤하늘·종이) 위라 화면 글자색, 고른 칩은 옅은 옵션 색 위라 먹색.
+                            Text(o, color = if (on) Paper.ink else GraphColors.label, fontSize = 12.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                            Text(" $n", color = if (on) Paper.sub else GraphColors.muted, fontSize = 11.sp)
                         }
                     }
                     if (chosen.isNotEmpty()) {
                         Text(
-                            "모두", color = Paper.accentInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            "모두", color = PathPaint.current.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { ops.setFilter(sheet, null) }.padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                     }

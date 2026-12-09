@@ -55,7 +55,7 @@ import com.arch.sns.core.domain.graph.RecordPath
  * - 경로 줄: `처음 › 여행 › 제주 1일차`. 누르면 그 단계로 올라간다. 처음 열면 **지금 상위**(없으면 처음).
  * - 목록: 지금 단계의 기록. 하위가 있으면 폴더 기호(분류 색)와 하위 수, 없으면 파일 기호. 누르면 그 안으로.
  *   고르는 기록 자신은 흐리게(들어갈 수 없음). 고칠 수 없는 기록은 들어갈 수 있지만 그곳을 고를 수는 없다.
- * - 아래: [취소] [여기로]. 처음(맨 위)·지금 상위·고칠 수 없는 곳이면 버튼이 흐리고 이유를 버튼 글자로.
+ * - 아래: [취소] [추가]. 처음(맨 위)·지금 상위·고칠 수 없는 곳이면 버튼이 흐리고 이유를 버튼 글자로.
  * - 찾기에 글자를 치면 경로 대신 찾은 기록 목록(아래 줄에 경로). 누르면 그 기록 안으로 이동하고 찾기를 비운다.
  * 같은 기록의 다른 회차를 같이 옮길지는 저장할 때 편집이 묻는다(`sameAsk`).
  */
@@ -143,7 +143,11 @@ internal fun FolderPickerDialog(
                         }
                     }
                 } else {
-                    if (rows.isEmpty()) item { Empty("비어 있어요. 여기를 상위로 고르면 이 아래에 들어가요") }
+                    // 빈 곳(12-09): 지금 단계 기록 이름으로 `@분류 타이틀 하위에 추가됩니다`.
+                    if (rows.isEmpty()) item {
+                        val h = here?.latest
+                        Empty(if (h != null) "하위가 비어 있습니다.\n@${h.keyword} ${h.title} 하위에 추가됩니다" else "하위가 비어 있습니다.")
+                    }
                     items(rows, key = { it.latest.id }) { g ->
                         val isSelf = graph.repOf(g.latest.id) in mine
                         FolderRow(graph, g, sub = if (isSelf) "이 기록" else null, dim = isSelf || !canEdit(g.latest)) {
@@ -174,7 +178,7 @@ internal fun FolderPickerDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (ok) "여기로" else (blocked ?: "기록을 골라 주세요"),
+                        if (ok) "추가" else (blocked ?: "기록을 골라 주세요"),
                         color = if (ok) Paper.accentInk else Paper.faint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     )
                 }
