@@ -130,7 +130,7 @@ class CsvSheetTest {
         val csv = CsvExport.of(blocks, seoul)
         val lines = Csv.parse(csv)
         assertEquals(listOf("@위스키", "@증류소", "@위스키명", "NCF:체크", "ABV:백분율", "노트:리스트", "가격:통화(원)", "날짜"), lines[0])
-        assertEquals(listOf("싱글몰트", "라프로익", "라프로익 10년", "아니요", "40", "피트; 요오드", "68000", "2026/03/04"), lines[1])
+        assertEquals(listOf("싱글몰트", "라프로익", "라프로익 10년", "아니요", "40", "피트, 요오드", "68000", "2026/03/04"), lines[1])
         assertEquals(listOf("싱글몰트", "", "@도시 부산", "", "", "", "", "2026/03/04"), lines[2])
         val back = CsvImport.read(csv, zone = seoul)
         assertEquals(null, back.error)
@@ -200,5 +200,17 @@ class CsvSheetTest {
         val rows = CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>
         assertEquals(ms(2025, 4, 5), rows[0]["end"])
         assertTrue("end" !in rows[1])
+    }
+
+    @Test
+    fun listsSplitOnCommaOrSemicolon() {
+        val csv = "@위스키,Cask:리스트,테마:다중 선택,메모\n글렌고인 12년,\"버번, 셰리\",피트; 스모크,\"달고, 부드러움\"\n"
+        val sheet = CsvImport.read(csv, zone = seoul)
+        @Suppress("UNCHECKED_CAST")
+        val values = (CsvImport.requests(sheet).single().first["rows"] as List<Map<String, Any?>>)[0]["values"] as List<Any?>
+        assertEquals(listOf("버번", "셰리"), values[0])
+        assertEquals(listOf("피트", "스모크"), values[1])
+        assertEquals("달고, 부드러움", values[2])
+        assertEquals(listOf("피트", "스모크"), sheet.fields[1].options)
     }
 }
