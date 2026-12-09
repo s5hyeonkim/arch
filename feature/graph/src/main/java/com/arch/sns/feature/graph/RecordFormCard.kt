@@ -1,5 +1,7 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -133,6 +135,9 @@ internal fun RecordFormCard(
                 }
             }
             if (state.titleOpen && !state.keywordLocked) TitleList(state, vm)
+            // 기록 색(12-09): 같은 분류라도 기록마다. 자동(분류·타이틀로 정함) 또는 직접 고르기. 바로 저장, 모든 회차에 같게.
+            val colorTitle = d.title.trim()
+            if (d.keyword.isNotBlank() && colorTitle.isNotEmpty()) RecordColorLine(d.keyword.trim(), colorTitle, vm)
             if (d.errorKey == "title") Err(d.error)
             // 상위: 어디에 속하나. 늘 한 줄, 비워도 된다.
             d.rows.forEachIndexed { i, r -> if (r.kind == "parent") ParentLine(i, r, state, vm) }
@@ -260,3 +265,32 @@ private fun FieldRows(d: EditDraft, graph: ConnectionGraph, vm: RecordForm) {
     }
 }
 
+/** 기록 색 줄(12-09): 지금 색 점과 `자동`/`직접`. 누르면 펼쳐 `자동` 칩과 10색. */
+@Composable
+private fun RecordColorLine(keyword: String, title: String, vm: RecordForm) {
+    var open by remember { mutableStateOf(false) }
+    val picked = GraphColors.recordPicked(keyword, title)
+    val idx = GraphColors.recordIndex(keyword, title)
+    LabeledLine("기록 색", trailing = if (picked == null) "자동" else "직접") {
+        Column(Modifier.weight(1f)) {
+            Row(
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 8.dp)
+                    .semantics { contentDescription = "기록 색 고르기, 지금 ${if (picked == null) "자동" else "직접"}" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(14.dp).clip(CircleShape).background(GraphColors.swatch(idx)).border(1.dp, Paper.border, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text(if (open) "접기" else "바꾸기", color = Paper.sub, fontSize = 13.sp)
+            }
+            if (open) {
+                Text(
+                    "자동", color = if (picked == null) Paper.accentInk else Paper.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(999.dp))
+                        .background(if (picked == null) Paper.accent else Paper.chip)
+                        .clickable { vm.setRecordColor(keyword, title, null) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                KeywordSwatches(picked ?: -1, { vm.setRecordColor(keyword, title, it) }, Modifier.padding(bottom = 8.dp))
+            }
+        }
+    }
+}

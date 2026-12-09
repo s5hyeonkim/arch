@@ -144,6 +144,15 @@ class LocalGraphRepository(
         persist()
     }
 
+    // 기록 색(12-09): 기기 모드에서는 앱을 켜 둔 동안만.
+    private val recordColors = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    override fun observeRecordColors(): Flow<Map<String, Int>> = recordColors
+
+    override suspend fun setRecordColor(key: String, index: Int?) {
+        recordColors.update { if (index == null) it - key else it + (key to index) }
+    }
+
     private val groupNames = MutableStateFlow<Map<String, String>>(emptyMap())
 
     // 통계 설정: 기기 모드에서는 앱을 켜 둔 동안만.

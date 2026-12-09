@@ -67,7 +67,7 @@ internal fun CalendarDayMark(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val kc = GraphColors.keyword(entry.block.keyword)
+    val kc = GraphColors.record(entry.block)
     val done = entry.status == PlanStatus.Done
     when (skin.dayMark) {
         DayMarkSlot.DotTitle -> {
@@ -159,7 +159,7 @@ internal fun CalendarPeriodMark(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val kc = GraphColors.keyword(entry.block.keyword)
+    val kc = GraphColors.record(entry.block)
     val done = entry.status == PlanStatus.Done
     when (skin.periodMark) {
         PeriodMarkSlot.Bar -> {

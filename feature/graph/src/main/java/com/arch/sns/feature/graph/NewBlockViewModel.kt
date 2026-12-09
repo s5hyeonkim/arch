@@ -101,6 +101,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
             if (shared.images.isNotEmpty()) addPhotos(shared.images.take(3))
         }
         viewModelScope.launch { repo.observeKeywordColors().catch { }.collect { GraphColors.assigned = it } }
+        viewModelScope.launch { repo.observeRecordColors().catch { }.collect { GraphColors.recordAssigned = it } }
         viewModelScope.launch {
             // 공유 묶음의 남의 기록도 상위로 고를 수 있게 함께 읽는다(2026-11-13, 권한은 서버가 확인).
             kotlinx.coroutines.flow.combine(
@@ -210,6 +211,7 @@ class NewBlockViewModel(private val repo: GraphRepository, private val parentId:
     /** 색을 고르면 색 줄을 접는다(2026-11-10). 다시 바꾸려면 종류 옆 점을 누른다. */
     override fun setNewColor(i: Int) = _state.update { it.copy(newColor = i, colorOpen = false) }
     override fun openColor() = _state.update { it.copy(colorOpen = true) }
+    override fun setRecordColor(keyword: String, title: String, index: Int?) = saveRecordColor(repo, viewModelScope, keyword, title, index)
     override fun setKey(i: Int, v: String) = row(i) { it.copy(key = v) }
     override fun setText(i: Int, v: String) = row(i) { it.copy(text = v) }
     override fun setKind(i: Int, kind: String) {

@@ -89,6 +89,12 @@ interface GraphRepository {
     /** 종류 색 고르기·바꾸기. 실패해도 기록 저장은 막지 않는다. */
     suspend fun setKeywordColor(keyword: String, index: Int) {}
 
+    /** 기록 색(12-09): 기록 열쇠(`분류|타이틀`) → 차례 번호 0~9. 고른 적 없는 기록은 없다(자동 색). */
+    fun observeRecordColors(): Flow<Map<String, Int>> = flowOf(emptyMap())
+
+    /** 기록 색 고르기. [index]가 null이면 지워 자동으로. */
+    suspend fun setRecordColor(key: String, index: Int?) {}
+
     /**
      * 묶음(상위·하위 나무)의 기록 모두 지우기(2026-11-12). [ids]는 앱이 본 묶음의 기록(아래부터). 서버는 [coreId]의 나무를 직접 찾아 한 번에 지운다.
      * [subtree]면 맨 위로 올라가지 않고 [coreId]와 그 아래만(2026-11-16). 기본 구현(기기 모드)은 [ids]를 하나씩 지운다.

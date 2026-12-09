@@ -145,7 +145,7 @@ fun AtomView(
         val h = size.height
         drawRect(com.arch.sns.core.designsystem.ArchColors.skyEdge)
         val g = geometry(w, h, atomT.value, density)
-        val col = GraphColors.keyword(atom.core.keyword)
+        val col = GraphColors.record(atom.core)
         val (cx, cy) = g.center
         drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.18f), col.copy(alpha = 0.06f), col.copy(alpha = 0f)), center = g.center, radius = g.ring * 1.1f), g.ring * 1.1f, g.center)
         for (n in 1..g.shells) drawCircle(col.copy(alpha = 0.18f), g.inner + g.step * n, g.center, style = Stroke(0.6f * density))
@@ -155,7 +155,7 @@ fun AtomView(
         // 곡선: 상위(부모 → 핵), 하위(핵 → 자식), 링크(가리킨 블록 → 그 칸 전자)
         outers.forEachIndexed { i, o ->
             val at = g.outer[i]
-            val oc = GraphColors.keyword(o.block.keyword)
+            val oc = GraphColors.record(o.block)
             val near = o.electron?.let { g.electrons.getOrNull(it)?.first } ?: g.center
             // 가리켜진 링크(2026-11-13): 그 기록에서 핵 가장자리까지 점선, 핵 쪽에 작은 화살촉.
             val coreR = (if (hasCover) 34f else 14f) * density

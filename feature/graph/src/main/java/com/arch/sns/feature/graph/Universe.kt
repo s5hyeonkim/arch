@@ -250,7 +250,7 @@ fun Universe(
                 if (rc.left < 6 * density || rc.top < 56 * density || rc.bottom > h - 80 * density || clash(rc)) continue
                 tagRects += rc
                 tagged += b.id
-                val col = GraphColors.keyword(b.keyword)
+                val col = GraphColors.record(b)
                 val box = rc
                 tagDraws += {
                     val d = density
@@ -306,7 +306,7 @@ fun Universe(
             val dust = layout.blocks[id]?.dust == true
             val core = layout.blocks[id]?.core == true
             val r = (if (dust) 1f else 1.6f + minOf(links, 8) * 0.45f) * sz * (if (level == Level.Far) 0.7f else 1f) * (if (core) 1.8f else 1f) * density
-            val col = GraphColors.keyword(b.keyword)
+            val col = GraphColors.record(b)
             if (id == highlight) drawCircle(GraphColors.label, r + 4 * density, o, style = Stroke(1.5f * density))
             if (level != Level.Far && links >= 3) {
                 drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), col.copy(alpha = 0f)), center = o, radius = r * 3), r * 3, o)

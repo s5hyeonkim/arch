@@ -424,7 +424,7 @@ private fun CalendarGrid(
                         .background(ArchColors.accentGlow.copy(alpha = 0.10f), RoundedCornerShape(10.dp)),
                 )
             }
-            val kc = GraphColors.keyword(dragging.block.keyword)
+            val kc = GraphColors.record(dragging.block)
             Row(
                 Modifier.offset { IntOffset((dragPos.x - 30.dp.toPx()).roundToInt(), (dragPos.y - 26.dp.toPx()).roundToInt()) }
                     .zIndex(3f).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f; rotationZ = -2f }
@@ -534,7 +534,7 @@ private fun DayRow(
     onSetStatus: (String, PlanStatus) -> Unit,
     canEdit: (GraphBlock) -> Boolean,
 ) {
-    val kc = GraphColors.keyword(e.block.keyword)
+    val kc = GraphColors.record(e.block)
     val fields = remember(e.block.id, e.block.wire) {
         RecordTimeline.details(e.block).first.joinToString("   ") { (k, v) -> "$k $v" }
     }

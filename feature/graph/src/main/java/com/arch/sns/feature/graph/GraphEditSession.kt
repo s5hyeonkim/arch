@@ -135,6 +135,7 @@ internal class GraphEditSession(
     val form: RecordForm = object : RecordForm {
         override fun setTitle(v: String) = editTitle(v)
         override fun setKeyword(v: String) = updateEdit { it.copy(keyword = v.trim().removePrefix("@"), error = null, errorKey = null) }
+        override fun setRecordColor(keyword: String, title: String, index: Int?) = saveRecordColor(repo, scope, keyword, title, index)
         override fun setKey(i: Int, v: String) = editKey(i, v)
         override fun setText(i: Int, v: String) = editText(i, v)
         override fun setRow(i: Int, value: EditRow) = editRow(i, value)

@@ -365,7 +365,7 @@ internal fun Orbit(
                         val face = remember(s.group, fieldHintQuery, graph) {
                             if (fieldHintQuery != null) s.group.faceForSearch(fieldHintQuery, graph) else s.group.latest
                         }
-                        val gc = GraphColors.keyword(face.keyword)
+                        val gc = GraphColors.record(face)
                         val pulse = 0.5f + 0.5f * kotlin.math.sin((glitter + idx * 0.37f) * 2f * Math.PI.toFloat()).toFloat()
                         val pressing = pressingSlot
                         val tapHint = if (fieldHintQuery != null) "탭하면 상세 엿보기" else "탭하면 들어가기"

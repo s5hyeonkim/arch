@@ -1,5 +1,7 @@
 package com.arch.sns.feature.graph
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.arch.sns.core.domain.graph.ConnectionGraph
 import com.arch.sns.core.designsystem.KeywordPalette
@@ -27,6 +29,24 @@ object GraphColors {
 
     /** 차례 번호의 색(색 고르기 판). */
     fun swatch(index: Int): Color = KeywordPalette.colors[index.coerceIn(0, KeywordPalette.colors.size - 1)]
+
+    /**
+     * 기록 색(12-09): 같은 분류라도 기록마다 다른 색. 구슬·궤도·달력 표시·타임라인 점·우주 별에 쓴다
+     * (`@분류` 글자·칩은 [keyword] 그대로). 직접 고른 색([recordAssigned])이 있으면 그것, 없으면 분류·타이틀로 정한 팔레트 색.
+     * 같은 기록의 회차는 같은 색.
+     */
+    var recordAssigned: Map<String, Int> by androidx.compose.runtime.mutableStateOf(emptyMap())
+
+    /** 기록 색 열쇠: `분류|타이틀(띄어쓰기 빼고 소문자)`. 회차가 늘어도 같다. */
+    fun recordKey(keyword: String, title: String): String = keyword.trim() + "|" + ConnectionGraph.normalize(title)
+
+    /** 직접 고른 차례 번호. 없으면 null(자동). */
+    fun recordPicked(keyword: String, title: String): Int? = recordAssigned[recordKey(keyword, title)]?.takeIf { it in KeywordPalette.colors.indices }
+
+    fun recordIndex(keyword: String, title: String): Int =
+        recordPicked(keyword, title) ?: ((recordKey(keyword, title).hashCode() and 0x7fffffff) % KeywordPalette.colors.size)
+
+    fun record(b: GraphBlock): Color = if (b.keyword.isBlank()) fallback else KeywordPalette.colors[recordIndex(b.keyword, b.title)]
 }
 
 /** 원자 보기의 전자 하나(칸). 링크 칸이면 [targets]가 있다. */
