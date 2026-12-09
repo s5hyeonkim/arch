@@ -853,7 +853,7 @@ export function recordedAtValue(blockId: string, value: unknown, now = Date.now(
 }
 
 /** 기간 끝 한도: 시작 + 1년(2026-11-30). */
-const RECORDED_SPAN_MAX_MS = 366 * 86_400_000;
+export const RECORDED_SPAN_MAX_MS = 366 * 86_400_000;
 
 /**
  * 기간 끝(2026-11-30, 화면 말 `기간`). null이면 한때(끝 없음). 시작보다 앞서거나 1년을 넘으면 time_bad.
@@ -894,9 +894,9 @@ export const setRecordedAt = callable({}, async (request) => {
 });
 
 const PLAN_STATUSES = new Set(["planned", "held", "done"]);
-const SUBTITLE_MAX = 40;
+export const SUBTITLE_MAX = 40;
 /** 본문(2026-11-30) 글자 수 한도. 글자와 줄바꿈만. */
-const BODY_MAX = 5000;
+export const BODY_MAX = 5000;
 
 /** 계획 상태 읽기(2026-11-16). planned|held|done. */
 export function planStatusValue(blockId: string, value: unknown): string {

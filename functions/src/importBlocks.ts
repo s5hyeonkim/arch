@@ -2,6 +2,7 @@ import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { callable, fail } from "./common.js";
 import { perDay, perMinute, rateLimit } from "./ratelimit.js";
 import { allocateArchiveNos, dateValue, keywordProblem, storedFields, writeTemplate, type PublishField } from "./publishPost.js";
+import { BODY_MAX, RECORDED_SPAN_MAX_MS, SUBTITLE_MAX } from "./blockOps.js";
 
 /**
  * CSV 가져오기(명세 "CSV 가져오기·내보내기", 2026-11-13 계층 열).
@@ -22,7 +23,8 @@ const IMPORT_KINDS = new Set(["text", "url", "items", "percent", "number", "scor
 export type ImportField = { key: string; type: { kind: string; max?: number; code?: string; options?: string[] } };
 /** 경로 칸 하나. 계층 열 종류를 그 칸만 바꿀 수 있다(CSV 칸 `@종류 타이틀`, 내보내기에서 단계 종류가 섞일 때). */
 export type ImportStep = { keyword: string; title: string };
-export type ImportRow = { path: ImportStep[]; values: unknown[]; at?: number };
+/** [subtitle]·[body]는 CSV `요약`·`본문` 열(12-08). 맨 아래 기록에만. */
+export type ImportRow = { path: ImportStep[]; values: unknown[]; at?: number; end?: number; subtitle?: string; body?: string };
 export type ImportInput = { levels: string[]; fields: ImportField[]; rows: ImportRow[] };
 
 /** 이미 있는 내 기록(계층에 쓰는 종류만). [at]은 언제(recordedAt)·없으면 만든 시각. */
@@ -38,6 +40,10 @@ export type PlannedBlock = {
   at?: number;
   row: number;
   leaf: boolean;
+  subtitle?: string;
+  body?: string;
+  /** 기간 끝(12-09, `날짜` 열이 기간). */
+  end?: number;
 };
 
 export type ImportPlan = {
@@ -100,7 +106,10 @@ export function readImport(data: unknown): ImportInput {
     const values = Array.isArray(r?.values) ? r.values : [];
     if (path.length !== levels.length || values.length > fields.length) throw bad("row_shape");
     const at = typeof r?.at === "number" ? r.at : undefined;
-    return { path, values, at };
+    const end = typeof r?.end === "number" ? r.end : undefined;
+    const subtitle = typeof r?.subtitle === "string" ? r.subtitle : undefined;
+    const body = typeof r?.body === "string" ? r.body : undefined;
+    return { path, values, at, end, subtitle, body };
   });
   return { levels, fields, rows };
 }
@@ -201,6 +210,14 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
     const long = steps.find((s) => [...s.title].length > MAX_TITLE);
     if (long) return skipped.push({ row: n, reason: "title_long", key: long.keyword });
     if (!atOk(row.at, now)) return skipped.push({ row: n, reason: "time_bad" });
+    // 기간 끝(12-09): 시작이 있고, 시작 뒤 1년 안. 기록 언제 바꾸기와 같은 한도.
+    if (row.end !== undefined && (row.at === undefined || !Number.isFinite(row.end) || row.end < row.at)) return skipped.push({ row: n, reason: "time_bad" });
+    if (row.end !== undefined && row.at !== undefined && row.end - row.at > RECORDED_SPAN_MAX_MS) return skipped.push({ row: n, reason: "period_long" });
+    // 요약·본문(12-08): 기록 편집과 같은 규칙(요약 한 줄 40자, 본문 줄바꿈 그대로 5000자).
+    const subtitle = row.subtitle?.replace(/\n/g, " ").trim() || undefined;
+    const body = row.body?.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim() || undefined;
+    if (subtitle && [...subtitle].length > SUBTITLE_MAX) return skipped.push({ row: n, reason: "subtitle_long" });
+    if (body && [...body].length > BODY_MAX) return skipped.push({ row: n, reason: "body_long" });
     // 상위 칸 키(상위 종류)가 항목 이름과 같으면 한 기록에 같은 키가 둘
     const upKey = steps.length > 1 ? steps[steps.length - 2].keyword : null;
     if (upKey && input.fields.some((f) => f.key === upKey)) return skipped.push({ row: n, reason: "key_is_level", key: upKey });
@@ -251,6 +268,9 @@ export function planImport(input: ImportInput, existing: ExistingBlock[], now = 
       at: row.at,
       row: n,
       leaf: true,
+      subtitle,
+      body,
+      end: row.end !== undefined && row.at !== undefined && row.end > row.at ? Math.floor(row.end) : undefined,
     });
   });
   return { blocks, reused, merged, skipped };
@@ -330,6 +350,9 @@ export const importBlocks = callable({ timeoutSeconds: 120 }, async (request) =>
       updatedAt: FieldValue.serverTimestamp(),
     };
     if (b.at !== undefined) doc.recordedAt = Timestamp.fromMillis(Math.floor(b.at));
+    if (b.end !== undefined) doc.recordedEnd = Timestamp.fromMillis(b.end);
+    if (b.subtitle) doc.subtitle = b.subtitle;
+    if (b.body) doc.body = b.body;
     writes.push((batch) => batch.set(db.collection("blocks").doc(id), doc));
     // 이름 표는 그 이름의 가장 최근 블록(같은 기록으로 추가 규칙)
     writes.push((batch) => batch.set(db.collection("blockNames").doc(`${uid}_${b.keyword}_${b.title}`), { blockId: id, ownerId: uid, keyword: b.keyword, title: b.title }));
