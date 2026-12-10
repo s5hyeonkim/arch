@@ -391,6 +391,8 @@ internal class GraphPathSession(
             pathTableFull = false,
             pathTableAll = false,
             timelineFocusDay = epochDay,
+            // 달력에서 넘어오면 시간순(오래된 것부터, 12-10). 그날이 위에서부터 그 순서대로 이어 보이게.
+            pathTimelineNewestFirst = false,
         )
         when {
             s.sameNavAs(next.toNavFrame()) -> next.copy(navStack = s.navStack)
