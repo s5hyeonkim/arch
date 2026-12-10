@@ -98,6 +98,8 @@ internal fun PathCalendar(
     var month by remember(anchor) { mutableStateOf(YearMonth.from(anchor)) }
     // 기본 고른 날: 지금 기록의 언제, 없으면 오늘(점프 `오늘` 버튼 없음, 2026-11-23·24).
     var sel by remember(anchor) { mutableStateOf<LocalDate?>(anchor) }
+    // 펼친 기록(12-10): 기록을 누르면 상세 창 대신 그날 목록에서 그 줄 아래로 요약을 펼친다. `자세히`로 상세.
+    var opened by remember { mutableStateOf<String?>(null) }
     val entries = remember(groups) { RecordCalendar.entries(groups, zone) }
     // 하루 3개까지, 넘으면 2개 + `+N`(2026-11-23, 넓은 화면도 같음).
     val lanes = 3
@@ -146,7 +148,12 @@ internal fun PathCalendar(
                 onSelect = { d -> sel = if (sel == d) null else d; if (d.month != month.month) month = YearMonth.from(d) },
                 onOpenTimeline = onOpenTimeline,
                 onSwipe = { dir -> month = month.plusMonths(dir.toLong()) },
-                onItem = onItem,
+                // 칸의 기록을 누르면 그날을 고르고 아래 목록에서 그 기록 요약을 펼친다(12-10).
+                onItem = { g ->
+                    val e = entries.firstOrNull { it.block.id == g.latest.id }
+                    if (e != null) { val d = sel?.takeIf { !it.isBefore(e.start) && !it.isAfter(e.end) } ?: e.start; sel = d; if (d.month != month.month) month = YearMonth.from(d) }
+                    opened = g.latest.id
+                },
                 onMove = { e, day ->
                     if (day != e.start) {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureEnd)
@@ -167,6 +174,7 @@ internal fun PathCalendar(
             onMore = list.takeIf { it.isNotEmpty() }?.let { { onOpenTimeline(d) } },
             onItem = onItem, onEnter = onEnter, hasChildren = hasChildren,
             onSetStatus = onSetStatus, canEdit = canEdit, wide = wide,
+            opened = opened, onToggle = { id -> opened = if (opened == id) null else id },
         )
     }
     if (wide) {
@@ -464,6 +472,9 @@ private fun DayList(
     modifier: Modifier = Modifier,
     /** 타임라인으로(기록 있을 때). 없으면 `더보기` 숨김. */
     onMore: (() -> Unit)? = null,
+    /** 요약을 펼친 기록 id(12-10). */
+    opened: String? = null,
+    onToggle: (String) -> Unit = {},
 ) {
     val skin = LocalArchSkin.current
     if (skin.dayMark == DayMarkSlot.Stamp) {
@@ -520,7 +531,10 @@ private fun DayList(
             Text("이 날은 기록이 없어요", color = GraphColors.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
         }
         LazyColumn(Modifier.fillMaxWidth()) {
-            items(list, key = { it.block.id }) { e -> DayRow(e, onItem, onEnter, hasChildren, onSetStatus, canEdit) }
+            items(list, key = { it.block.id }) { e ->
+                DayRow(e, { onToggle(e.block.id) }, onEnter, hasChildren, onSetStatus, canEdit, open = opened == e.block.id)
+                if (opened == e.block.id) DaySummary(e) { onItem(e.group) }
+            }
         }
     }
 }
@@ -528,11 +542,12 @@ private fun DayList(
 @Composable
 private fun DayRow(
     e: RecordCalendar.Entry,
-    onItem: (RecordPath.Group) -> Unit,
+    onTap: () -> Unit,
     onEnter: ((RecordPath.Group) -> Unit)?,
     hasChildren: (RecordPath.Group) -> Boolean,
     onSetStatus: (String, PlanStatus) -> Unit,
     canEdit: (GraphBlock) -> Boolean,
+    open: Boolean = false,
 ) {
     val kc = GraphColors.record(e.block)
     val fields = remember(e.block.id, e.block.wire) {
@@ -540,7 +555,9 @@ private fun DayRow(
     }
     Row(
         Modifier.fillMaxWidth().border(width = 0.dp, color = Color.Transparent).clip(RoundedCornerShape(10.dp))
-            .clickable { onItem(e.group) }.padding(vertical = 9.dp),
+            .background(if (open) Glass.copy(alpha = 0.06f) else Color.Transparent)
+            .clickable(onClick = onTap).padding(vertical = 9.dp)
+            .semantics { contentDescription = "${e.block.title}, ${if (open) "요약 접기" else "요약 보기"}" },
         verticalAlignment = Alignment.Top,
     ) {
         Text(if (e.period) "기간" else e.time, color = GraphColors.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(40.dp))
@@ -559,7 +576,8 @@ private fun DayRow(
                 Spacer(Modifier.width(6.dp))
                 StatusPill(e.status, if (canEdit(e.block)) ({ st -> onSetStatus(e.block.id, st) }) else null)
             }
-            if (fields.isNotEmpty()) {
+            // 펼치면 아래 요약에 항목이 다 나오니 한 줄 미리보기는 숨김.
+            if (fields.isNotEmpty() && !open) {
                 Text(fields, color = GraphColors.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             }
         }
@@ -570,5 +588,40 @@ private fun DayRow(
                 contentAlignment = Alignment.Center,
             ) { Text("›", color = GraphColors.muted, fontSize = 22.sp) }
         }
+    }
+}
+
+/**
+ * 그날 목록의 요약(12-10): 기록 줄을 누르면 바로 아래 펼친다. 분류·요약(부제)·항목 전부(한 줄에 하나)·본문 앞 3줄,
+ * 맨 아래 `자세히 보기 ›`(상세 창). 다시 누르면 접힘.
+ */
+@Composable
+private fun DaySummary(e: RecordCalendar.Entry, onDetail: () -> Unit) {
+    val b = e.block
+    val fields = remember(b.id, b.wire) { RecordTimeline.details(b).first }
+    Column(
+        Modifier.fillMaxWidth().padding(start = 50.dp, end = 4.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(12.dp)).background(Glass.copy(alpha = 0.05f)).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text("@${b.keyword}", color = GraphColors.keyword(b.keyword), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        b.subtitle?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = GraphColors.label, fontSize = 13.5.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        fields.forEach { (k, v) ->
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Text(k, color = GraphColors.muted, fontSize = 12.5.sp, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(v, color = GraphColors.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        b.body?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = GraphColors.label.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (fields.isEmpty() && b.subtitle.isNullOrBlank() && b.body.isNullOrBlank()) {
+            Text("적은 항목이 없어요", color = GraphColors.muted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        Text(
+            "자세히 보기 ›", color = PathPaint.current.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.End).padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onDetail).padding(horizontal = 8.dp, vertical = 6.dp),
+        )
     }
 }
