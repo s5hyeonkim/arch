@@ -4,8 +4,8 @@ import kotlin.random.Random
 
 /**
  * 토너먼트(2026-12-04).
- * 지금 길 아래(없으면 전체)에서 하위가 없는 기록만 모아, 16·32·64·128 중 채울 수 있는 가장 큰 수만큼 무작위로 뽑는다.
- * 뽑은 기록을 둘씩 붙여 이긴 쪽이 올라간다. 뽑히지 않은 잎은 그 판에 나오지 않고, 결과는 기록에 쓰지 않는다.
+ * 지금 길 아래(없으면 전체)에서 하위가 없는 기록만 모아, 16·32·64·128 중 **채울 수 있는 강**을 고른다(최소 16강, 12-10: 가장 큰 강만 강제하지 않음).
+ * 고른 수만큼 무작위로 뽑아 둘씩 붙이고 이긴 쪽이 올라간다. 뽑히지 않은 잎은 그 판에 나오지 않고, 결과는 기록에 쓰지 않는다.
  */
 object RecordTournament {
     private val fields = intArrayOf(128, 64, 32, 16)
@@ -39,8 +39,11 @@ object RecordTournament {
         data class Over(override val field: Int, val champion: Card) : Board
     }
 
-    /** 잎이 이 수 이상이면 그 강. 못 채우면 null. */
-    fun bracketSize(leafCount: Int): Int? = fields.firstOrNull { leafCount >= it }
+    /** 잎이 채울 수 있는 강(큰 것부터). 16 미만이면 빈 목록. */
+    fun bracketSizes(leafCount: Int): List<Int> = fields.filter { leafCount >= it }
+
+    /** 채울 수 있는 가장 큰 강. 못 채우면 null. */
+    fun bracketSize(leafCount: Int): Int? = bracketSizes(leafCount).firstOrNull()
 
     /** 시작 고르기 한 줄. [keyword]가 null이면 전체. */
     data class Choice(val keyword: String?, val count: Int)
@@ -61,12 +64,14 @@ object RecordTournament {
         return listOf(Choice(null, cards.size)) + byKeyword
     }
 
-    /** [leaves]에서 [bracketSize]만큼 뽑아 카드로. 16개 미만이면 null. */
-    fun draw(leaves: List<GraphBlock>, random: Random = Random): List<Card>? = drawCards(cards(leaves), random)
+    /** [leaves]에서 [size]장(없으면 가장 큰 강) 뽑아 카드로. 16개 미만이면 null. */
+    fun draw(leaves: List<GraphBlock>, size: Int? = null, random: Random = Random): List<Card>? =
+        drawCards(cards(leaves), size, random)
 
-    /** [cards]에서 [bracketSize]만큼 뽑는다. 16개 미만이면 null. */
-    fun drawCards(cards: List<Card>, random: Random = Random): List<Card>? {
-        val n = bracketSize(cards.size) ?: return null
+    /** [cards]에서 [size]장(없으면 가장 큰 강) 뽑는다. 16개 미만·불가능한 강이면 null. */
+    fun drawCards(cards: List<Card>, size: Int? = null, random: Random = Random): List<Card>? {
+        val n = size ?: bracketSize(cards.size) ?: return null
+        if (n !in fields || cards.size < n) return null
         return cards.shuffled(random).take(n)
     }
 
