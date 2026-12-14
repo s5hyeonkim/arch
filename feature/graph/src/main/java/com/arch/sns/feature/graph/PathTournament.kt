@@ -77,7 +77,7 @@ private val GameChip get() = com.arch.sns.core.designsystem.ArchPaper.chip
 
 /**
  * 토너먼트 전체 화면(2026-12-04). 처음에 전체나 분류를 고르고, 카드 둘 중 누른 쪽이 다음 강으로 올라간다.
- * [cards]는 지금 길의 잎. 고른 쪽에서 16·32·64·128장을 뽑고, 다시 하면 그 대진을 처음부터.
+ * [cards]는 지금 길의 잎. 고른 쪽에서 16·32·64·128 중 고른 수만큼 뽑고, 다시 하면 그 대진을 처음부터.
  */
 @Composable
 internal fun PathTournament(
@@ -85,9 +85,15 @@ internal fun PathTournament(
     onClose: () -> Unit,
     onFew: () -> Unit,
 ) {
-    // 고를 게 하나뿐(전체만 16개 이상)이면 고르는 화면 없이 바로 시작(12-08).
-    val playable = remember(cards) { RecordTournament.choices(cards).filter { RecordTournament.bracketSize(it.count) != null } }
-    var drawn by remember(cards) { mutableStateOf(if (playable.size == 1) RecordTournament.drawCards(cards) else null) }
+    // 고를 게 하나뿐이고 강 선택도 하나뿐이면(예: 전체만 16~31개) 고르는 화면 없이 바로 시작(12-08).
+    // 강이 여러 개면(예: 32개 이상 → 32강·16강) 고르는 화면에서 고른다(12-10).
+    val playable = remember(cards) { RecordTournament.choices(cards).filter { RecordTournament.bracketSizes(it.count).isNotEmpty() } }
+    val onlySizes = remember(playable) { playable.singleOrNull()?.let { RecordTournament.bracketSizes(it.count) }.orEmpty() }
+    var drawn by remember(cards) {
+        mutableStateOf(
+            if (playable.size == 1 && onlySizes.size == 1) RecordTournament.drawCards(cards, onlySizes.first()) else null,
+        )
+    }
     val bracket = drawn
     GameScreen(onClose) {
         if (bracket == null) {
@@ -116,32 +122,50 @@ private fun Gate(
                 val label = choice.keyword?.let { "@$it" } ?: "전체"
                 // 고르는 줄(12-08): 옅은 유리 카드와 분류 색 점. 눌러야 하는 줄로 보이게.
                 val dot = choice.keyword?.let { GraphColors.keyword(it) } ?: Gold
-                // 16개가 안 되는 분류는 흐리게, 누를 수 없음. 되는 쪽은 몇 강인지(12-08).
-                val size = RecordTournament.bracketSize(choice.count)
+                // 16개부터. 채울 수 있는 강(16·32·64·128)을 모두 보여 고르게 한다(12-10).
+                val sizes = RecordTournament.bracketSizes(choice.count)
+                val pool = choice.keyword?.let { key -> cards.filter { it.keyword == key } } ?: cards
+                fun startAt(size: Int) {
+                    val next = RecordTournament.drawCards(pool, size)
+                    if (next == null) onFew() else onDraw(next)
+                }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(if (size != null) GameCard else GameChip)
+                        .background(if (sizes.isNotEmpty()) GameCard else GameChip)
                         .border(1.dp, GameLine, RoundedCornerShape(16.dp))
-                        .clickable(enabled = size != null) {
-                        val pool = choice.keyword?.let { key -> cards.filter { it.keyword == key } } ?: cards
-                        val next = RecordTournament.drawCards(pool)
-                        if (next == null) onFew() else onDraw(next)
-                    }.padding(horizontal = 18.dp, vertical = 16.dp),
+                        .then(
+                            if (sizes.size == 1) Modifier.clickable { startAt(sizes.first()) }
+                            else Modifier,
+                        )
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val ink = if (size != null) GameInk else GameSub.copy(alpha = 0.6f)
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (size != null) dot else dot.copy(alpha = 0.35f)))
+                    val ink = if (sizes.isNotEmpty()) GameInk else GameSub.copy(alpha = 0.6f)
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (sizes.isNotEmpty()) dot else dot.copy(alpha = 0.35f)))
                     Text(label, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
                     Text("${choice.count}개", color = ink.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    if (size != null) {
+                    if (sizes.isEmpty()) {
+                        Text("  16개부터", color = ink, fontSize = 12.sp)
+                    } else if (sizes.size == 1) {
                         Text(
-                            "${size}강", color = GoldInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                            "${sizes.first()}강", color = GoldInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(999.dp)).background(Gold).padding(horizontal = 10.dp, vertical = 3.dp),
                         )
                         Icon(GraphIcons.ChevronRight, contentDescription = null, tint = Gold.copy(alpha = 0.7f), modifier = Modifier.padding(start = 4.dp).size(18.dp))
                     } else {
-                        Text("  16개부터", color = ink, fontSize = 12.sp)
+                        Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            sizes.forEach { size ->
+                                Text(
+                                    "${size}강", color = GoldInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Gold)
+                                        .clickable { startAt(size) }
+                                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

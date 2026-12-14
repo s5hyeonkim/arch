@@ -42,14 +42,28 @@ class RecordTournamentTest {
     }
 
     @Test
+    fun bracketSizesListsEveryFieldThatFitsFromSixteen() {
+        assertEquals(emptyList<Int>(), RecordTournament.bracketSizes(15))
+        assertEquals(listOf(16), RecordTournament.bracketSizes(16))
+        assertEquals(listOf(16), RecordTournament.bracketSizes(31))
+        assertEquals(listOf(32, 16), RecordTournament.bracketSizes(32))
+        assertEquals(listOf(32, 16), RecordTournament.bracketSizes(40))
+        assertEquals(listOf(64, 32, 16), RecordTournament.bracketSizes(64))
+        assertEquals(listOf(128, 64, 32, 16), RecordTournament.bracketSizes(200))
+    }
+
+    @Test
     fun drawPicksExactCountFromLeaves() {
         val leaves = (0 until 40).map { GraphBlock("id$it", "맛집", "가게$it") }
-        val drawn = RecordTournament.draw(leaves, Random(1))!!
+        val drawn = RecordTournament.draw(leaves, random = Random(1))!!
         assertEquals(32, drawn.size)
         assertEquals(drawn.map { it.id }.toSet().size, 32)
         assertTrue(drawn.all { it.id.removePrefix("id").toInt() in 0 until 40 })
-        assertEquals(drawn.map { it.id }, RecordTournament.draw(leaves, Random(1))!!.map { it.id })
-        assertNull(RecordTournament.draw(leaves.take(15), Random(1)))
+        assertEquals(drawn.map { it.id }, RecordTournament.draw(leaves, random = Random(1))!!.map { it.id })
+        assertNull(RecordTournament.draw(leaves.take(15), random = Random(1)))
+        val sixteen = RecordTournament.draw(leaves, size = 16, random = Random(2))!!
+        assertEquals(16, sixteen.size)
+        assertNull(RecordTournament.draw(leaves, size = 64, random = Random(1)))
     }
 
     @Test
@@ -65,7 +79,7 @@ class RecordTournamentTest {
         assertEquals("맛집", choices[1].keyword)
         assertEquals(2, choices[1].count)
         assertEquals("카페", choices[2].keyword)
-        assertNull(RecordTournament.drawCards(cards, Random(1)))
+        assertNull(RecordTournament.drawCards(cards, random = Random(1)))
     }
 
     @Test
